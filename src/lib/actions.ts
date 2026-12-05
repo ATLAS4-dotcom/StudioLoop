@@ -1,7 +1,8 @@
 // The prototype's class methods (say, mark, go, setDeal, item, slotsFor, signIn, runDraft, patchMg, jump),
 // ported one-to-one from design/Final-P0.dc.html. Timers go through store.later() and are cleared on unmount.
 
-import { DATES, DRAFTS, SELLER_FREE, SPOTS, type Item } from './mock';
+import { DRAFTS, SELLER_FREE, type Item } from './mock';
+import { overlapSlots } from './algo/slots';
 import { getListing } from './api';
 import { initialState, type Deal, type Mg, type Screen, type Slot, type State } from './state';
 import type { Store } from './store';
@@ -10,10 +11,9 @@ export function item(id: string): Item | undefined {
   return getListing(id);
 }
 
+// The prototype's slotsFor(): the demo seller's free hours that you share. Logic lives in algo/slots.ts.
 export function slotsFor(free: State['free']): Slot[] {
-  const out: Slot[] = [];
-  SELLER_FREE.forEach(function (k) { if (free[k]) { const d = Number(k.split('-')[0]), h = Number(k.split('-')[1]); out.push({ key: k, when: DATES[d] + ' · ' + (h > 12 ? h - 12 : h) + ':' + (h === 11 ? '15' : '30') + (h >= 12 ? ' PM' : ' AM'), where: SPOTS[out.length % 3] }); } });
-  return out.slice(0, 2);
+  return overlapSlots(free, SELLER_FREE);
 }
 
 export function makeActions(store: Pick<Store, 'get' | 'set' | 'later' | 'clearTimers'>) {

@@ -59,7 +59,7 @@ Approved exceptions to the frozen UI (nothing else): an invisible file input ove
 Append an entry whenever you solve a problem that came up twice or would cost the next session time. Format: **Symptom** → cause → fix.
 
 - **`npm install -D vitest@5` fails with ERESOLVE** → vitest 5 needs `@types/node` ≥ 22; the project pins `^20` → use vitest 4.1.x, which accepts `@types/node` 20.
-- **Vitest throws on `import 'server-only'`** → only Next.js resolves that import → `vitest.config.ts` aliases it to `test/stubs/server-only.ts`.
+- **Vitest throws on `import 'server-only'`** → only Next.js resolves that import → `vitest.config.mts` aliases it to `test/stubs/server-only.ts`.
 - **`.env.example` is not committed** → `.gitignore` ignores `.env*` → `.gitignore` has `!.env.example`.
 - **Postgres regex `\b` never matches a word boundary** → in Postgres `\b` is a backspace → use `\y` in SQL copies of `BANNED`.
 - **Opus 5.5 returns 400 for `tool_choice: {type: "tool"}` or `thinking: {type: "disabled"}`** → forced tool use and disabled thinking were removed → use `output_config.format` for JSON and lower `effort` for speed.
