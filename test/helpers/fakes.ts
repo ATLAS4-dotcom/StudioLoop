@@ -1,0 +1,59 @@
+// Test doubles shared by the AI tests: a scripted Claude API (through the SDK's own `fetch` option)
+// and a tiny Supabase stand-in for the ai_usage rate-limit queries.
+
+import Anthropic from '@anthropic-ai/sdk';
+
+export type Scripted = Record<string, unknown> | ((body: Record<string, unknown>, signal?: AbortSignal | null) => Promise<Response> | Response);
+
+// One reply per API request, in order. A plain object is sent back as the JSON message body.
+export function scriptedClaude(replies: Scripted[]) {
+  const requests: Record<string, unknown>[] = [];
+  const fetch = async (_url: unknown, init?: RequestInit): Promise<Response> => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    requests.push(body);
+    const r = replies.shift();
+    if (!r) throw new Error('scriptedClaude: no reply left for request ' + requests.length);
+    if (typeof r === 'function') return r(body, init?.signal);
+    return new Response(JSON.stringify(r), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const client = new Anthropic({ apiKey: 'test-key', maxRetries: 0, fetch: fetch as typeof globalThis.fetch });
+  return { client, requests };
+}
+
+export function message(content: unknown[], stop_reason = 'end_turn', model = 'claude-opus-5-5') {
+  return { id: 'msg_test', type: 'message', role: 'assistant', model, content, stop_reason, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } };
+}
+
+export const jsonReply = (data: unknown, stop_reason = 'end_turn') => message([{ type: 'text', text: JSON.stringify(data) }], stop_reason);
+
+// Never answers until aborted, like a slow API.
+export const hang: Scripted = (_b, signal) => new Promise<Response>((_, reject) => {
+  signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+});
+
+export const httpError = (status: number): Scripted => () => new Response(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'scripted' } }), { status, headers: { 'content-type': 'application/json' } });
+
+// ai_usage stand-in: counts per window are fixed by the test; inserts are recorded.
+export function fakeUsageDb(counts: { perMin?: number; perDay?: number; global?: number }, fail: { insert?: boolean; count?: boolean } = {}) {
+  const inserted: unknown[] = [];
+  const query = (kind: 'mine' | 'global') => {
+    let since = '';
+    const q = {
+      eq: () => q,
+      gte: (_c: string, v: string) => { since = v; return q; },
+      then: (res: (v: { count: number | null; error: unknown }) => void) => {
+        const ageMs = Date.now() - Date.parse(since);
+        const n = kind === 'global' ? counts.global ?? 0 : ageMs < 3_600_000 ? counts.perMin ?? 0 : counts.perDay ?? 0;
+        res({ count: fail.count ? null : n, error: fail.count ? { code: 'x' } : null });
+      },
+    };
+    return q;
+  };
+  const make = (kind: 'mine' | 'global') => ({
+    from: () => ({
+      insert: async (row: unknown) => { inserted.push(row); return { error: fail.insert ? { code: '42501' } : null }; },
+      select: () => query(kind),
+    }),
+  });
+  return { user: make('mine'), admin: make('global'), inserted };
+}

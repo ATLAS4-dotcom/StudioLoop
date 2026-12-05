@@ -1,0 +1,76 @@
+// Contracts for the AI routes: what the browser sends, what Claude must return, what the browser gets back.
+// Shared by the routes (src/app/api/*) and api.ts. No secrets here: it is bundled for the browser too.
+
+import * as z from 'zod';
+import { INTERESTS } from '../mock';
+
+export const KINDS = ['diy', 'used', 'book'] as const;
+
+// ---------- Safety ----------
+
+export const SAFETY_VERDICTS = ['allow', 'review', 'block'] as const;
+export const SAFETY_CATEGORIES = [
+  'none', 'prohibited_item', 'academic_dishonesty', 'scam', 'harassment', 'off_campus', 'personal_info', 'other',
+] as const;
+
+// What Claude must return for one piece of text. `phrase` is the shortest offending words, quoted
+// exactly from the input ('' if none). The route drops it unless it really occurs in the input.
+export const SafetyVerdict = z.object({
+  verdict: z.enum(SAFETY_VERDICTS),
+  category: z.enum(SAFETY_CATEGORIES),
+  phrase: z.string().max(80),
+});
+export type SafetyVerdict = z.infer<typeof SafetyVerdict>;
+
+export const SafetyRequest = z.object({
+  kind: z.enum(['listing', 'message']),
+  text: z.string().min(1).max(2000),
+});
+export type SafetyRequest = z.infer<typeof SafetyRequest>;
+
+// ---------- Draft (listing from photos) ----------
+
+const tag = z.enum(INTERESTS as [string, ...string[]]);
+const dollars = z.number().int().min(1).max(500);
+
+export const DraftOutput = z.object({
+  kind: z.enum(KINDS),
+  title: z.string().min(3).max(80),
+  description: z.string().min(1).max(400),
+  tags: z.array(tag).max(3),
+  // A course code like "BIO 210" for books; otherwise a short category like "Crochet" or "Dorm stuff".
+  category: z.string().min(1).max(40),
+  // Claude's estimate of what a CUNY student would pay. The shown range is computed from it (priceRange).
+  estimate: z.object({ low: dollars, high: dollars }).refine((e) => e.low <= e.high, 'low must be ≤ high'),
+  // Anything that suggests the photos are not the seller's own (stock photo, watermark, screenshot).
+  photo_concerns: z.array(z.string().max(160)).max(3),
+});
+export type DraftOutput = z.infer<typeof DraftOutput>;
+
+export const DraftRequest = z.object({
+  kind: z.enum(KINDS),
+  // Storage paths in the listing-photos bucket, "<user id>/<file>". The route checks the folder is yours.
+  paths: z.array(z.string().min(3).max(200)).min(1).max(3),
+});
+export type DraftRequest = z.infer<typeof DraftRequest>;
+
+// ---------- Loopy (buy-sheet helper) ----------
+
+export const LoopyRequest = z.object({
+  listing_id: z.string().min(1).max(64),
+  offer: dollars,
+});
+export type LoopyRequest = z.infer<typeof LoopyRequest>;
+
+// ---------- Deals (offer + first message, after Safety) ----------
+
+export const DealRequest = z.object({
+  listing_id: z.string().min(1).max(64),
+  offer: dollars,
+  message: z.string().max(1000),
+  slot_key: z.string().max(8).optional(),
+});
+export type DealRequest = z.infer<typeof DealRequest>;
+
+// Every AI response says where its content came from. 'regex' = the BANNED list decided without Claude.
+export type Source = 'claude' | 'fallback' | 'regex';

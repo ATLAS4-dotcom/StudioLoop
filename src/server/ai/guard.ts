@@ -1,0 +1,108 @@
+import 'server-only';
+
+// What every AI route runs, in this order (CLAUDE.md, AI rules):
+//   1. session: a verified Supabase user (401 without one)
+//   2. rate limit: per user per route per minute and per day, plus a global daily cap (429)
+//   3. the Claude call under a deadline, its output checked by the caller
+//   4. on timeout, refusal, API error or invalid output: the prototype's simulated result, source 'fallback'
+// The demo must never break, so step 3 never throws to the route.
+
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { adminSupabase, currentUserId, serverSupabase } from '../supabase';
+
+export type AiRoute = 'draft' | 'safety' | 'loopy' | 'deals';
+
+export const LIMITS: Record<AiRoute, { perMin: number; perDay: number }> = {
+  draft: { perMin: 6, perDay: 30 },
+  safety: { perMin: 30, perDay: 600 },
+  loopy: { perMin: 10, perDay: 60 },
+  deals: { perMin: 20, perDay: 200 },
+};
+
+// All users, all routes, per rolling 24 h. Caps spend if anonymous accounts are farmed.
+export const GLOBAL_DAILY_CAP = 5000;
+
+// Per route. The draft deadline sits inside the drafting animation the screen already shows.
+export const DEADLINE_MS: Record<AiRoute, number> = { draft: 12_000, safety: 4_000, loopy: 10_000, deals: 5_000 };
+
+export type FallbackReason = 'timeout' | 'refusal' | 'stopped' | 'invalid' | 'error' | 'unavailable';
+
+export class AiFallback extends Error {
+  constructor(public readonly reason: FallbackReason, detail?: string) {
+    super(detail ?? reason);
+    this.name = 'AiFallback';
+  }
+}
+
+export type AiResult<T> = { source: 'claude'; data: T } | { source: 'fallback'; data: T; reason: FallbackReason };
+
+export type Session = { sb: SupabaseClient; uid: string };
+
+export function json(body: unknown, status = 200): Response {
+  return Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
+}
+
+// Steps 1 and 2. Returns the session, or the error response to send.
+export async function guard(route: AiRoute): Promise<{ ok: true; session: Session } | { ok: false; response: Response }> {
+  let sb: SupabaseClient;
+  try {
+    sb = await serverSupabase();
+  } catch {
+    return { ok: false, response: json({ error: 'unavailable' }, 503) };
+  }
+  const uid = await currentUserId(sb);
+  if (!uid) return { ok: false, response: json({ error: 'sign_in_required' }, 401) };
+  const quota = await takeQuota(sb, uid, route);
+  if (quota !== 'ok') return { ok: false, response: json({ error: quota }, quota === 'unavailable' ? 503 : 429) };
+  return { ok: true, session: { sb, uid } };
+}
+
+// Logs the call first, then counts, so a burst of parallel requests cannot all slip under the limit.
+// Rows are written as the user (RLS: own rows, no delete), so a user cannot reset their own limit.
+// Fails closed: if the count cannot be read, Claude is not called.
+export async function takeQuota(sb: SupabaseClient, uid: string, route: AiRoute, now = Date.now()): Promise<'ok' | 'rate_limited' | 'daily_cap' | 'unavailable'> {
+  const minAgo = new Date(now - 60_000).toISOString(), dayAgo = new Date(now - 86_400_000).toISOString();
+  const mine = (since: string) => sb.from('ai_usage').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('route', route).gte('at', since);
+  let perMin, perDay, global;
+  try {
+    const ins = await sb.from('ai_usage').insert({ route });
+    if (ins.error) return 'unavailable';
+    [perMin, perDay, global] = await Promise.all([
+      mine(minAgo),
+      mine(dayAgo),
+      adminSupabase().from('ai_usage').select('id', { count: 'exact', head: true }).gte('at', dayAgo),
+    ]);
+  } catch {
+    return 'unavailable'; // e.g. the secret key is missing on this deployment
+  }
+  if (perMin.error || perDay.error || global.error) return 'unavailable';
+  if ((perMin.count ?? 0) > LIMITS[route].perMin || (perDay.count ?? 0) > LIMITS[route].perDay) return 'rate_limited';
+  if ((global.count ?? 0) > GLOBAL_DAILY_CAP) return 'daily_cap';
+  return 'ok';
+}
+
+// Steps 3 and 4. `call` gets an AbortSignal to pass to the SDK, so a late reply is cancelled, not billed on.
+export async function runClaude<T>(opts: {
+  route: AiRoute;
+  call: (signal: AbortSignal) => Promise<T>;
+  fallback: () => T | Promise<T>;
+  deadlineMs?: number;
+}): Promise<AiResult<T>> {
+  const ctl = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => { reject(new AiFallback('timeout')); ctl.abort(); }, opts.deadlineMs ?? DEADLINE_MS[opts.route]);
+  });
+  try {
+    return { source: 'claude', data: await Promise.race([opts.call(ctl.signal), deadline]) };
+  } catch (e) {
+    // Aborting makes the SDK call reject too; whichever settles first, an aborted call is a timeout.
+    const reason: FallbackReason = ctl.signal.aborted ? 'timeout' : e instanceof AiFallback ? e.reason : 'error';
+    // Reason and HTTP status only: never user text, never keys.
+    const status = (e as { status?: unknown })?.status;
+    console.warn('StudioLoop AI: ' + opts.route + ' fell back (' + reason + (typeof status === 'number' ? ', HTTP ' + status : '') + ').');
+    return { source: 'fallback', reason, data: await opts.fallback() };
+  } finally {
+    clearTimeout(timer);
+  }
+}
