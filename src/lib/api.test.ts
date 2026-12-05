@@ -331,7 +331,9 @@ describe('sendOffer (/api/deals)', () => {
     expect(HELD_TOAST).toBe('Loopy held this message: it breaks the Safety rules.');
   });
 
-  it('a failed request is not a hold: the prototype’s simulated reply goes ahead', async () => {
+  // 'bio' is a demo seller's Sample listing here (loaded above). A real student's listing instead gets
+  // the failure toast and leaves the deal screen (deals.view.test.ts).
+  it('a failed request on a Sample listing is not a hold: the prototype’s simulated reply goes ahead', async () => {
     fetchMock.mockRejectedValue(new Error('offline'));
     sendOffer({ stage: 'sent', offer: 33, msg: 'hi', slot: 0 });
     await vi.advanceTimersByTimeAsync(RETRY_MS);

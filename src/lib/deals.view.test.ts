@@ -214,3 +214,49 @@ describe('Studio after a sale', () => {
     expect(view(st, a)).toMatchObject({ nSold: '1', earned: '$22' });
   });
 });
+
+// Found in the two-student browser check on dev: Studio didn't follow a finished deal, and an offer
+// the server refused stayed on screen as "Waiting" for good.
+describe('after the database answers', () => {
+  const lampRow = (status: string) => ({ id: 'lamp', seller_id: 'me', kind: 'used', title: 'Desk lamp', price: 24, tile: '#E6ECEA', ic: 'lamp', status, mto: false, in_review: false, cat: 'Dorm', course: null });
+  const tick = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
+
+  it('a deal that moves on reloads Studio, so a sale shows there without a reload', async () => {
+    const { api } = await app([deal({})]);
+    sbCtx.client = db([deal({})], [], [lampRow('live')]).client;
+    await api.loadStudio();
+    await api.refreshDeals(); // the first refresh only notes the stages
+    expect(api.getStudio().works[0].mg.sold).toBe(false);
+    sbCtx.client = db([deal({ stage: 'done', counter: 22, price: 22, rating: 5 })], [], [lampRow('sold')]).client;
+    await api.refreshDeals();
+    await tick();
+    expect(api.getStudio().works[0].mg.sold).toBe(true);
+  });
+
+  it('an offer the server refuses leaves the screen with the failure toast, instead of waiting forever', async () => {
+    const { api, get, set, toasts } = await app([], { screen: 'deal', item: 'book' });
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ error: 'sold' }), { status: 409 }));
+    const d = { stage: 'sent' as const, offer: 30, msg: 'Hi Ana! Would you take $30?', slots: [SLOT], slot: 0 };
+    set({ deals: { book: api.sendOffer(d) } });
+    expect(await api.dealOutcome('book')).toBe(true); // no simulated reply either
+    expect(toasts).toContain('Couldn’t save. Try again.');
+    expect(get().deals.book).toBeUndefined();
+    expect(get().screen).toBe('item');
+  });
+
+  it('on a demo seller’s Sample listing a lost offer keeps the prototype’s simulated reply (the demo never breaks)', async () => {
+    const { api, get, set, toasts } = await app([], { screen: 'deal', item: 'book' });
+    const demoDb = db([]);
+    demoDb.tables.profiles.push({ id: 'andre', is_demo: true, display_name: 'Andre K.' });
+    demoDb.tables.app_settings = [{ id: 1, show_demo_sellers: true }];
+    demoDb.tables.listing_cards = [{ ...anasBook, seller_id: 'andre', seller_name: 'Andre K.' }];
+    sbCtx.client = demoDb.client;
+    await api.loadListings();
+    expect(api.isSampleListing('book')).toBe(true);
+    fetchMock.mockImplementation(async () => { throw new Error('offline'); });
+    set({ deals: { book: api.sendOffer({ stage: 'sent', offer: 30, msg: 'Hi! Would you take $30?', slots: [SLOT], slot: 0 }) } });
+    expect(await api.dealOutcome('book')).toBe(false);
+    expect(toasts).toStrictEqual([]);
+    expect(get().deals.book).toBeDefined();
+  }, 10_000);
+});

@@ -45,9 +45,27 @@ let demoSwitch: boolean | null = null;
 // The stand-in for a listing that is gone, with a backend: blank, so no sample person ever shows.
 const BLANK_LISTING: Item = { id: '', k: 'used', t: '', seller: '', ini: '', sbg: '#55555A', smeta: '', cat: '', price: 0, fair: '', lo: 0, hi: 0, tile: '#F1F1F4', ic: 'bag', tags: [], desc: '', offer: 0 };
 
-/** Every Discover listing: other people's live listings (your own come from st.posted). */
+/**
+ * Every Discover listing: other people's live listings, then your own, as the prototype shows your
+ * posts (seller "You"; tapping one opens Manage).
+ * Your own come from two places: the ones published this session from st.posted (view.ts adds them),
+ * the rest from your saved listings (loadStudio), so they still show after a reload or on another device.
+ * @returns The listings, before Discover's chip and search filters.
+ */
 export function getListings(): Item[] {
-  return listingCache;
+  return listingCache.concat(ownDiscoverListings());
+}
+
+// Your saved listings as Discover cards: live and not held by Safety (others can see them too), minus
+// those published this session, which view.ts already shows from st.posted.
+function ownDiscoverListings(): (Item & { mine: true })[] {
+  const publishedNow = new Set(Object.values(publishedIds));
+  return ownRows
+    .filter((row) => row.status === 'live' && !row.in_review && !publishedNow.has(row.id))
+    .map((row) => ({
+      id: row.id, k: row.kind, t: row.title, seller: 'You', ini: '', sbg: '', smeta: '', cat: row.cat, course: row.course ?? '',
+      price: row.price, fair: '', lo: 0, hi: 0, tile: row.tile, ic: row.ic, tags: [], desc: '', offer: 0, mine: true,
+    }));
 }
 
 /** One listing by id, or undefined. */
@@ -441,9 +459,13 @@ export async function loadMessages(dealId: string): Promise<void> {
   listener?.rerender();
 }
 
+// The stages of every deal you are in at the last refresh, null before the first one.
+let lastDealStages: string | null = null;
+
 /**
  * Reloads your deals and puts the database's word on screen (Loopy's polling, and after every step).
  * A buyer's deal with a step still on its way keeps what the screen shows until that step has answered.
+ * When any deal changed stage since the last refresh, Studio and Discover reload too.
  * @returns A promise that settles once state and caches are updated.
  */
 export async function refreshDeals(): Promise<void> {
@@ -457,6 +479,11 @@ export async function refreshDeals(): Promise<void> {
     merged[id] = d.msg === undefined && merged[id]?.msg !== undefined ? { ...d, msg: merged[id].msg } : d;
   }
   listener.set({ deals: merged });
+  // A deal that moved may have reserved or sold a listing, or written a rating: Studio's counts and
+  // Discover's cards are loaded separately, so reload them too (not on the first refresh: they just loaded).
+  const stages = Object.entries(deals).map(([k, d]) => k + ':' + d.stage).concat(sellerDeals.map((d) => d.id + ':' + d.deal.stage)).sort().join(',');
+  if (lastDealStages !== null && stages !== lastDealStages) { void loadStudio(); void loadListings(); }
+  lastDealStages = stages;
   if (st.screen === 'deal') {
     const open = getSellerDeal(st.item)?.id ?? merged[st.item]?.id;
     if (open) await loadMessages(open);
@@ -601,7 +628,10 @@ export function sendOffer(deal: Deal): Deal {
     const id = it.id;
     delete stepChains[id];
     dealOutcomes[id] = postJson<{ held: boolean; deal_id?: string }>('/api/deals', req, 8000, true).then(function (r) {
-      const held = !!r && r.held === true;
+      // On a demo seller's Sample listing the prototype's simulated reply still goes ahead (the demo never
+      // breaks); a real student's listing must not pretend the offer reached them.
+      if (!r) { if (isSampleListing(id)) return false; dropFailedOffer(id); return true; }
+      const held = r.held === true;
       if (r?.deal_id) {
         sentDealIds[id] = r.deal_id;
         const now = listener?.get().deals[id];
@@ -614,11 +644,25 @@ export function sendOffer(deal: Deal): Deal {
   return deal;
 }
 
+// The offer was not stored (the item was just reserved or sold, you already have an open offer on it,
+// or the server stayed unreachable after a retry). The screen had already moved on, so without this the
+// deal showed "Waiting" forever: take it back off the screen (back to the item page if its deal was
+// open, where "Get it with Loopy" can try again) and say so with the approved failure toast.
+function dropFailedOffer(listingId: string): void {
+  listener?.toast(FOLLOW_FAILED_TOAST);
+  if (!listener?.set) return;
+  const st = listener.get();
+  const deals = { ...st.deals };
+  delete deals[listingId];
+  const onIt = st.item === listingId && (st.screen === 'deal' || st.screen === 'ticket');
+  listener.set(onIt ? { deals, screen: 'item' } : { deals });
+}
+
 /**
  * Whether Safety held the message sent with this listing's offer.
  * @param listingId The listing.
- * @returns true when held; false when nothing was sent or the check could not run (then the
- *   prototype's simulated reply goes ahead, as in Demo mode).
+ * @returns true when held, or when an offer to a real student was not stored at all; false when nothing
+ *   was sent, or a Sample listing's offer could not be stored (then the prototype's simulated reply goes ahead).
  */
 export function dealOutcome(listingId: string): Promise<boolean> {
   return dealOutcomes[listingId] || Promise.resolve(false);
@@ -703,9 +747,11 @@ export function saveListing(localId: string, m: Mg): void {
 // "loading" until the first account sync has a profile; "error" when that or a read fails (the
 // prototype's "Your Studio didn't load" state, whose Try again calls retryStudio()).
 export type StudioStatus = 'demo' | 'loading' | 'error' | 'ready';
-const STUDIO_COLS = 'id, kind, title, price, tile, ic, status, mto, in_review';
+const STUDIO_COLS = 'id, kind, title, price, tile, ic, status, mto, in_review, cat, course';
 let studioStatus: Exclude<StudioStatus, 'demo'> = 'loading';
 let studioWorks: StudioWork[] = [];
+// Your listing rows as loadStudio() read them; Discover shows the live ones as yours (getListings).
+let ownRows: (StudioRow & { cat: string; course: string | null })[] = [];
 let studioRating: string | null = null;
 
 /**
@@ -750,7 +796,8 @@ export async function loadStudio(): Promise<void> {
     return;
   }
   const counts = dealCounts((deals.data || []) as { listing_id: string }[]);
-  studioWorks = (mine.data as unknown as StudioRow[]).map((row) => rowToStudioWork(row, counts[row.id] || 0));
+  ownRows = mine.data as unknown as (StudioRow & { cat: string; course: string | null })[];
+  studioWorks = ownRows.map((row) => rowToStudioWork(row, counts[row.id] || 0));
   studioRating = averageRating(((ratings.data || []) as { stars: number }[]).map((r) => r.stars));
   setStudioStatus('ready');
   void loadPhotos(studioWorks.map((w) => w.id));
@@ -992,8 +1039,10 @@ function forgetAccount(): void {
   followQueue.drop();
   studioStatus = 'loading';
   studioWorks = [];
+  ownRows = [];
   studioRating = null;
   dealsStatus = 'loading';
+  lastDealStages = null;
   sellerDeals = [];
   dealListings.clear();
   dealMessages.clear();

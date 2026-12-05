@@ -112,3 +112,29 @@ describe('Studio without a backend', () => {
     expect(v().works[0].title).toBe('Crochet bucket hat');
   });
 });
+
+// Your own listings in Discover: the prototype shows your posts there (seller "You"; tapping opens
+// Manage). With a backend they come from your saved listings, so they survive a reload or a new device.
+describe('your own listings in Discover', () => {
+  it('shows your saved live listings as yours, and leaves out paused, sold and held ones', async () => {
+    db.tables.listings.push(
+      { ...listing('l1', 'Beaded bracelet', 'live', 12), cat: 'Jewelry', course: null },
+      { ...listing('l2', 'Calc textbook', 'live', 30), kind: 'book', cat: 'MAT 206', course: 'MAT 206' },
+      { ...listing('l3', 'Paused lamp', 'paused', 10), cat: 'Dorm', course: null },
+      { ...listing('l4', 'Sold hat', 'sold', 15), cat: 'Hats', course: null },
+      { ...listing('l5', 'Held one', 'live', 9), cat: 'Hats', course: null, in_review: true },
+    );
+    db.tables.listing_cards = []; // nobody else sells anything
+    const { v, set, get, api } = await app(true);
+    await api.loadListings();
+    set({ screen: 'feed', chip: 'all', q: '' });
+    const feed = v().feed as { title: string; meta: string; open: () => void }[];
+    expect(feed.map((x) => x.title).sort()).toStrictEqual(['Beaded bracelet', 'Calc textbook']);
+    expect(feed.every((x) => x.meta.startsWith('You · '))).toBe(true);
+    set({ chip: 'acad' });
+    expect((v().feed as { title: string }[]).map((x) => x.title)).toStrictEqual(['Calc textbook']);
+    set({ chip: 'all' });
+    (v().feed as { title: string; open: () => void }[]).filter((x) => x.title === 'Beaded bracelet')[0].open();
+    expect(get()).toMatchObject({ screen: 'manage', mgId: 'l1' });
+  });
+});
