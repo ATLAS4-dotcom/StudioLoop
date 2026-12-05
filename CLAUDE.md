@@ -63,6 +63,14 @@ Approved exceptions to the frozen UI (nothing else): an invisible file input ove
 - The staged build talks to the production database: whatever the reviewer does there is real data.
 - Deployment URLs are behind Vercel SSO protection: the reviewer needs access to the Vercel team, or a share link from the dashboard.
 
+#### Branches and pull requests
+- `main` holds reviewed work only. Never commit features directly to `main`.
+- Each chunk of work gets a branch named `type/short-topic` (`feat/`, `fix/`, `docs/`, `chore/`).
+- Commit each task on the branch and push the branch. Every pushed branch gets a Vercel Preview deployment (only `main` is turned off); report its URL. Previews use the Preview env vars (dev Supabase), which Thet manages in the dashboard: never touch env vars or keys. If a preview has no backend, say so and check on localhost.
+- Open a PR into `main` with `gh pr create`. The body says what changed, why, the tests run and the preview URL.
+- Merge only after the reviewer has checked it and Thet approves.
+- After a production promote, tag `main` `v0.MINOR.0` (B1 = `v0.2.0`) and push the tag.
+
 ### Email (sign-in codes)
 - Sign-in is a 6-digit code from Supabase Auth (email OTP); there are no passwords. Both projects send through custom SMTP, set in the Supabase dashboard by the user (Authentication → Emails → SMTP Settings). SMTP credentials never go in the repo, `.env.local` or Vercel.
 - The sender is currently the user's personal Gmail (sender name "StudioLoop", app password). **It must move to a dedicated account or Resend with a domain before any real launch.**
