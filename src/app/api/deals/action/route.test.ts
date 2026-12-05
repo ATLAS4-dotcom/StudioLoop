@@ -107,6 +107,15 @@ describe('POST /api/deals/action', () => {
     expect(messages()).toStrictEqual([]);
   });
 
+  it('a step that lost the race to book says sold, not just a bad step', async () => {
+    ctx.uid = 'u-ana'; ctx.email = 'ana.perez@login.cuny.edu';
+    stepResult = { data: null, error: { code: 'P0001', message: 'deal_bad_transition' } };
+    Object.assign(db.tables.deals[0], { stage: 'cancelled', ended: 'sold' }); // closed by the winner's booking
+    expect(await call({ deal_id: DEAL, action: 'confirm' })).toStrictEqual({ status: 409, body: { error: 'sold' } });
+    Object.assign(db.tables.deals[0], { stage: 'accepted', ended: null });
+    expect(await call({ deal_id: DEAL, action: 'confirm' })).toStrictEqual({ status: 409, body: { error: 'bad_transition' } });
+  });
+
   it('rate passes the stars and tags to deal_step (the database writes the rating)', async () => {
     ctx.uid = 'u-ana'; ctx.email = 'ana.perez@login.cuny.edu';
     expect((await call({ deal_id: DEAL, action: 'rate', stars: 5, tags: ['On time', 'Friendly'] })).status).toBe(200);

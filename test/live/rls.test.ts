@@ -191,12 +191,12 @@ describe.skipIf(!LIVE)('live RLS: signed-in user (anonymous sign-in)', () => {
     expect((await user.from('ai_usage').delete().eq('route', 'listings')).error?.code).toBe('42501');
   });
 
-  it('ratings are written only by the server, even on a deal you pushed to done yourself', async () => {
-    // Review finding 1: a buyer could set their own deal to "done", then rate any seller.
+  it('ratings are written only by the server, and the browser cannot push a deal to done', async () => {
+    // Review finding 1: a buyer could set their own deal to "done", then rate any seller. Since B2
+    // (migration 20261208000000) the browser has no update grant on deals at all.
     const deal = await admin.from('deals').insert({ listing_id: 'bio', buyer_id: profileId, seller_id: DEMO_SELLER, offer: 33 }).select('id').single();
     expect(deal.error).toBeNull();
-    // Stage changes from the browser are still allowed until B2 adds transition checks (known gap).
-    expect((await user.from('deals').update({ stage: 'done' }).eq('id', deal.data!.id)).error).toBeNull();
+    expect((await user.from('deals').update({ stage: 'done' }).eq('id', deal.data!.id)).error?.code).toBe('42501');
     const forged = await user.from('ratings').insert({ deal_id: deal.data!.id, rater_id: profileId, ratee_id: DEMO_SELLER, stars: 1 });
     expect(forged.error?.code).toBe('42501');
     expect((await admin.from('ratings').select('id').eq('deal_id', deal.data!.id)).data).toStrictEqual([]);

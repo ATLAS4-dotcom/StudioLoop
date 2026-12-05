@@ -355,7 +355,7 @@ One rule connects the two columns: a simulated seller reply never reaches a real
 
 ## 8. Tests
 
-`npm test` runs 315 tests in 32 files with Vitest, in under a second. Claude and Supabase are faked, so no keys or network are needed. Two kinds of fakes do most of the work:
+`npm test` runs 468 tests in 46 files with Vitest, in a few seconds. Claude and Supabase are faked, so no keys or network are needed. Two kinds of fakes do most of the work:
 
 - `test/helpers/fakes.ts` scripts Claude's HTTP replies through the real Anthropic SDK (its `fetch` option), so the SDK's own code path, including the tool runner, runs in tests.
 - `test/helpers/fakeDb.ts` is a small in-memory stand-in for the Supabase query builder. It has no RLS; RLS is tested live.
@@ -371,7 +371,7 @@ One rule connects the two columns: a simulated seller reply never reaches a real
 
 Two suites are skipped in `npm test` because they need the real services:
 
-- `npm run test:live` (42 tests): RLS, grants, Storage policies, follows and the demo-seller switch, sign-in, and the verified-email rule for publishing and offering against the dev Supabase project (`studioloop-dev`; the suite refuses to run against production), with real users who are deleted afterwards. The sign-in tests (`test/live/auth.test.ts`) convert an anonymous user, sign in on a second client with a code from the admin API (no email is sent), and check the verified email, the college proof and RLS on the converted user.
+- `npm run test:live` (71 tests): RLS, grants, Storage policies, follows and the demo-seller switch, sign-in, the verified-email rule for publishing and offering, the deal rules in the database (`test/live/dealFlow.test.ts`), and two real students completing a deal through the server's own functions (`test/live/realDeal.test.ts`: full deal, decline, cancel, expiry, two buyers racing to book, an offer on your own listing) against the dev Supabase project (`studioloop-dev`; the suite refuses to run against production), with real users who are deleted afterwards. The sign-in tests (`test/live/auth.test.ts`) convert an anonymous user, sign in on a second client with a code from the admin API (no email is sent), and check the verified email, the college proof and RLS on the converted user.
 - `npm run eval:safety`: the S1 Safety eval above, one Haiku call per case.
 
 Before every commit, `npm run lint`, `npm test` and `npm run build` must pass, and `test:live` runs after every migration.

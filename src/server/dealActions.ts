@@ -76,8 +76,11 @@ export async function dealAction({ sb, uid, aiOff }: Session, req: DealActionReq
     p_price: req.price ?? null, p_stars: req.stars ?? null, p_tags: req.tags ?? [],
   });
   if (step.error) {
-    const refusal = stepRefusal(step.error.message ?? '', step.error.code);
+    let refusal = stepRefusal(step.error.message ?? '', step.error.code);
     if (refusal.status === 503) console.warn('StudioLoop: deal step failed (' + step.error.code + ').');
+    // A step that lost a race finds its deal already closed by the system (another student booked the
+    // item, or the 72 h ran out while it waited for the listing lock): say why, not just "bad step".
+    if (refusal.error === 'bad_transition') refusal = (await closedReason(admin, req.deal_id)) ?? refusal;
     return json({ error: refusal.error }, refusal.status);
   }
 
@@ -91,4 +94,13 @@ export async function dealAction({ sb, uid, aiOff }: Session, req: DealActionReq
 
   const body: DealActionResponse = { deal: step.data as DealStepRow, held, category: verdict?.category ?? null };
   return json(body);
+}
+
+// Why a deal the system closed is closed: 'sold' (another student booked the item) or 'expired'.
+async function closedReason(admin: ReturnType<typeof adminSupabase>, dealId: string): Promise<{ status: number; error: string } | null> {
+  const now = await admin.from('deals').select('stage, ended').eq('id', dealId).maybeSingle();
+  if (now.data?.stage !== 'cancelled') return null;
+  if (now.data.ended === 'sold') return { status: 409, error: 'sold' };
+  if (now.data.ended === 'expired') return { status: 409, error: 'expired' };
+  return null;
 }
