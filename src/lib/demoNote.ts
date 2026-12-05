@@ -88,6 +88,7 @@ export function subscribeDemoNote(listener: () => void): () => void {
 const SIMULATED_WITH_DEMO = [
   'Your college, unless you sign in with a BMCC student email (@stu-mail.bmcc.cuny.edu or @stu.bmcc.cuny.edu). Other CUNY emails show “CUNY verified”.',
   'Seller replies: counter-offers, acceptances, meetup confirmations, and Leo’s and Maya’s messages.',
+  'Handoff code: sellers can’t enter it in the app yet.',
   'The sample students on Discover, marked Sample: their listings, their ratings and Maya’s Studio.',
   'Custom orders and Maya’s quote.',
   'Questions to sellers, reports and blocks: nobody receives them yet.',
@@ -100,12 +101,12 @@ const SIMULATED_WITH_DEMO = [
 ];
 
 // Real-only mode: no sample students, no simulated replies, no photos-online claim, and no bookstore or
-// library line (those unverified prices are demo data and no longer show). Instead it says what
-// a real student meets that isn't finished yet (sellers can't answer, meetup times aren't the seller's).
+// library line (those unverified prices are demo data and no longer show). Since B2 sellers answer
+// offers in Loopy and meetup times come from both students' free hours, so neither is listed; the
+// handoff code on the meetup ticket is still a fixed number nobody can enter.
 const SIMULATED_REAL_ONLY = [
   SIMULATED_WITH_DEMO[0],
-  'Seller replies: sellers can’t answer offers in the app yet, so your offer waits for them.',
-  'Meetup times in the buy sheet: they don’t use the seller’s real free hours yet.',
+  'Handoff code: sellers can’t enter it in the app yet.',
   'Questions to sellers, reports and blocks: nobody receives them yet.',
   'Share links, notifications and “Loopy is watching” alerts.',
   'Your profile photo: it stays on this device.',

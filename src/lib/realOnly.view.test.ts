@@ -12,6 +12,14 @@ import { ITEMS } from './mock';
 import { createElement, type FunctionComponent } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
+// With a backend the buy sheet's meetup slots come from /api/slots (B2); one shared slot per listing.
+async function shareSlots(api: { loadSlots: (id: string) => Promise<void> }, listingId: string) {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => (String(url).startsWith('/api/slots')
+    ? new Response(JSON.stringify({ slots: [{ key: '1-12', when: 'Tue, Dec 8 · 12:30 PM', where: 'Library entrance, 2nd floor' }] }), { status: 200 })
+    : new Response('{}', { status: 503 }))));
+  await api.loadSlots(listingId);
+}
+
 const sbCtx = vi.hoisted(() => ({ client: null as unknown }));
 vi.mock('./supabase/client', () => ({ browserSupabase: () => sbCtx.client }));
 vi.mock('./account', () => ({ ensureSession: async () => 'u1', syncAccountWith: async () => 'me', sessionEmailWith: async () => 'ana.perez@stu.bmcc.cuny.edu' }));
@@ -188,6 +196,7 @@ describe('Loopy and the tabs with the demo sellers switched off', () => {
 
   it('an offer on a real student’s listing gets no simulated reply', async () => {
     const t = await signedIn(false, { cards: [realCard] }, { screen: 'item', item: 'r1', offer: 38, slot: 0, buyEdited: false, sheet: 'buy', free: { '1-12': 1 } });
+    await shareSlots(t.api, 'r1');
     t.timers.length = 0;
     t.v().sendBuy();
     expect(t.get().screen).toBe('loopy');
@@ -237,6 +246,8 @@ describe('the judges’ demo with the demo sellers switched on', () => {
     await t.api.syncAccount(t.get());
     await t.api.loadListings();
     await t.api.restoreAccount(); // a verified email session, so Send goes straight out
+    await shareSlots(t.api, 'bio');
+    await shareSlots(t.api, 'r1');
     t.v().sendBuy();
     expect(t.get().screen).toBe('loopy');
     expect(t.timers).toContain(2200);

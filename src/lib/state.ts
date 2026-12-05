@@ -15,7 +15,8 @@ export type DataState = 'populated' | 'empty' | 'loading' | 'error';
 
 export type Slot = { key?: string; when: string; where: string };
 
-export type DealStage = 'sent' | 'counter' | 'accepted' | 'booked' | 'done';
+// B2 adds 'declined' (by the seller) and 'cancelled' (either side, or the system: expired or sold).
+export type DealStage = 'sent' | 'counter' | 'accepted' | 'booked' | 'done' | 'declined' | 'cancelled';
 
 export type Deal = {
   stage: DealStage;
@@ -27,6 +28,9 @@ export type Deal = {
   price?: number;
   counterSeen?: boolean;
   rating?: number;
+  // B2, with a backend: the deal's row id (for /api/deals/action) and how a cancelled deal ended.
+  id?: string;
+  ended?: 'buyer' | 'seller' | 'expired' | 'sold';
 };
 
 export type Posted = { id: string; k: Kind; t: string; cat: string; p: number; tile: string; ic: IconKey };
@@ -43,6 +47,8 @@ export type State = {
   deals: Record<string, Deal>; buyMsg: string; buyEdited: boolean; offer: number; slot: number; askMsg: string; askQ: number; cWhat: string; cBudget: number; cBy: string;
   photo: string; photoErr: string; leo: 'offer' | 'replied' | 'booked'; kim: 'none' | 'request' | 'booked'; scamShown: boolean; reason: number; block: boolean; blocked: number; reported: boolean; offCampusSent: boolean;
   rating: number; rateTags: string[]; rateFor: string; resched: boolean;
+  // B2: the seller's reply to a real offer (Accept / Counter / Decline, Loopy's editable draft, the counter).
+  sPick: 'accept' | 'counter' | 'decline'; sMsg: string; sEdited: boolean; sCounter: number;
   stTab: 'listings' | 'sold' | 'lent'; photos: number; ptype: Kind; dstep: number; dTitle: string; dDesc: string; dPrice: number; posted: Posted[]; lastTitle: string; shared: boolean;
   mgId: string; mg: Record<string, Mg>;
   done: Record<string, boolean>;
@@ -66,6 +72,7 @@ export function initialState(): State {
     deals: {}, buyMsg: '', buyEdited: false, offer: 33, slot: 0, askMsg: '', askQ: 0, cWhat: 'Same pearl earrings in silver, for my sister’s birthday', cBudget: 18, cBy: 'Fri, Dec 11',
     photo: '', photoErr: '', leo: 'offer', kim: 'none', scamShown: false, reason: 0, block: true, blocked: 0, reported: false, offCampusSent: false,
     rating: 0, rateTags: ['On time'], rateFor: '', resched: false,
+    sPick: 'counter', sMsg: '', sEdited: false, sCounter: 0,
     stTab: 'listings', photos: 0, ptype: 'diy', dstep: 0, dTitle: '', dDesc: '', dPrice: 0, posted: [], lastTitle: '', shared: false,
     mgId: 'hat', mg: { hat: { price: 24, mto: true, paused: false, sold: false }, tote: { price: 28, mto: false, paused: false, sold: false }, plant: { price: 18, mto: false, paused: false, sold: true } },
     done: {} };

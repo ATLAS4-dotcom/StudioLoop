@@ -72,10 +72,32 @@ export const DealRequest = z.object({
   listing_id: z.string().min(1).max(64),
   offer: dollars,
   message: z.string().trim().min(1).max(1000),
-  // Index into the meetup slots the buy sheet showed (st.slot).
+  // Index into the meetup slots the buy sheet showed (st.slot); the pure demo's only way to say which.
   slot: z.number().int().min(0).max(9).default(0),
+  // The chosen slot's free-grid key ("day-hour"), from /api/slots (B2, F4): the server stores the slot by
+  // key and date, so a different list on the server can never swap the meetup for another one.
+  slot_key: z.string().regex(/^[0-4]-1[0-5]$/).nullable().optional(),
 });
 export type DealRequest = z.infer<typeof DealRequest>;
+
+// ---------- One step of a deal (B2: /api/deals/action) ----------
+
+export const DEAL_ACTIONS = ['counter', 'accept', 'accept_counter', 'keep_offer', 'decline', 'cancel', 'confirm', 'rate'] as const;
+export type DealAction = (typeof DEAL_ACTIONS)[number];
+export const RATE_TAGS = ['On time', 'As described', 'Friendly'] as const;
+
+export const DealActionRequest = z.object({
+  deal_id: z.uuid(),
+  action: z.enum(DEAL_ACTIONS),
+  // The seller's counter; the database checks it lies between the offer and the asking price.
+  price: dollars.optional(),
+  // The seller's reply (Loopy's draft, edited or not). Safety checks it before anyone sees it.
+  message: z.string().trim().min(1).max(1000).optional(),
+  stars: z.number().int().min(1).max(5).optional(),
+  tags: z.array(z.enum(RATE_TAGS)).max(RATE_TAGS.length).optional(),
+}).refine((r) => r.action !== 'counter' || r.price !== undefined, { message: 'counter needs a price', path: ['price'] })
+  .refine((r) => r.action !== 'rate' || r.stars !== undefined, { message: 'rate needs stars', path: ['stars'] });
+export type DealActionRequest = z.infer<typeof DealActionRequest>;
 
 // ---------- Publishing a listing (Safety runs on the server first) ----------
 

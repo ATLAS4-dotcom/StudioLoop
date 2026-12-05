@@ -69,6 +69,7 @@ describe('demoNoteItems (real-only mode)', () => {
     expect(items.some((t) => t.includes('Leo’s and Maya’s messages'))).toBe(true);
     expect(items.some((t) => t.startsWith('The sample students on Discover'))).toBe(true);
     expect(items).toContain('The “photos found online” check.');
+    expect(items).toContain('Handoff code: sellers can’t enter it in the app yet.');
   });
 
   it('with them off, names no sample person and says what a real student will meet instead', () => {
@@ -76,8 +77,9 @@ describe('demoNoteItems (real-only mode)', () => {
     for (const word of ['Leo', 'Maya', 'sample students', 'found online', 'Custom orders']) {
       expect(items.join(' ')).not.toContain(word);
     }
-    expect(items).toContain('Seller replies: sellers can’t answer offers in the app yet, so your offer waits for them.');
-    expect(items).toContain('Meetup times in the buy sheet: they don’t use the seller’s real free hours yet.');
+    // B2: sellers answer real offers and meetup times are real, so only the handoff code is still fake.
+    expect(items.join(' ')).not.toMatch(/Seller replies|Meetup times/);
+    expect(items).toContain('Handoff code: sellers can’t enter it in the app yet.');
     expect(items).toContain('Questions to sellers, reports and blocks: nobody receives them yet.');
   });
 });

@@ -5,9 +5,10 @@
 // has, or shows its own error state (never sample data posing as real data).
 
 import { BANNED, DRAFTS, ITEMS, type Draft, type Item, type Kind } from './mock';
-import type { Deal, Mg, Posted, State } from './state';
-import type { DealRequest, ListingRequest } from './ai/schemas';
-import { dealPatchToRow, mgToListingRow, rowToDeal, rowToItem, withReputation, type DealPatchRow, type DealRow, type ListingCardRow, type Reputation } from './algo/rows';
+import type { Deal, DealStage, Mg, Posted, Slot, State } from './state';
+import type { DealAction, DealRequest, ListingRequest } from './ai/schemas';
+import { mgToListingRow, rowToDeal, rowToItem, withReputation, type DealRow, type ListingCardRow, type Reputation } from './algo/rows';
+import { stageOnRead, type DealEnded, type SellerPick } from './algo/dealFlow';
 import { averageRating, dealCounts, rowToStudioWork, type StudioRow, type StudioWork } from './algo/studio';
 import { browserSupabase } from './supabase/client';
 import { backendConfigured } from './supabase/configured';
@@ -51,7 +52,8 @@ export function getListings(): Item[] {
 
 /** One listing by id, or undefined. */
 export function getListing(id: string): Item | undefined {
-  return listingCache.filter((x) => x.id === id)[0];
+  // B2: a deal's listing that Discover doesn't load (reserved, sold, your own) comes from loadDeals().
+  return listingCache.filter((x) => x.id === id)[0] ?? dealListings.get(id);
 }
 
 /**
@@ -150,7 +152,6 @@ export async function loadListings(): Promise<void> {
     if (!sellers) return;
     ok = true;
     const { demo, reputations } = sellers;
-    realSellerListings = new Set(rows.filter((row) => reputations.has(row.seller_id)).map((row) => row.id));
     sampleListings = new Set(rows.filter((row) => demo.has(row.seller_id)).map((row) => row.id));
     listingSellers = new Map(rows.map((row) => [row.id, row.seller_id]));
     verifiedListings = new Set(rows.filter((row) => row.seller_verified === true).map((row) => row.id));
@@ -287,35 +288,243 @@ export function followedMakers(following: string[]): { makerId: string; name: st
   return out;
 }
 
-// ---------- your deals (T9) ----------
-// Listings on Discover whose seller is a real student (not a demo seller), from the last loadListings().
-let realSellerListings = new Set<string>();
-
-// The deal columns that change only because of a seller's reply. Seller replies are simulated
-// (sim.ts) until B2, so on a real student's listing these changes are never saved (review finding 4).
-const SELLER_SIDE: (keyof DealPatchRow)[] = ['stage', 'counter', 'price', 'rating'];
-
-const DEAL_COLS = 'listing_id, stage, offer, counter, price, msg, slots, slot, counter_seen, rating';
+// ---------- meetup slots (B2) ----------
+// The slots you share with each listing's seller, from /api/slots (both calendars are private, so only
+// the server can compute the overlap). Real dates, soonest first, each with its key.
+const slotCache = new Map<string, Slot[]>();
 
 /**
- * Your deals as a buyer, from Supabase, keyed by listing id like st.deals (App.tsx merges them in
- * after sign-in, so signing in again brings your deals back).
- * @returns The deals, or null when not signed in yet or the load fails.
+ * The buy sheet's meetup slots for a listing, as last loaded.
+ * @param listingId The listing.
+ * @returns The slots (possibly none), or null until loadSlots() has answered for this listing.
+ */
+export function getSlots(listingId: string): Slot[] | null {
+  return slotCache.get(listingId) ?? null;
+}
+
+/**
+ * Loads the slots you share with a listing's seller (App.tsx calls it when an item page or the buy
+ * sheet opens, so a change to your free times shows the next time). A failed request counts as no
+ * shared slot: the buy sheet then shows its own "share no free hours yet" card and cannot send.
+ * @param listingId The listing.
+ * @returns A promise that settles once the cache is updated.
+ */
+export async function loadSlots(listingId: string): Promise<void> {
+  if (!browserSupabase() || !listingId) return;
+  let slots: Slot[] = [];
+  try {
+    const r = await fetch('/api/slots?listing_id=' + encodeURIComponent(listingId), { signal: AbortSignal.timeout(8000) });
+    const body = r.ok ? ((await r.json()) as { slots?: Slot[] }) : null;
+    slots = Array.isArray(body?.slots) ? body.slots : [];
+  } catch {
+    slots = [];
+  }
+  slotCache.set(listingId, slots);
+  listener?.rerender();
+}
+
+// ---------- your deals (T9, B2) ----------
+// Both sides of your real deals, from Supabase. As a buyer they live in st.deals (keyed by listing id,
+// as in the prototype). As a seller they live here (keyed by deal id): the seller side of a real deal
+// has no place in the prototype's state, which only knows Leo's sample offer.
+// The browser cannot change a deal: every step goes to /api/deals/action, and the database decides.
+
+const DEAL_COLS = 'id, listing_id, buyer_id, seller_id, stage, offer, counter, price, msg, slots, slot, counter_seen, rating, ended, expires_at, created_at';
+
+type DealRowB2 = DealRow & { id: string; buyer_id: string; seller_id: string; ended: DealEnded | null; expires_at: string | null; created_at: string };
+
+/** A deal on one of your listings (you're selling), for Loopy's inbox and the seller's deal screen. */
+export type SellerDeal = { id: string; listingId: string; buyerName: string; listing: Item | null; deal: Deal };
+
+/** One message of a deal, as its reader sees it (Safety-held messages reach only their sender, by RLS). */
+export type DealMessage = { mine: boolean; body: string };
+
+let sellerDeals: SellerDeal[] = [];
+// Listings of your deals that Discover doesn't load: reserved or sold items, and your own.
+const dealListings = new Map<string, Item>();
+const dealMessages = new Map<string, DealMessage[]>();
+// Deals with a step on its way (listing id for a buyer's deal, deal id for a seller's), so a refresh that
+// lands meanwhile doesn't flip the screen back to the old stage.
+const pendingSteps = new Set<string>();
+// The id /api/deals gave each offer sent this session, by listing.
+const sentDealIds: Record<string, string> = {};
+
+/** A deals row as st.deals holds it, with the stage shown on read (a stale offer shows as expired). */
+function rowToDealB2(row: DealRowB2, now: number): Deal {
+  const d = rowToDeal(row);
+  const shown = stageOnRead(row.stage, row.ended, row.expires_at, now);
+  d.stage = shown.stage;
+  d.id = row.id;
+  if (shown.ended) d.ended = shown.ended;
+  return d;
+}
+
+/**
+ * Your deals from Supabase: as a buyer, returned keyed by listing id like st.deals (App.tsx merges them
+ * in after sign-in, so signing in again brings your deals back); as a seller, kept for getSellerDeals().
+ * Also loads the listings Discover leaves out (reserved, sold, your own) and the buyers' names.
+ * @returns Your buying deals (the newest per listing), or null when not signed in yet or the load fails.
  */
 export async function loadDeals(): Promise<Record<string, Deal> | null> {
   const sb = browserSupabase();
   if (!sb) return null;
   if (!profileId) { setDealsStatus('error'); return null; }
-  const r = await sb.from('deals').select(DEAL_COLS).eq('buyer_id', profileId);
+  const me = profileId;
+  const r = await sb.from('deals').select(DEAL_COLS).or('buyer_id.eq.' + me + ',seller_id.eq.' + me).order('created_at');
   if (r.error || !r.data) {
     console.warn('StudioLoop: could not load your deals (' + r.error?.code + ').');
     setDealsStatus('error');
     return null;
   }
+  const rows = r.data as unknown as DealRowB2[];
+  const now = Date.now();
   const deals: Record<string, Deal> = {};
-  for (const row of r.data as unknown as DealRow[]) deals[row.listing_id] = rowToDeal(row);
+  // Oldest first, so a later offer on the same listing (after a declined or cancelled one) wins.
+  for (const row of rows) if (row.buyer_id === me) deals[row.listing_id] = rowToDealB2(row, now);
+  const selling = rows.filter((row) => row.seller_id === me);
+
+  const missing = [...new Set(rows.map((row) => row.listing_id))].filter((id) => !listingCache.some((x) => x.id === id));
+  const buyerIds = [...new Set(selling.map((row) => row.buyer_id))];
+  const [cards, people] = await Promise.all([
+    missing.length ? sb.from('listing_cards').select(CARD_COLS).in('id', missing) : Promise.resolve({ data: [], error: null }),
+    buyerIds.length ? sb.from('profiles').select('id, display_name').in('id', buyerIds) : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (cards.error || people.error) {
+    console.warn('StudioLoop: could not load your deals (' + (cards.error ?? people.error)?.code + ').');
+    setDealsStatus('error');
+    return null;
+  }
+  for (const row of (cards.data ?? []) as unknown as ListingCardRow[]) dealListings.set(row.id, rowToItem(row));
+  const names = new Map(((people.data ?? []) as { id: string; display_name: string }[]).map((p) => [p.id, p.display_name]));
+  sellerDeals = selling.reverse().map((row) => ({
+    id: row.id, listingId: row.listing_id, buyerName: names.get(row.buyer_id) ?? '',
+    listing: getListing(row.listing_id) ?? null, deal: rowToDealB2(row, now),
+  }));
   setDealsStatus('ready');
   return deals;
+}
+
+/** Your deals as a seller, newest first (empty until loadDeals() has run, and without a backend). */
+export function getSellerDeals(): SellerDeal[] {
+  return sellerDeals;
+}
+
+/**
+ * One of your deals as a seller.
+ * @param dealId The deal's id (st.item holds it on the seller's deal screen).
+ */
+export function getSellerDeal(dealId: string): SellerDeal | undefined {
+  return sellerDeals.find((x) => x.id === dealId);
+}
+
+/**
+ * The messages of one deal, as last loaded.
+ * @param dealId The deal.
+ * @returns Oldest first, or null until loadMessages() has answered.
+ */
+export function getDealMessages(dealId: string): DealMessage[] | null {
+  return dealMessages.get(dealId) ?? null;
+}
+
+/**
+ * Loads the messages of one deal (when its screen opens, and with every refresh while it is open).
+ * RLS returns only the deals you take part in, and a held message only to its sender.
+ * @param dealId The deal.
+ * @returns A promise that settles once the cache is updated (unchanged on a failure).
+ */
+export async function loadMessages(dealId: string): Promise<void> {
+  const sb = browserSupabase();
+  if (!sb || !dealId) return;
+  const r = await sb.from('messages').select('sender_id, body, created_at').eq('deal_id', dealId).order('created_at');
+  if (r.error || !r.data) return;
+  dealMessages.set(dealId, (r.data as { sender_id: string; body: string }[]).map((m) => ({ mine: m.sender_id === profileId, body: m.body })));
+  listener?.rerender();
+}
+
+/**
+ * Reloads your deals and puts the database's word on screen (Loopy's polling, and after every step).
+ * A buyer's deal with a step still on its way keeps what the screen shows until that step has answered.
+ * @returns A promise that settles once state and caches are updated.
+ */
+export async function refreshDeals(): Promise<void> {
+  const deals = await loadDeals();
+  if (!deals || !listener?.set) return;
+  const st = listener.get();
+  const merged: Record<string, Deal> = { ...st.deals };
+  for (const [id, d] of Object.entries(deals)) {
+    if (pendingSteps.has(id)) continue;
+    // A held first message is null in the row; the buyer still sees what they wrote.
+    merged[id] = d.msg === undefined && merged[id]?.msg !== undefined ? { ...d, msg: merged[id].msg } : d;
+  }
+  listener.set({ deals: merged });
+  if (st.screen === 'deal') {
+    const open = getSellerDeal(st.item)?.id ?? merged[st.item]?.id;
+    if (open) await loadMessages(open);
+  }
+}
+
+/**
+ * Takes one step of a deal through /api/deals/action (the database judges it).
+ * On a refusal or a network failure it shows FOLLOW_FAILED_TOAST; either way it then reloads your deals,
+ * so the screen shows the stage the database holds (a step that failed is undone on screen).
+ * @param key The listing id (buyer) or deal id (seller) the screen tracks the deal by.
+ * @param dealId The deal.
+ * @param action The step.
+ * @param extra The counter price, the message, or the rating it needs.
+ * @returns true when the step went through.
+ */
+export async function dealAction(key: string, dealId: string, action: DealAction, extra: { price?: number; message?: string; stars?: number; tags?: string[] } = {}): Promise<boolean> {
+  pendingSteps.add(key);
+  let ok = false;
+  try {
+    const r = await postWithRetry('/api/deals/action', { deal_id: dealId, action, ...extra }, 8000);
+    const body = r ? ((await r.json().catch(() => null)) as { held?: boolean } | null) : null;
+    ok = !!r && r.ok;
+    if (!ok) listener?.toast(FOLLOW_FAILED_TOAST);
+    else if (body?.held) listener?.toast(HELD_TOAST);
+  } finally {
+    pendingSteps.delete(key);
+    await refreshDeals();
+    await loadMessages(dealId);
+  }
+  return ok;
+}
+
+/**
+ * The seller's reply to an offer (Approve & send on the seller's deal screen): shown at once, then
+ * sent. Safety checks the message on the server before the buyer can read it.
+ * @param dealId The deal.
+ * @param pick Accept, counter or decline.
+ * @param counter The counter, for a counter.
+ * @param message The reply (Loopy's draft, possibly edited); empty sends the step alone.
+ * @returns A promise of whether it went through.
+ */
+export function sellerReply(dealId: string, pick: SellerPick, counter: number, message: string): Promise<boolean> {
+  const sd = getSellerDeal(dealId);
+  if (sd) {
+    const stage: DealStage = pick === 'accept' ? 'accepted' : pick === 'counter' ? 'counter' : 'declined';
+    sd.deal = { ...sd.deal, stage, ...(pick === 'counter' ? { counter } : {}), ...(pick === 'accept' ? { price: sd.deal.offer } : {}) };
+    if (message) dealMessages.set(dealId, [...(dealMessages.get(dealId) ?? []), { mine: true, body: message }]);
+    listener?.rerender();
+  }
+  return dealAction(dealId, dealId, pick, { ...(pick === 'counter' ? { price: counter } : {}), ...(message ? { message } : {}) });
+}
+
+/**
+ * Cancels one of your deals, as buyer or seller (only before the meetup is booked; the database checks).
+ * @param key The listing id (buyer) or deal id (seller).
+ * @param dealId The deal.
+ * @returns A promise of whether it went through.
+ */
+export function cancelDeal(key: string, dealId: string): Promise<boolean> {
+  const sd = getSellerDeal(dealId);
+  if (sd) { sd.deal = { ...sd.deal, stage: 'cancelled', ended: 'seller' }; listener?.rerender(); }
+  return dealAction(key, dealId, 'cancel');
+}
+
+/** The deal id of your offer on a listing: from the last load, or from /api/deals this session. */
+function dealIdFor(listingId: string): string | undefined {
+  return listener?.get().deals[listingId]?.id ?? sentDealIds[listingId];
 }
 
 // Whether your deals have loaded, for Loopy's own loading and error states (like Studio's).
@@ -350,27 +559,30 @@ function setDealsStatus(status: 'loading' | 'ready' | 'error'): void {
 }
 
 /**
- * Saves a change to one of your deals (actions.setDeal calls it for every change).
- * Runs after the deal's /api/deals request has finished, so the row exists. Only the columns the
- * browser may write are sent (see dealPatchToRow); deals that were never sent (dev jumps) match no row.
- * On a real student's listing, stage, counter, price and rating are left out: they follow a simulated
- * seller reply, and a real seller must never see an acceptance they did not give.
+ * Saves a buyer's step on one of your deals (actions.setDeal passes the step it stands for).
+ * Without a step the change stays on screen only (the prototype's local state, e.g. dev jumps).
+ * Runs after the deal's /api/deals request has finished, so the row exists; a step the database refuses
+ * is undone on screen by the refresh that follows (dealAction).
  * @param listingId The listing the deal is on.
- * @param patch The fields that changed.
+ * @param patch The fields that changed (a counter carries the price, done carries the stars).
+ * @param step The deal step it stands for, if any.
  */
-export function saveDeal(listingId: string, patch: Partial<Deal>): void {
-  const sb = browserSupabase();
-  const row = dealPatchToRow(patch);
-  // A real seller hasn't replied (the reply on screen is simulated), so a counter, an acceptance, the
-  // meetup that follows and its rating stay in this browser's demo state and never reach their row.
-  if (realSellerListings.has(listingId)) for (const k of SELLER_SIDE) delete row[k];
-  if (!sb || Object.keys(row).length === 0) return;
-  void dealOutcome(listingId).then(async function () {
-    if (!profileId) return;
-    const r = await sb.from('deals').update({ ...row, updated_at: new Date().toISOString() }).eq('listing_id', listingId).eq('buyer_id', profileId);
-    if (r.error) console.warn('StudioLoop: could not save the deal (' + r.error.code + '); continuing on local data.');
+export function saveDeal(listingId: string, patch: Partial<Deal>, step?: DealAction): void {
+  if (!browserSupabase() || !step) return;
+  pendingSteps.add(listingId);
+  const extra: { price?: number; stars?: number; tags?: string[] } = {};
+  if (step === 'counter' && patch.counter !== undefined) extra.price = patch.counter;
+  if (step === 'rate') { extra.stars = patch.rating; extra.tags = listener?.get().rateTags ?? []; }
+  // One step at a time per deal, after the offer itself has been stored: keep my offer, then the demo
+  // seller's acceptance 1.8 s later, must reach the database in that order.
+  stepChains[listingId] = (stepChains[listingId] ?? dealOutcome(listingId)).then(async function () {
+    const id = dealIdFor(listingId);
+    if (!id) { pendingSteps.delete(listingId); return; }
+    await dealAction(listingId, id, step, extra);
   });
 }
+
+const stepChains: Record<string, Promise<unknown>> = {};
 
 /**
  * Sends an offer from the buy sheet (called by sendBuy in view.ts).
@@ -384,10 +596,17 @@ export function sendOffer(deal: Deal): Deal {
   const st = listener?.get();
   const it = st && (getListing(st.item) || fallbackListing());
   if (it && deal.msg && browserSupabase()) {
-    const req: DealRequest = { listing_id: it.id, offer: deal.offer, message: deal.msg, slot: deal.slot ?? 0 };
+    // The slot by key (F4): the server checks it is still one both calendars share.
+    const req: DealRequest = { listing_id: it.id, offer: deal.offer, message: deal.msg, slot: deal.slot ?? 0, slot_key: deal.slots?.[deal.slot ?? 0]?.key ?? null };
     const id = it.id;
-    dealOutcomes[id] = postJson<{ held: boolean }>('/api/deals', req, 8000, true).then(function (r) {
+    delete stepChains[id];
+    dealOutcomes[id] = postJson<{ held: boolean; deal_id?: string }>('/api/deals', req, 8000, true).then(function (r) {
       const held = !!r && r.held === true;
+      if (r?.deal_id) {
+        sentDealIds[id] = r.deal_id;
+        const now = listener?.get().deals[id];
+        if (now && listener?.set) listener.set({ deals: { ...listener.get().deals, [id]: { ...now, id: r.deal_id } } });
+      }
       if (held) listener?.toast(HELD_TOAST);
       return held;
     });
@@ -775,6 +994,9 @@ function forgetAccount(): void {
   studioWorks = [];
   studioRating = null;
   dealsStatus = 'loading';
+  sellerDeals = [];
+  dealListings.clear();
+  dealMessages.clear();
 }
 
 // ---------- app events (T6) ----------

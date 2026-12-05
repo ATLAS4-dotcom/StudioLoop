@@ -2,7 +2,7 @@
 // validate its final draft, so these tests are where Loopy's safety guarantees are pinned down.
 
 import { describe, expect, it } from 'vitest';
-import { bookSaving, checkDraft, cheapestPathTool, findMeetupSlots, pathOptions, searchListings, toolNote, type CatalogRow, type LoopyContext } from './loopyTools';
+import { bookSaving, checkDraft, cheapestPathTool, findMeetupSlots, pathOptions, realCheapestPathTool, searchListings, toolNote, type CatalogRow, type LoopyContext } from './loopyTools';
 
 const row = (id: string, over: Partial<CatalogRow>): CatalogRow => ({
   id, kind: 'used', title: id, cat: 'Dorm', course: null, price: 10, lo: 8, hi: 12, seller_name: 'Sam T.', seller_id: 's-' + id, ...over,
@@ -19,6 +19,8 @@ const ctx: LoopyContext = {
   ],
   books: { 'BIO 210': { lib: false, store: 142 } },
   demoOn: true,
+  sales: [],
+  demoSellers: [],
 };
 const good = { text: 'Hi Andre! Would you take $33? That’s $109 less than the bookstore. I’m free Tue, Dec 8 at 12:30 PM.', offer: 33, slot_key: '1-12' };
 
@@ -44,6 +46,46 @@ describe('cheapest_path', () => {
     const onReserve = { ...ctx, books: { 'BIO 210': { lib: true, store: 142 } } };
     expect(pathOptions(cheapestPathTool(onReserve, { course: 'BIO 210' }))).toBe(3);
     expect(pathOptions(cheapestPathTool(ctx, { course: 'ART 101' }))).toBeNull();
+  });
+});
+
+// Real-only mode (the demo sellers off): no books data; cheapest_path matches the opened book among
+// real students' live copies and takes its fair range from past StudioLoop sales.
+describe('cheapest_path with the demo sellers off', () => {
+  const sameBook = (id: string, price: number, seller_id: string) => row(id, { kind: 'book', course: 'BIO 210', title: 'Biology: Concepts and Connections 6th ed', cat: 'BIO 210', price, lo: 30, hi: 38, seller_name: 'Lee P.', seller_id });
+  const real: LoopyContext = {
+    ...ctx, demoOn: false, books: {},
+    catalog: [bio, sameBook('cheap', 31, 'lee'), sameBook('demo', 20, 'andre-demo'), sameBook('mine', 5, 'me'), row('other', { kind: 'book', course: 'BIO 210', title: 'Human Anatomy', price: 10 })],
+    demoSellers: ['andre-demo'],
+    sales: [
+      { id: 's1', kind: 'book', course: 'BIO 210', title: 'Biology Concepts & Connections, 6th edition', price: 29 },
+      { id: 's2', kind: 'book', course: 'BIO 210', title: 'Biology: Concepts and Connections 6e', price: 33 },
+    ],
+  };
+  it('lists real copies of the same book, cheapest first; never yours, a demo seller’s or another book', () => {
+    expect(realCheapestPathTool(real, { course: 'BIO 210' })).toStrictEqual({
+      course: 'BIO 210',
+      copies: [{ id: 'cheap', seller: 'Lee P.', price: 31, fair: '$30–$38' }, { id: 'bio', seller: 'Andre K.', price: 35, fair: '$30–$38', thisListing: true }],
+      cheapest: { id: 'cheap', price: 31 },
+      fair: '$29–$33', fairFrom: '2 past StudioLoop sales',
+    });
+    expect(pathOptions(realCheapestPathTool(real, { course: 'BIO 210' }))).toBe(2);
+  });
+  it('nobody sells it: the note, no prices, and no option count', () => {
+    const none = realCheapestPathTool(real, { course: 'ART 101' });
+    expect(none).toMatchObject({ copies: [], note: expect.stringContaining('No CUNY student is selling this yet') });
+    expect(JSON.stringify(none)).not.toMatch(/\$/);
+    expect(pathOptions(none)).toBeNull();
+  });
+  it('a draft may cite the tool’s prices, but not claim the cheapest copy when another is cheaper', () => {
+    const slot = ' We’re both free Tue, Dec 8 at 12:30 PM.';
+    expect(checkDraft(real, { ...good, text: 'Hi Andre! Would you take $33? Others sold for $29.' + slot })).toMatchObject({ ok: true });
+    expect(checkDraft(real, { ...good, text: 'Hi Andre! Would you take $33? It’s the cheapest copy on StudioLoop.' })).toMatchObject({
+      ok: false, problems: ['This listing is not the cheapest copy on StudioLoop: leave that out.'],
+    });
+    const cheapest = { ...real, catalog: [bio, sameBook('dear', 37, 'lee')] };
+    expect(checkDraft(cheapest, { ...good, text: 'Hi Andre! Would you take $33? It’s the cheapest copy on StudioLoop.' })).toMatchObject({ ok: true });
+    expect(checkDraft(real, { ...good, text: 'Hi Andre! Would you take $33? That’s $109 less than the bookstore.' })).toMatchObject({ ok: false });
   });
 });
 

@@ -30,7 +30,7 @@ flowchart LR
   end
 
   subgraph Server["Next.js server on Vercel"]
-    PX["proxy.ts<br/>refreshes the session for /api"] --> RT["Route handlers<br/>/api/draft, /api/safety, /api/loopy<br/>/api/deals, /api/listings"]
+    PX["proxy.ts<br/>refreshes the session for /api"] --> RT["Route handlers<br/>/api/draft, /api/safety, /api/loopy<br/>/api/deals, /api/deals/action, /api/slots, /api/listings"]
     RT --> GD["guard.ts<br/>session, then rate limit"]
     GD --> RC["runClaude<br/>deadline, zod check, fallback"]
     RC --> CL["Claude API<br/>Haiku 5.5: Safety<br/>Opus 5.5: drafts, Loopy"]
@@ -131,7 +131,7 @@ erDiagram
     integer price "1 to 500"
     integer lo "fair range, set by the server"
     integer hi
-    listing_status status "live, paused, sold"
+    listing_status status "live, paused, reserved, sold"
     boolean in_review "set by Safety"
   }
   deals {
@@ -139,9 +139,13 @@ erDiagram
     text listing_id FK
     uuid buyer_id FK
     uuid seller_id FK
-    text stage "sent, counter, accepted, booked, done"
+    text stage "sent, counter, accepted, booked, done, declined, cancelled"
     integer offer
     jsonb slots "computed on the server"
+    text slot_key "day-hour, checked against both calendars"
+    date meet_on
+    timestamptz expires_at "72 h after an offer or counter"
+    text ended "buyer, seller, expired, sold"
   }
   messages {
     uuid id PK
@@ -180,10 +184,10 @@ RLS (row-level security) is a Postgres feature: every query a browser makes thro
 |---|---|---|
 | `profiles` | read public columns; create and edit your own (not `rating`, `sold_count`, `is_demo`, `cuny_email`, `college_verified`, `email_verified`) | seed (demo sellers); the `profiles_verified_email` trigger (email and college proof) |
 | `listings` | read live, not-in-review listings (a demo seller's only while `show_demo_sellers` is on) and your own; update `price`, `status`, `mto` of your own; delete your own | `/api/listings` inserts, after Safety |
-| `deals` | read and update deals you are in (`stage`, `counter`, `price`, `counter_seen`, `slot`, `rating`) | `/api/deals` inserts, after Safety |
+| `deals` | read deals you are in; no insert, update or delete | `/api/deals` inserts, after Safety; every later step goes through `/api/deals/action` → `public.deal_step()` (service role only) |
 | `messages` | read messages in your deals; held ones only if you sent them | `/api/deals`, after Safety |
 | `free_times` | read, add and remove your own only | — (overlap computed on the server) |
-| `ratings` | read | server only (B2 adds the write) |
+| `ratings` | read | `public.deal_step()`, when the buyer rates a finished deal |
 | `ai_usage` | read your own | server only (`guard.ts`) |
 | `follows` | read, add and remove your own follows (not as someone else, not yourself) | — |
 | `app_settings` | read | SQL only (the switch below) |
@@ -211,7 +215,19 @@ The seeded demo sellers (`profiles.is_demo`) keep Discover lively for the demo, 
 update public.app_settings set show_demo_sellers = false where id = 1;  -- true brings them back
 ```
 
-The switch is a database row, not an env var, because RLS can read it: the `listings` read policy (migration `20261205220000_follows_demo_switch.sql`) hides demo sellers' listings from every API read, so Discover, `listing_cards` and Loopy's tools agree. Server code that reads with the admin key bypasses RLS, so it applies the switch itself: price comparisons leave out demo listings (`src/server/pricing.ts`, `src/server/demo.ts`), and `/api/deals` checks that the buyer can see the listing. With no listings at all, Discover says “Nothing here yet.” Both projects keep the switch on for now.
+The switch is a database row, not an env var, because RLS can read it: the `listings` read policy (migration `20261205220000_follows_demo_switch.sql`) hides demo sellers' listings from every API read, so Discover, `listing_cards` and Loopy's tools agree. Server code that reads with the admin key bypasses RLS, so it applies the switch itself: price comparisons leave out demo listings (`src/server/pricing.ts`, `src/server/demo.ts`), Loopy's real-only `cheapest_path` leaves out demo sellers' copies and sales (`realBookData()` in `src/server/ai/loopy.ts`), and `/api/deals` checks that the buyer can see the listing. With no listings at all, Discover says “Nothing here yet.” Both projects keep the switch on for now.
+
+### Deals: every step checked by the database
+
+A deal moves through `sent → counter → accepted → booked → done`, or ends as `declined` or `cancelled`. Migration `20261208000000_deal_flow.sql` makes the database the referee, so neither a buggy browser nor a hand-written API call can skip a step:
+
+- **The browser can't write deals.** `update` is revoked from `authenticated`. Each step is a `POST /api/deals/action` (`src/server/dealActions.ts`): session, verified email and rate limit (the guard), then the deal is read with the user's own client (RLS proves they are in it), Safety checks the reply, and the admin client calls `public.deal_step(deal, actor, action, …)`, which only `service_role` may execute.
+- **A trigger checks each transition** (`private.deal_guard()`): who may take it (the seller counters, accepts or declines; the buyer accepts a counter, keeps their offer, confirms the meetup and rates; either side cancels before booking), the price rules (a counter sits above the offer and at most the asking price), and fields that never change (offer, buyer, seller, listing). An offer or counter left 72 hours expires; `public.expire_deals()` closes stale ones before every step, and the browser shows them expired on read.
+- **First booking wins.** `deal_step` locks the listing row before the step, and a partial unique index allows one booked or done deal per single item (`used` and `book`), so two buyers confirming at once can't both book it. The winner's listing becomes `reserved`; every other open deal on it is cancelled with “Sold to another student”. A finished deal marks the listing `sold`. A `diy` listing is never reserved: makers sell more than one.
+- **Offers.** One open deal per buyer per listing, never on your own listing, and never on a reserved or sold one.
+- **Ratings** are written by `deal_step` in the same transaction that finishes the deal.
+
+The other side's moves arrive by polling, not Realtime: `refreshDeals()` (`src/lib/api.ts`) reloads your deals every 15 s while Loopy, a deal or a ticket is open and the tab is visible, and every 60 s elsewhere so the badge stays current. Meetup slots come from `GET /api/slots`: the overlap of both students' free times, dated with the next date of each weekday from tomorrow in New York time, stored with the offer by key and date.
 
 **Follows.** “New from makers you follow” lists only makers you follow (`public.follows`), with their live listings, and is hidden when you follow nobody.
 
@@ -223,6 +239,7 @@ The switch is a database row, not an env var, because RLS can read it: the `list
 | `/api/safety` | Haiku 5.5 | Labels listing text while the seller types (debounced 700 ms) | 4 s | Word list only |
 | `/api/loopy` | Opus 5.5 | Drafts the buyer's first message with tools | 20 s | The prototype's message template |
 | `/api/deals` | Haiku 5.5 (Safety) | Stores an offer and its message after Safety | 5 s | Word list only (private 1:1 message) |
+| `/api/deals/action` | Haiku 5.5 (Safety) | Takes one deal step (counter, accept, decline, cancel, confirm, rate) and stores its message after Safety | 5 s | Word list only (private 1:1 message) |
 | `/api/listings` | Haiku 5.5 (Safety) | Publishes a listing after Safety | 5 s | Saved but held for review (public content fails closed) |
 
 Model IDs live in one place, `src/server/ai/models.ts`. Haiku handles Safety because it runs on every edit and message and must be fast and cheap. Opus handles the two tasks where quality decides money: what a listing says, and what the buyer offers.
@@ -264,7 +281,7 @@ The loop runs in the Anthropic SDK's tool runner with `max_iterations: 5` and a 
 | Tool | Returns | Why it is code, not model |
 |---|---|---|
 | `find_meetup_slots` | Times both people are free, each at a campus spot, with a key | Free times are private (RLS); only the overlap leaves the server (`src/server/meetup.ts`) |
-| `cheapest_path` | Library reserve, the cheapest classmate copy, the bookstore's new price | Prices come from the database (`src/lib/algo/cheapestPath.ts`) |
+| `cheapest_path` | Demo on: library reserve, the cheapest classmate copy, the bookstore's new price. Demo off: other students' live copies of the same book (ISBN, else course + title + edition) and a fair range from past StudioLoop sales | Prices come from the database (`src/lib/algo/cheapestPath.ts`, `src/lib/algo/bookMatch.ts`); with the demo off, no bookstore or library number is ever used |
 | `search_listings` | Up to 8 matching live listings, cheapest first, without descriptions | Keeps results small and free of seller-written paragraphs |
 | `draft_message` | `ok`, or a list of problems to fix | The final check (`checkDraft`) |
 
@@ -273,7 +290,7 @@ The loop runs in the Anthropic SDK's tool runner with `max_iterations: 5` and a 
 - its offer equals the buyer's chosen offer and lies in the buy sheet's range;
 - the text says that offer as `$N`;
 - every dollar amount in it comes from the listing or the tools;
-- a textbook message states the saving against the bookstore;
+- a textbook message states the saving against the bookstore (demo on); with the demo off, it says “It’s the cheapest copy on StudioLoop.” only when `cheapest_path` found no cheaper copy;
 - its meetup slot is one `find_meetup_slots` returned;
 - it is 20 to 160 characters (the frozen message box shows about three lines);
 - it contains no banned words, links or phone numbers.
@@ -326,18 +343,19 @@ This is a hackathon build. "About this demo" (`src/app/AboutDemo.tsx`; Studio �
 | Real (saved in Supabase or computed on the server) | Simulated |
 |---|---|
 | Your CUNY email sign-in (a 6-digit code from Supabase Auth), your account, profile and free times, the makers you follow | Your college, unless you sign in with a BMCC student email; other CUNY emails show “CUNY verified” |
-| Photo uploads to a private Storage bucket | Seller replies: counter-offers, acceptances, Leo's and Maya's messages (`src/lib/sim.ts`) |
+| Photo uploads to a private Storage bucket | The sample sellers' replies: counter-offers, acceptances, Leo's and Maya's messages (`src/lib/sim.ts`) |
 | Listing drafts from your photos (Opus 5.5) | The sample students on Discover, their listings and ratings (seeded, marked “Sample”; `show_demo_sellers` hides them) |
 | Safety checks on listings and messages (Haiku 5.5) | The "photos found online" check |
 | Loopy's message drafts with its tools (Opus 5.5) | |
 | Listings you publish, and your Studio (your listings, sales, ratings) | Bookstore prices and library reserves (seeded reference data) |
 | Your deals and messages, with meetup slots computed from both calendars | Share, notifications, "Loopy is watching" alerts |
+| Real students' replies (accept, counter, decline, cancel), meetups and ratings, each step checked by the database | The handoff code on the meetup ticket (sellers can't enter it yet) |
 
-One rule connects the two columns: a simulated seller reply never reaches a real student's deal. On a real seller's listing, `saveDeal` (`src/lib/api.ts`) leaves out the stage, counter, price and rating, which all follow a simulated reply, and saves only the buyer's own fields.
+One rule connects the two columns: a simulated seller reply never reaches a real student's deal. `sim.ts` answers only a demo seller's Sample listing, and the database lets the buyer's browser take a seller's step only on such a deal (`deal_step`, actor checks in `private.deal_guard()`).
 
 ## 8. Tests
 
-`npm test` runs 315 tests in 32 files with Vitest, in under a second. Claude and Supabase are faked, so no keys or network are needed. Two kinds of fakes do most of the work:
+`npm test` runs 468 tests in 46 files with Vitest, in a few seconds. Claude and Supabase are faked, so no keys or network are needed. Two kinds of fakes do most of the work:
 
 - `test/helpers/fakes.ts` scripts Claude's HTTP replies through the real Anthropic SDK (its `fetch` option), so the SDK's own code path, including the tool runner, runs in tests.
 - `test/helpers/fakeDb.ts` is a small in-memory stand-in for the Supabase query builder. It has no RLS; RLS is tested live.
@@ -353,7 +371,7 @@ One rule connects the two columns: a simulated seller reply never reaches a real
 
 Two suites are skipped in `npm test` because they need the real services:
 
-- `npm run test:live` (42 tests): RLS, grants, Storage policies, follows and the demo-seller switch, sign-in, and the verified-email rule for publishing and offering against the dev Supabase project (`studioloop-dev`; the suite refuses to run against production), with real users who are deleted afterwards. The sign-in tests (`test/live/auth.test.ts`) convert an anonymous user, sign in on a second client with a code from the admin API (no email is sent), and check the verified email, the college proof and RLS on the converted user.
+- `npm run test:live` (71 tests): RLS, grants, Storage policies, follows and the demo-seller switch, sign-in, the verified-email rule for publishing and offering, the deal rules in the database (`test/live/dealFlow.test.ts`), and two real students completing a deal through the server's own functions (`test/live/realDeal.test.ts`: full deal, decline, cancel, expiry, two buyers racing to book, an offer on your own listing) against the dev Supabase project (`studioloop-dev`; the suite refuses to run against production), with real users who are deleted afterwards. The sign-in tests (`test/live/auth.test.ts`) convert an anonymous user, sign in on a second client with a code from the admin API (no email is sent), and check the verified email, the college proof and RLS on the converted user.
 - `npm run eval:safety`: the S1 Safety eval above, one Haiku call per case.
 
 Before every commit, `npm run lint`, `npm test` and `npm run build` must pass, and `test:live` runs after every migration.
@@ -362,9 +380,9 @@ Before every commit, `npm run lint`, `npm test` and `npm run build` must pass, a
 
 These are deliberate scope limits or scheduled work, not hidden problems.
 
-- **Deal stage transitions (scheduled for B2).** A participant in a deal can still set any `stage` value through the API; nothing checks that, say, only the seller can accept. Since the review fix, this can no longer produce a rating, and the app no longer writes simulated acceptances to a real seller's deal. B2 adds server-side transition checks before real students trade.
-- **Ratings for real users (scheduled for B2).** Ratings are server-written only, and nothing writes them yet. B2 makes the server record the rating when a deal reaches "done". Until then a real seller shows "New seller" on Discover.
-- **The meetup slot (scheduled for B2).** The buy sheet still lists the prototype's sample times, so for a real seller the slot stored with an offer can differ from the one the buyer picked. B2 sends the slot's key instead of its position.
+- **The handoff code.** The meetup ticket shows the prototype's fixed code, and the seller has no screen to enter it. A deal finishes when the buyer confirms the handoff and rates the seller.
+- **Polling, not Realtime.** The other side's reply shows within 15 seconds on Loopy and the deal screens, within a minute elsewhere. Realtime needs a publication, Realtime RLS and reconnects: more moving parts than a handful of users need.
+- **The seller doesn't rate the buyer.** Only buyers rate, as in the prototype.
 - **No moderator screen.** "Review" verdicts are stored, not acted on (see §6).
 - **Safety without Claude.** When AI review can't run, listings are held for review instead of published. Messages fall back to the word list, a deliberate tradeoff for private 1:1 messages. A held listing costs its seller a wait; holding every message whenever the API is slow would stall every deal, and a message reaches one person, not all of Discover.
 - **Fair range with few comparable listings.** With fewer than three comps there is no market to check against, so the seller's estimate stands (still capped below the bookstore price for textbooks).

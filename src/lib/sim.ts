@@ -1,7 +1,8 @@
 // Simulated replies from the other side of a deal. This phase only: the prototype fakes them with timers.
 // Ported from design/Final-P0.dc.html with the same delays and conditions. Later, real replies replace these.
 // Real-only mode: they answer only for the demo sellers' Sample listings. A real student's listing never
-// gets a reply they did not give, so an offer to a real seller simply waits.
+// gets a reply they did not give: a real seller answers in their own Loopy inbox (B2). With a backend a
+// simulated step is saved as the demo seller's (the database allows that for demo sellers only).
 
 import type { Item } from './mock';
 import type { Actions } from './actions';
@@ -20,7 +21,7 @@ export function simOfferReply(a: Actions, buyItem: Item, off: number) {
   const id = buyItem.id;
   if (!isSampleListing(id)) return;
   a.later(2200, function () { void dealOutcome(id).then(function (held) { if (!held) { reply(); } }); });
-  const reply = function () { const d = a.get().deals[id]; if (d && d.stage === 'sent') { if (off < buyItem.price - 1) { a.setDeal(id, { stage: 'counter', counter: Math.min(buyItem.price, off + 1) }); a.say(buyItem.seller.split(' ')[0] + ' countered $' + Math.min(buyItem.price, off + 1) + '.'); } else { a.setDeal(id, { stage: 'accepted', price: off }); a.say(buyItem.seller.split(' ')[0] + ' accepted. Confirm the meetup.'); } } };
+  const reply = function () { const d = a.get().deals[id]; if (d && d.stage === 'sent') { if (off < buyItem.price - 1) { a.setDeal(id, { stage: 'counter', counter: Math.min(buyItem.price, off + 1) }, 'counter'); a.say(buyItem.seller.split(' ')[0] + ' countered $' + Math.min(buyItem.price, off + 1) + '.'); } else { a.setDeal(id, { stage: 'accepted', price: off }, 'accept'); a.say(buyItem.seller.split(' ')[0] + ' accepted. Confirm the meetup.'); } } };
 }
 
 /**
@@ -32,7 +33,7 @@ export function simOfferReply(a: Actions, buyItem: Item, off: number) {
  */
 export function simKeepOffer(a: Actions, id: string, offer: number) {
   if (!isSampleListing(id)) return;
-  a.later(1800, function () { a.setDeal(id, { stage: 'accepted', price: offer }); a.say('They accepted $' + offer + '. Confirm the meetup.'); });
+  a.later(1800, function () { a.setDeal(id, { stage: 'accepted', price: offer }, 'accept'); a.say('They accepted $' + offer + '. Confirm the meetup.'); });
 }
 
 /**

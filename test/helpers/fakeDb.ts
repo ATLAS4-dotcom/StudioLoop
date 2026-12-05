@@ -11,7 +11,13 @@ type Row = Record<string, unknown>;
  * @param opts.fail Tables whose queries should fail.
  * @returns The client to inject, the tables, and every insert, upsert or update in order (to assert "nothing was written").
  */
-export function fakeDb(tables: Record<string, Row[]>, opts: { defaults?: Record<string, Row>; fail?: string[] } = {}) {
+export function fakeDb(tables: Record<string, Row[]>, opts: {
+  defaults?: Record<string, Row>; fail?: string[];
+  /** A unique rule per table: true when the new row clashes with an existing one (the insert then fails with 23505). */
+  unique?: Record<string, (row: Row, existing: Row) => boolean>;
+  /** Database functions: what supabase.rpc(name, args) returns. Unlisted functions return { data: null, error: null }. */
+  rpc?: Record<string, (args: Row) => { data: unknown; error: unknown }>;
+} = {}) {
   const writes: { table: string; op: 'insert' | 'upsert' | 'update' | 'delete'; row: Row }[] = [];
   let seq = 0;
   function from(table: string) {
@@ -38,6 +44,10 @@ export function fakeDb(tables: Record<string, Row[]>, opts: { defaults?: Record<
         return { data: out, count: out.length, error: null };
       }
       const p = pending;
+      const clash = opts.unique?.[table];
+      if (p.op === 'insert' && clash && (Array.isArray(p.data) ? p.data : [p.data]).some((r) => rows().some((x) => clash(r, x)))) {
+        return { data: null, count: null, error: { code: '23505' } };
+      }
       const saved = (Array.isArray(p.data) ? p.data : [p.data]).map((r) => {
         if (p.op === 'upsert' && p.on) {
           const keys = p.on.split(',');
@@ -55,6 +65,12 @@ export function fakeDb(tables: Record<string, Row[]>, opts: { defaults?: Record<
     const b = {
       select(_cols?: string, o?: { head?: boolean }) { if (o?.head) head = true; return b; },
       eq(c: string, v: unknown) { filters.push((r) => r[c] === v); return b; },
+      // PostgREST's or=(a.eq.x,b.eq.y): only the eq form the app uses.
+      or(expr: string) {
+        const parts = expr.split(',').map((p) => { const [c, , v] = p.split('.'); return { c, v }; });
+        filters.push((r) => parts.some((p) => String(r[p.c]) === p.v));
+        return b;
+      },
       in(c: string, vs: unknown[]) { filters.push((r) => vs.includes(r[c])); return b; },
       is(c: string, v: unknown) { filters.push((r) => (r[c] ?? null) === v); return b; },
       gte() { return b; },
@@ -70,5 +86,10 @@ export function fakeDb(tables: Record<string, Row[]>, opts: { defaults?: Record<
     };
     return b;
   }
-  return { client: { from } as unknown, tables, writes };
+  const calls: { name: string; args: Row }[] = [];
+  async function rpc(name: string, args: Row = {}) {
+    calls.push({ name, args });
+    return opts.rpc?.[name]?.(args) ?? { data: null, error: null };
+  }
+  return { client: { from, rpc } as unknown, tables, writes, calls };
 }
