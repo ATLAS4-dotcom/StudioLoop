@@ -8,11 +8,13 @@
 // Slice 4: studio (studio, post flow, posted, manage, settings, sign out) and the profile photo sheet.
 
 import { BANNED, DAYS, DEMO_CODE, HOURS, ICON, INTERESTS, KB, KL, LADDER, LOGIN_RE, MAJORS, SAMPLE_PHOTO, SCHOOLS, SPOTS, WHY, type IconKey, type Item, type Kind } from './mock';
-import { getDraft, getListings, getStudio, listingFlag, listingHeld, loopyNote, postPhotoUrl, publishListing, retryStudio, sendOffer, studioMg } from './api';
+import { codeFrom, getDraft, getListings, getStudio, listingFlag, listingHeld, loopyNote, postPhotoUrl, publishListing, retryStudio, sendOffer, studioMg } from './api';
+import { collegeProvedBy } from './algo/cunyEmail';
+import { backendConfigured } from './supabase/configured';
 import { specialtyText, studioStats } from './algo/studio';
 import { simKeepOffer, simLeoAccepts, simOfferReply } from './sim';
 import type { Actions } from './actions';
-import { initialState, type Deal, type DealStage, type Mg, type Screen, type State } from './state';
+import type { Deal, DealStage, Mg, Screen, State } from './state';
 
 // The prototype's handlers read e.target.value; React's ChangeEvent fits this shape.
 export type ValEvent = { target: { value: string } };
@@ -42,10 +44,9 @@ export function view(st: State, a: Actions) {
   // ---------- onboarding ----------
   const emailOk = LOGIN_RE.test((st.email || '').trim());
   const cs = (SCHOOLS.filter(function (x) { return x[0] === st.college; })[0] || SCHOOLS[0]);
-  const pw = st.pw || '', local = (st.email || '').split('@')[0].split('.')[0].toLowerCase(), nm = (st.first || '').toLowerCase();
-  const r1 = pw.length >= 8, r2 = /[0-9]|[^A-Za-z0-9]/.test(pw), r3 = pw.length > 0 && !(local.length >= 3 && pw.toLowerCase().indexOf(local) >= 0) && !(nm.length >= 3 && pw.toLowerCase().indexOf(nm) >= 0);
-  const match = pw.length > 0 && pw === st.pw2, createOk = emailOk && r1 && r2 && r3 && match;
-  const rule = function (ok: boolean, t: string) { return { mark: ok ? '✓' : '○', fg: ok ? C.OK : C.MUT, text: t }; };
+  // Backend B1: sign-in is code-only (no passwords); with a backend the code is emailed for real, and only a
+  // BMCC student address proves the college (others are "CUNY verified").
+  const real = backendConfigured(), createOk = emailOk, collegeOk = !real || collegeProvedBy(st.email || '') === cs[0];
   const vs = function (ok: boolean, t: string, pend?: boolean) { return { bg: ok ? C.OK : (pend ? C.ACC : C.S2), fg: ok || pend ? 'var(--on-accent)' : C.MUT, mark: ok ? '✓' : '…', text: t }; };
   const freeKeys = Object.keys(st.free).filter(function (k) { return st.free[k]; });
   const home: Screen = st.why.indexOf('buy') >= 0 || !st.why.length ? 'feed' : (st.why.indexOf('sell') >= 0 ? 'studio' : 'feed');
@@ -144,23 +145,20 @@ export function view(st: State, a: Actions) {
     sWelcome: sc === 'welcome', sCreate: sc === 'create', sVerify: sc === 'verify', sAbout: sc === 'about', sWhy: sc === 'why', sInterests: sc === 'interests', sFree: sc === 'free', sNotify: sc === 'notify', sLogin: sc === 'login',
     sFeed: sc === 'feed', sItem: sc === 'item', sMaker: sc === 'maker', sLoopy: sc === 'loopy', sDeal: sc === 'deal', sTicket: sc === 'ticket', sStudio: sc === 'studio', sPost1: sc === 'post1', sPost2: sc === 'post2', sPost3: sc === 'post3', sPosted: sc === 'posted', sManage: sc === 'manage', sSettings: sc === 'settings',
     // onboarding
-    goCreate: function () { set({ screen: 'create', codeErr: false }); }, goLogin: function () { set({ screen: 'login', loginErr: '' }); }, goWelcome: function () { set({ screen: 'welcome' }); },
+    goCreate: function () { set({ screen: sc === 'verify' && real && codeFrom() === 'login' ? 'login' : 'create', codeErr: false }); }, goLogin: function () { set({ screen: 'login', loginErr: '' }); }, goWelcome: function () { set({ screen: 'welcome' }); },
     college: st.college, setCollege: function (e: ValEvent) { set({ college: e.target.value, codeOk: false }); }, colleges: SCHOOLS.map(function (x) { return { v: x[0], label: x[1], sel: x[0] === st.college }; }),
     email: st.email, setEmail: function (e: ValEvent) { set({ email: e.target.value, emailErr: false, loginErr: '' }); }, emailBad: st.emailErr || (!!st.email && /@/.test(st.email) && !emailOk),
-    pw: st.pw, pw2: st.pw2, setPw: function (e: ValEvent) { set({ pw: e.target.value }); }, setPw2: function (e: ValEvent) { set({ pw2: e.target.value }); }, strongPw: function () { set({ pw: 'Loop-Swap-2026', pw2: 'Loop-Swap-2026' }); },
-    pwRules: [rule(r1, 'At least 8 characters'), rule(r2, 'A number or symbol'), rule(r3, 'Not your email or name')],
-    matchText: !st.pw2 ? 'Type it again to confirm.' : (match ? '✓ Passwords match' : 'Passwords don’t match yet'), matchFg: match ? C.OK : C.MUT,
-    createDis: !createOk, createNext: function () { if (!createOk) { if (!emailOk) { set({ emailErr: true }); } return; } set({ screen: 'verify', code: '', codeErr: false, codeOk: false, resent: false }); },
+    createDis: !createOk, createNext: function () { if (!createOk) { if (!emailOk) { set({ emailErr: true }); } return; } set({ screen: 'verify', code: '', codeErr: false, codeOk: false, resent: false }); if (real) { a.sendCode('create'); } },
     code: st.code, setCode: function (e: ValEvent) { set({ code: String(e.target.value || '').replace(/\D/g, '').slice(0, 6), codeErr: false }); },
     codeBoxes: [0, 1, 2, 3, 4, 5].map(function (n) { const cur = !st.codeOk && n === Math.min(st.code.length, 5); return { d: st.code.charAt(n), bc: st.codeOk ? C.OK : (cur ? C.ACC : C.LINE), bw: cur || st.codeOk ? '2px' : '1px' }; }),
-    fillCode: function () { set({ code: DEMO_CODE, codeErr: false }); }, codeErr: st.codeErr,
-    resendLabel: st.resent ? '✓ New code sent' : 'Resend code (in 1 min)', resend: function () { set({ resent: true }); },
-    vsteps: [vs(emailOk, 'CUNY Login email (login.cuny.edu)'), vs(true, 'Not a throwaway account'), vs(st.codeOk, 'You own this inbox', true), vs(st.codeOk, 'Enrolled at ' + cs[0] + ' (CUNY check)', true)],
+    demoCode: !real, fillCode: function () { set({ code: DEMO_CODE, codeErr: false }); }, codeErr: st.codeErr,
+    resendLabel: st.resent ? '✓ New code sent' : 'Resend code (in 1 min)', resend: function () { if (real) { a.resendCode(); return; } set({ resent: true }); },
+    vsteps: [vs(emailOk, 'CUNY Login email (login.cuny.edu)'), vs(true, 'Not a throwaway account'), vs(st.codeOk, 'You own this inbox', true), vs(st.codeOk && collegeOk, 'Enrolled at ' + cs[0] + ' (CUNY check)', true)],
     verifyDis: st.code.length !== 6 || st.codeOk,
-    verify: function () { if (st.code !== DEMO_CODE) { set({ codeErr: true }); return; } set({ codeOk: true }); a.later(700, function () { set({ screen: 'about' }); }); },
+    verify: function () { if (real) { a.checkCode(); return; } if (st.code !== DEMO_CODE) { set({ codeErr: true }); return; } set({ codeOk: true }); a.later(700, function () { set({ screen: 'about' }); }); },
     first: st.first, last: st.last, setFirst: function (e: ValEvent) { set({ first: e.target.value, nameErr: false }); }, setLast: function (e: ValEvent) { set({ last: e.target.value }); },
     major: st.major, setMajor: function (e: ValEvent) { set({ major: e.target.value }); }, majors: MAJORS.map(function (m) { return { v: m, sel: m === st.major }; }),
-    collegeShort: cs[0], changeCollege: function () { set({ screen: 'create', codeOk: false, code: '' }); },
+    collegeShort: cs[0], collegePill: collegeOk ? 'Verified' : 'CUNY verified', changeCollege: function () { set({ screen: 'create', codeOk: false, code: '' }); },
     shownName: ((st.first || '').trim() || 'You') + (st.last ? ' ' + st.last.trim().charAt(0).toUpperCase() + '.' : '') + ' · ' + cs[0] + ' · ' + st.major.split(' (')[0], nameErr: st.nameErr,
     aboutNext: function () { if (!(st.first || '').trim()) { set({ nameErr: true }); return; } set({ screen: 'why' }); },
     whyOpts: WHY.map(function (w) { const on = st.why.indexOf(w[0]) >= 0; return { label: w[1], sub: w[2], on: tf(on), tick: on ? '✓' : '', pick: function () { const l = st.why.slice(), n = l.indexOf(w[0]); if (n >= 0) { l.splice(n, 1); } else { l.push(w[0]); } set({ why: l }); } }; }),
@@ -173,9 +171,8 @@ export function view(st: State, a: Actions) {
     freeNext: function () { if (st.freeMode === 'onb') { set({ screen: 'notify' }); } else { set({ screen: 'settings' }); a.say('Saved. Loopy uses these for every meetup.'); } },
     finishOnb: function () { a.signIn(home); a.say('You’re in. Loopy will only notify you about what you picked.'); },
     finishOnbNo: function () { set({ notif: { deals: false, books: false, makers: false } }); a.signIn(home); },
-    loginPw: st.loginPw, setLoginPw: function (e: ValEvent) { set({ loginPw: e.target.value, loginErr: '' }); }, savedPw: function () { set({ loginPw: 'Loop-Swap-2026', loginErr: '' }); },
-    loginErrOn: !!st.loginErr, loginErr: st.loginErr, forgotLabel: st.forgot ? '✓ Reset link sent to your CUNY email' : 'Forgot password?', forgot: function () { set({ forgot: true }); },
-    login: function () { if (!emailOk) { set({ loginErr: 'Use your CUNY Login email, like firstname.lastname12@login.cuny.edu.' }); return; } if (!st.loginPw) { set({ loginErr: 'Enter your password.' }); return; } a.signIn('feed'); },
+    loginErrOn: !!st.loginErr, loginErr: st.loginErr,
+    login: function () { if (!emailOk) { set({ loginErr: 'Use your CUNY Login email, like firstname.lastname12@login.cuny.edu.' }); return; } if (real) { set({ screen: 'verify', code: '', codeErr: false, codeOk: false, resent: false }); a.sendCode('login'); return; } a.signIn('feed'); },
     // discover
     q: st.q, setQ: function (e: ValEvent) { const v = e.target.value; set({ q: v }); if (/^[a-z]{2,4}\s?\d{3}$/i.test(v.trim()) && LADDER[v.trim().toUpperCase().replace(/^([A-Z]+)\s?(\d+)$/, '$1 $2')]) { a.mark('course'); } },
     clearQ: function () { set({ q: '', ds: 'populated' }); },
@@ -274,7 +271,7 @@ export function view(st: State, a: Actions) {
     mgSold: function () { a.patchMg({ sold: true }); set({ screen: 'studio', stTab: 'sold' }); a.say('Marked as sold. Nice!'); },
     editFree: function () { set({ screen: 'free', freeMode: 'edit', sheet: '' }); },
     blockedText: st.blocked ? st.blocked + ' blocked · ' + (st.reported ? '1 report sent' : 'no reports') : (st.reported ? '1 report sent' : 'No one blocked'),
-    signOut: function () { a.clearTimers(); const f = initialState(); f.screen = 'login'; f.done = st.done; set(f); },
+    signOut: function () { a.signOut(); },
     // tab bar
     showTabs: st.signed && tabScreens[sc] === 1,
     tabFeed: mkTab('feed'), tabLoopy: mkTab('loopy'), tabStudio: mkTab('studio'),

@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { initialState } from '../state';
-import { freeRowsFromState, profileFromState } from './account';
+import { freeRowsFromState, profileFromState, stateFromAccount } from './account';
 
 describe('profileFromState', () => {
   it('maps the default onboarding answers', () => {
@@ -42,5 +42,24 @@ describe('freeRowsFromState', () => {
 
   it('skips hours toggled off and anything outside the grid', () => {
     expect(freeRowsFromState({ '1-12': false, '0-10': 0, '4-15': true, '5-12': 1, '2-9': 1, '2-16': 1, junk: 1 })).toStrictEqual([{ day: 4, hour: 15 }]);
+  });
+});
+
+describe('stateFromAccount', () => {
+  const saved = {
+    profile: { first_name: 'Ana', last_name: 'López', major: 'Nursing (NUR)', college: 'Hunter', why: ['sell'], interests: ['Art'], notif: { deals: true, books: false, makers: true } },
+    free: [{ day: 1, hour: 12 }, { day: 4, hour: 15 }, { day: 6, hour: 12 }],
+  };
+
+  it('puts a saved account back into state, with the verified email', () => {
+    expect(stateFromAccount(saved, 'ana.lopez1@login.cuny.edu')).toStrictEqual({
+      first: 'Ana', last: 'López', major: 'Nursing (NUR)', college: 'Hunter', email: 'ana.lopez1@login.cuny.edu',
+      why: ['sell'], interests: ['Art'], notif: { deals: true, books: false, makers: true }, free: { '1-12': 1, '4-15': 1 },
+    });
+  });
+
+  it('nothing to restore without a profile or a first name (onboarding never finished)', () => {
+    expect(stateFromAccount({ profile: null, free: [] }, 'a@cuny.edu')).toBeNull();
+    expect(stateFromAccount({ ...saved, profile: { ...saved.profile, first_name: ' ' } }, 'a@cuny.edu')).toBeNull();
   });
 });

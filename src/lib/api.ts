@@ -9,7 +9,8 @@ import type { DealRequest, ListingRequest } from './ai/schemas';
 import { dealPatchToRow, mgToListingRow, rowToDeal, rowToItem, withReputation, type DealPatchRow, type DealRow, type ListingCardRow, type Reputation } from './algo/rows';
 import { averageRating, dealCounts, rowToStudioWork, type StudioRow, type StudioWork } from './algo/studio';
 import { browserSupabase } from './supabase/client';
-import { ensureSession, syncAccountWith } from './account';
+import { checkCodeWith, ensureSession, sendCodeWith, sessionEmailWith, syncAccountWith, type CodeSent } from './account';
+import { stateFromAccount, type AccountState, type SavedAccount } from './algo/account';
 
 // ---------- Discover listings (T9) ----------
 // Starts as the prototype's ITEMS, so the server HTML and the first browser render match; loadListings()
@@ -311,9 +312,12 @@ export function currentProfileId(): string | null {
  * @returns A promise that settles when this save has finished.
  */
 export function syncAccount(st: State): Promise<void> {
+  const queuedIn = signOuts;
   syncChain = syncChain.then(async function () {
     const sb = browserSupabase();
     if (!sb) return;
+    // A save queued just before Sign out must not start a new anonymous account with the old answers.
+    if (queuedIn !== signOuts) return;
     try {
       const uid = await ensureSession(sb);
       profileId = await syncAccountWith(sb, uid, st);
@@ -322,6 +326,122 @@ export function syncAccount(st: State): Promise<void> {
     }
   });
   return syncChain;
+}
+
+// ---------- sign-in with an emailed code (B1) ----------
+// Create (or Sign in) sends the code and Verify checks it; between the two screens the request lives
+// here, not in State, so the state shape stays the prototype's.
+
+/** Supabase lets a user ask for a new code once a minute; the Verify screen's label says "in 1 min". */
+export const RESEND_MS = 60_000;
+export const SEND_FAILED_TOAST = 'We couldn’t send the code. Try again in a minute.';
+
+type CodeRequest = { email: string; from: 'create' | 'login'; sentAt: number; sending: Promise<CodeSent> };
+let codeRequest: CodeRequest | null = null;
+let checkingCode = false;
+// Counts sign-outs, so an account save queued before one is dropped (syncAccount).
+let signOuts = 0;
+
+/**
+ * Emails a code to the address (Create's Next, Sign in's Sign in, and Resend).
+ * @param email The CUNY address, already checked against LOGIN_RE.
+ * @param from The screen that asked, so Verify's Back returns there.
+ * @returns Whether the email went out; false on any failure (the caller shows SEND_FAILED_TOAST).
+ */
+export function requestCode(email: string, from: 'create' | 'login'): Promise<boolean> {
+  const sb = browserSupabase();
+  if (!sb) return Promise.resolve(false);
+  const sending = sendCodeWith(sb, email).catch((): CodeSent => ({ ok: false, error: 'network' }));
+  codeRequest = { email, from, sentAt: Date.now(), sending };
+  return sending.then((r) => {
+    if (!r.ok) console.warn('StudioLoop: the code could not be sent (' + r.error + ').');
+    return r.ok;
+  });
+}
+
+/** Which screen sent the current code: Verify's Back goes there. */
+export function codeFrom(): 'create' | 'login' {
+  return codeRequest ? codeRequest.from : 'create';
+}
+
+/** Whether a minute has passed since the last code, so Resend may ask for another. */
+export function canResend(): boolean {
+  return !codeRequest || Date.now() - codeRequest.sentAt >= RESEND_MS;
+}
+
+/**
+ * Sends the current address a new code (the Verify screen's Resend).
+ * @returns Whether the email went out.
+ */
+export function resendCode(): Promise<boolean> {
+  return codeRequest ? requestCode(codeRequest.email, codeRequest.from) : Promise.resolve(false);
+}
+
+/**
+ * Checks the code the student typed against the last one sent.
+ * @param code The 6 digits.
+ * @returns 'ok' when Supabase accepted it (the session is now the email user's), 'wrong' for a wrong
+ *   or expired code or any failure, 'busy' while an earlier check is still running (a double tap).
+ */
+export async function verifyCode(code: string): Promise<'ok' | 'wrong' | 'busy'> {
+  const sb = browserSupabase();
+  if (!sb || !codeRequest) return 'wrong';
+  if (checkingCode) return 'busy';
+  checkingCode = true;
+  try {
+    // The student may type the code before the send has even finished.
+    const sent = await codeRequest.sending;
+    const kind = sent.ok ? sent.kind : 'email';
+    const checked = await checkCodeWith(sb, codeRequest.email, code, kind).catch(() => ({ ok: false as const, error: 'network' }));
+    if (!checked.ok) return 'wrong';
+    // A sign-in code may switch to another auth user: nothing cached for the previous one may carry over.
+    if (kind === 'email') forgetAccount();
+    return 'ok';
+  } finally {
+    checkingCode = false;
+  }
+}
+
+/**
+ * The signed-in user's saved account, to put back into state after a code or a reload.
+ * @returns Their onboarding answers, or null when the session is anonymous or missing, they never
+ *   finished onboarding, or the read fails (the app then keeps going on what it has).
+ */
+export async function restoreAccount(): Promise<AccountState | null> {
+  const sb = browserSupabase();
+  if (!sb) return null;
+  const email = await sessionEmailWith(sb).catch(() => null);
+  if (!email) return null;
+  try {
+    const r = await fetch('/api/account', { signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return null;
+    return stateFromAccount((await r.json()) as SavedAccount, email);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Signs out for real (Settings → Sign out): ends this device's session and drops what was cached for
+ * the account, so the next person on this device starts clean.
+ * @returns A promise that settles when the session is gone.
+ */
+export async function signOutAccount(): Promise<void> {
+  signOuts += 1;
+  codeRequest = null;
+  forgetAccount();
+  const sb = browserSupabase();
+  if (!sb) return;
+  const r = await sb.auth.signOut({ scope: 'local' }).catch(() => null);
+  if (r?.error) console.warn('StudioLoop: sign-out failed (' + (r.error.code || 'unknown') + ').');
+}
+
+// Drops the caches that belong to one account. The next account sync fills them again.
+function forgetAccount(): void {
+  profileId = null;
+  studioStatus = 'loading';
+  studioWorks = [];
+  studioRating = null;
 }
 
 // ---------- app events (T6) ----------

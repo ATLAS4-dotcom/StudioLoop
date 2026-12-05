@@ -3,7 +3,10 @@
 
 import { DRAFTS, SELLER_FREE, type Item } from './mock';
 import { overlapSlots } from './algo/slots';
-import { getDraft, getListing, requestDraft, saveDeal, saveListing, studioMg } from './api';
+import {
+  canResend, getDraft, getListing, requestCode, requestDraft, resendCode as resendCodeNow, restoreAccount, RESEND_MS, saveDeal, saveListing, SEND_FAILED_TOAST, signOutAccount, studioMg, verifyCode,
+} from './api';
+import { collegeProvedBy } from './algo/cunyEmail';
 import { initialState, type Deal, type Mg, type Screen, type Slot, type State } from './state';
 import type { Store } from './store';
 
@@ -51,6 +54,54 @@ export function makeActions(store: Pick<Store, 'get' | 'set' | 'later' | 'clearT
     const now = get();
     saveListing(now.mgId, Object.assign({ price: 20, mto: false, paused: false, sold: false }, studioMg(now.mgId), now.mg[now.mgId], p));
   };
+  // ---------- sign-in with an emailed code (B1) ----------
+  // Create and Sign in move to Verify at once, as in the prototype; the email goes out in the background.
+  const sendCode = (from: 'create' | 'login') => {
+    void requestCode(get().email.trim(), from).then(function (ok) { if (!ok) { say(SEND_FAILED_TOAST); } });
+  };
+  // Resend: ignored for a minute after a code (the label says "in 1 min"); "✓ New code sent" for a minute after.
+  const resendCode = () => {
+    if (!canResend()) return;
+    void resendCodeNow().then(function (ok) {
+      if (!ok) { say(SEND_FAILED_TOAST); return; }
+      set({ resent: true });
+      later(RESEND_MS, function () { set({ resent: false }); });
+    });
+  };
+  // Verify: a wrong or expired code shows the prototype's error. A right one ticks the steps as before,
+  // then restores a saved account (home) or continues onboarding (About you). A BMCC student address
+  // proves the college, so it becomes BMCC.
+  const checkCode = () => {
+    const st = get();
+    void verifyCode(st.code).then(async function (r) {
+      if (r === 'busy') return;
+      if (r === 'wrong') { if (get().code === st.code) { set({ codeErr: true }); } return; }
+      const proved = collegeProvedBy(st.email);
+      set(proved ? { codeOk: true, college: proved } : { codeOk: true });
+      const saved = await restoreAccount();
+      later(700, function () {
+        if (get().screen !== 'verify') return;
+        if (!saved) { set({ screen: 'about' }); return; }
+        set(proved ? Object.assign({}, saved, { college: proved }) : saved);
+        signIn('feed');
+      });
+    });
+  };
+  // A reload with a signed-in email session goes straight home with the saved account.
+  const resumeSession = () => {
+    void restoreAccount().then(function (saved) {
+      if (!saved || get().signed || get().screen !== 'welcome') return;
+      set(saved);
+      signIn('feed');
+    });
+  };
+  // The prototype's sign-out (a fresh state on Sign in), and the session really ends.
+  const signOut = () => {
+    clearTimers();
+    const f = initialState(); f.screen = 'login'; f.done = get().done;
+    set(f);
+    void signOutAccount();
+  };
   const jump = (k: string) => {
     const base: Partial<State> = { signed: true, ds: 'populated', sheet: '', freeMode: 'edit' };
     if (k === 'signup') { const f = initialState(); f.done = get().done; set(f); return; }
@@ -64,7 +115,7 @@ export function makeActions(store: Pick<Store, 'get' | 'set' | 'later' | 'clearT
     if (k === 'safety') { set(Object.assign(base, { screen: 'post3', ptype: 'diy', photos: 2, dTitle: 'Crochet bucket hat + vape pen case', dDesc: DRAFTS.diy.d, dPrice: 26 })); mark('safety'); return; }
   };
 
-  return { get, set, later, clearTimers, say, mark, go, setDeal, item, slotsFor, signIn, runDraft, patchMg, jump };
+  return { get, set, later, clearTimers, say, mark, go, setDeal, item, slotsFor, signIn, runDraft, patchMg, jump, sendCode, resendCode, checkCode, resumeSession, signOut };
 }
 
 export type Actions = ReturnType<typeof makeActions>;

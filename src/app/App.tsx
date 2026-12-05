@@ -66,6 +66,11 @@ function Phone() {
     void loadListings();
   }, []);
 
+  // Backend B1: a reload with a signed-in email session skips Welcome and restores the saved account.
+  useEffect(() => {
+    a.resumeSession();
+  }, [a]);
+
   // Backend: a new post (Add photos with none yet) starts with no photo files and no draft.
   const { screen, photos } = state;
   useEffect(() => {
@@ -119,7 +124,8 @@ function Phone() {
   const { signed, first, last, major, college, email, why, interests, notif, free } = state;
   const loadedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!signed) return;
+    // After Sign out, the same account signing in again must load its deals and Studio again.
+    if (!signed) { loadedFor.current = null; return; }
     const t = setTimeout(() => {
       void syncAccount(get()).then(async () => {
         const id = currentProfileId();
