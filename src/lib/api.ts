@@ -480,9 +480,13 @@ export function currentProfileId(): string | null {
  * Follow taps made while there was no profile yet are written at the end of the same save, so a caller
  * that awaits it (App.tsx, before loading follows) reads them back.
  * @param st The current app state.
+ * @param opts.readOnly true when the app was opened from a development start URL (?screen=, ?jump=,
+ *   ?state=; App.tsx passes it). Then the profile and free times are not written: the profile id of the
+ *   signed-in student is only looked up, so the screens that need it still load. Why: those URLs start
+ *   from a made-up state, and saving it replaced the student's real name, major, interests and free times.
  * @returns A promise that settles when this save, and the follow taps it unblocked, have finished.
  */
-export function syncAccount(st: State): Promise<void> {
+export function syncAccount(st: State, opts: { readOnly?: boolean } = {}): Promise<void> {
   const queuedIn = signOuts;
   syncsRunning += 1;
   syncChain = syncChain.then(async function () {
@@ -492,8 +496,13 @@ export function syncAccount(st: State): Promise<void> {
       // A save queued just before Sign out must not start a new anonymous account with the old answers.
       if (queuedIn !== signOuts) return;
       try {
-        const uid = await ensureSession(sb);
-        profileId = await syncAccountWith(sb, uid, st);
+        if (opts.readOnly) {
+          // Read only: no anonymous sign-in, no profile or free-time write (see opts.readOnly above).
+          profileId = await resolveProfileId(sb);
+        } else {
+          const uid = await ensureSession(sb);
+          profileId = await syncAccountWith(sb, uid, st);
+        }
       } catch (e) {
         console.warn('StudioLoop: account sync failed; continuing on local data.', e instanceof Error ? e.message : e);
       }

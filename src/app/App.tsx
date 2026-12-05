@@ -45,7 +45,8 @@ import { ReportSheet } from '@/sheets/ReportSheet';
 import { PhotoSheet } from '@/sheets/PhotoSheet';
 import { RateSheet } from '@/sheets/RateSheet';
 
-function Phone() {
+// preview: the app was opened from a development start URL, so the account sync only reads (see syncAccount).
+function Phone({ preview }: { preview: boolean }) {
   const { state, get, set, later, clearTimers } = useStore();
   const a = useMemo(() => makeActions({ get, set, later, clearTimers }), [get, set, later, clearTimers]);
   const v = view(state, a);
@@ -122,14 +123,15 @@ function Phone() {
   // later edits (Settings → free times) all land here; nothing in the screens changes.
   // The first save for a profile also loads its deals (merged under any made this session), your Studio
   // (your own listings and ratings), and reloads Discover without your own listings. A save that ends
-  // with no profile leaves Studio on its error state, with Try again.
+  // with no profile leaves Studio on its error state, with Try again. Opened from a development start URL
+  // (preview), it never writes the profile or free times: it only looks up the signed-in student's profile.
   const { signed, first, last, major, college, email, why, interests, notif, free } = state;
   const loadedFor = useRef<string | null>(null);
   useEffect(() => {
     // After Sign out, the same account signing in again must load its deals and Studio again.
     if (!signed) { loadedFor.current = null; return; }
     const t = setTimeout(() => {
-      void syncAccount(get()).then(async () => {
+      void syncAccount(get(), { readOnly: preview }).then(async () => {
         const id = currentProfileId();
         if (!id) { void loadStudio(); return; }
         if (loadedFor.current === id) return;
@@ -147,7 +149,7 @@ function Phone() {
       });
     }, 800);
     return () => clearTimeout(t);
-  }, [signed, first, last, major, college, email, why, interests, notif, free, get, set]);
+  }, [signed, first, last, major, college, email, why, interests, notif, free, preview, get, set]);
 
   return (
     <div className="sl p0 app-root">
@@ -198,7 +200,7 @@ function Phone() {
 export function App({ init }: { init?: State }) {
   return (
     <StoreProvider init={init}>
-      <Phone />
+      <Phone preview={init !== undefined} />
     </StoreProvider>
   );
 }
