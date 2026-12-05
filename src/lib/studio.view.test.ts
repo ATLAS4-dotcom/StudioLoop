@@ -138,3 +138,59 @@ describe('your own listings in Discover', () => {
     expect(get()).toMatchObject({ screen: 'manage', mgId: 'l1' });
   });
 });
+
+describe('refreshing without a reload (v0.4.1)', () => {
+  it('a Studio refresh that fails keeps the Studio on screen', async () => {
+    db.tables.listings.push(listing('l1', 'Beaded bracelet', 'live', 12));
+    const { v, api } = await app(true);
+    expect(v()).toMatchObject({ stPop: true, nListed: '1' });
+    sbCtx.client = fakeDb(db.tables, { fail: ['listings'] }).client; // the network drops during a refresh
+    await api.loadStudio();
+    expect(v()).toMatchObject({ stPop: true, stErr: false, nListed: '1' });
+  });
+
+  it('an item you posted this session shows as Sold at the agreed price once Studio and your deals refresh', async () => {
+    const { fakeStorage, stubPhotoEncoding } = await import('../../test/helpers/photos');
+    stubPhotoEncoding();
+    sbCtx.client = { ...(db.client as object), storage: fakeStorage().storage };
+    db.tables.profiles = [{ id: 'me', user_id: 'u1', is_demo: false, display_name: 'Sam L.' }, { id: 'ana', is_demo: false, display_name: 'Ana P.' }];
+    db.tables.messages = [];
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 'db1', in_review: false }))));
+    const { v, api, set } = await app(true);
+    // Publish "Desk lamp" at $24, as the review screen's Publish does.
+    const posted = { id: 'p1', k: 'used' as const, t: 'Desk lamp', cat: 'Dorm', p: 24, tile: '#F1F1F4', ic: 'bag' as const };
+    api.pickPostPhoto(0, new File(['x'], 'p.jpg', { type: 'image/jpeg' }));
+    await new Promise((r) => setTimeout(r, 0));
+    api.publishListing(posted);
+    await new Promise((r) => setTimeout(r, 0));
+    set({ posted: [posted], mg: { p1: { price: 24, mto: false, paused: false, sold: false } } });
+    expect(v()).toMatchObject({ nListed: '1', nSold: '0', earned: '$0' });
+    // Ana buys it for $20: the database marks it sold and stores the finished deal and her rating.
+    db.tables.listings.push({ ...listing('db1', 'Desk lamp', 'sold', 24), kind: 'used', cat: 'Dorm', course: null });
+    db.tables.deals.push({ id: 'd1', listing_id: 'db1', buyer_id: 'ana', seller_id: 'me', stage: 'done', offer: 18, counter: 20, price: 20, msg: null, slots: [], slot: 0, counter_seen: true, rating: 5, ended: null, expires_at: null, created_at: '2026-12-05T10:00:00Z' });
+    db.tables.ratings.push({ ratee_id: 'me', stars: 5 });
+    await api.loadDeals();
+    await api.loadStudio();
+    expect(v()).toMatchObject({ nListed: '0', nSold: '1', earned: '$20', rating: '5.0' });
+    set({ stTab: 'sold' });
+    expect(v().works.map((w) => w.title + ' · ' + w.meta)).toStrictEqual(['Desk lamp · Sold']);
+  });
+});
+
+describe('Discover picks up a classmate’s new listing on its next load', () => {
+  it('without a reload', async () => {
+    const { itemToCardRow } = await import('./algo/rows');
+    const { ITEMS } = await import('./mock');
+    db.tables.listing_cards = [];
+    db.tables.profiles = [{ id: 'me', user_id: 'u1', is_demo: false }, { id: 'ye', is_demo: false }];
+    db.tables.app_settings = [{ id: 1, show_demo_sellers: false }];
+    const { v, api, set } = await app(true);
+    await api.loadListings();
+    set({ screen: 'feed', chip: 'all', q: '' });
+    expect(v()).toMatchObject({ fLoad: false, fErr: false });
+    expect(v().feed).toStrictEqual([]);
+    db.tables.listing_cards.push({ ...itemToCardRow({ ...ITEMS[3], id: 'chair', t: 'Desk chair', price: 30, seller: 'Ye A.' }), status: 'live', seller_id: 'ye' });
+    await api.loadListings(); // what Discover's poll or the window's focus does
+    expect((v().feed as { title: string }[]).map((x) => x.title)).toStrictEqual(['Desk chair']);
+  });
+});

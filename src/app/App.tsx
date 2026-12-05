@@ -13,6 +13,7 @@ import {
 import type { LoopyMessage } from '@/lib/api';
 import { mergeFollows } from '@/lib/followQueue';
 import { createRedrafter, mayShowDraft, onOfferChange } from '@/lib/loopyRedraft';
+import { pollMs, refreshPlan, type RefreshEvent } from '@/lib/refresh';
 import type { State } from '@/lib/state';
 import { TabBar } from '@/components/TabBar';
 import { Toast } from '@/components/Toast';
@@ -126,19 +127,28 @@ function Phone({ preview }: { preview: boolean }) {
     if (slotsFor) void loadSlots(slotsFor);
   }, [slotsFor, freeGrid]);
 
-  // Backend B2: offers, counters and answers from the other side arrive by polling (no Realtime yet):
-  // on opening Loopy or a deal, then every 15 s while one is open, else every 60 s so the tab's badge
-  // stays right; never while the page is hidden, and once more when it comes back.
+  // Backend: what other students change arrives by polling (no Realtime yet), with the rules in
+  // src/lib/refresh.ts: a screen opening loads what it shows (Loopy, a deal or the ticket their deals,
+  // Discover its listings, Studio itself); the poll runs every 15 s on those screens,
+  // else every 60 s so the tab's badge stays right; the window coming back into view or getting focus
+  // (two windows side by side never hide) reloads everything. Never while the page is hidden.
   const { screen: openScreen, signed: signedIn } = state;
-  const dealsOpen = openScreen === 'loopy' || openScreen === 'deal' || openScreen === 'ticket';
   useEffect(() => {
     if (!backendConfigured() || !signedIn) return;
-    const tick = () => { if (document.visibilityState === 'visible' && currentProfileId()) void refreshDeals(); };
-    if (dealsOpen) tick();
-    const timer = setInterval(tick, dealsOpen ? 15_000 : 60_000);
-    document.addEventListener('visibilitychange', tick);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
-  }, [signedIn, dealsOpen]);
+    const run = (event: RefreshEvent) => {
+      if (document.visibilityState !== 'visible' || !currentProfileId()) return;
+      const plan = refreshPlan(event, openScreen);
+      if (plan.deals) void refreshDeals();
+      if (plan.listings) void loadListings();
+      if (plan.studio) void loadStudio();
+    };
+    run('open');
+    const timer = setInterval(() => run('tick'), pollMs(openScreen));
+    const onFocus = () => run('focus');
+    document.addEventListener('visibilitychange', onFocus);
+    window.addEventListener('focus', onFocus);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', onFocus); window.removeEventListener('focus', onFocus); };
+  }, [signedIn, openScreen]);
 
   // Backend: when the buyer changes the offer, Loopy's untouched draft (it names the old offer) goes back
   // to the prototype's template, which follows the offer, and Loopy is asked again for the new one; the

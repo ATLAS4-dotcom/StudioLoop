@@ -233,6 +233,19 @@ describe('after the database answers', () => {
     expect(api.getStudio().works[0].mg.sold).toBe(true);
   });
 
+  it('the ticket keeps the real seller after the booking takes the listing out of Discover', async () => {
+    const booked = deal({ id: 'd2', listing_id: 'book', buyer_id: 'me', seller_id: 'ana', stage: 'booked', counter: 33, price: 33 });
+    const { api, v } = await app([booked], { screen: 'ticket', item: 'book' });
+    expect(v().tk.seller).toBe('Ana');
+    // The listing is now reserved: Discover's next load leaves it out, and no deal poll has run since.
+    const reserved = db([booked]);
+    reserved.tables.listing_cards = [myLamp];
+    sbCtx.client = reserved.client;
+    await api.loadListings();
+    expect(api.getListings().some((x) => x.id === 'book')).toBe(false);
+    expect(v().tk).toMatchObject({ seller: 'Ana', where: 'Library entrance, 2nd floor', price: '$33' });
+  });
+
   it('an offer the server refuses leaves the screen with the failure toast, instead of waiting forever', async () => {
     const { api, get, set, toasts } = await app([], { screen: 'deal', item: 'book' });
     fetchMock.mockImplementation(async () => new Response(JSON.stringify({ error: 'sold' }), { status: 409 }));

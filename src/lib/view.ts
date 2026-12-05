@@ -8,7 +8,7 @@
 // Slice 4: studio (studio, post flow, posted, manage, settings, sign out) and the profile photo sheet.
 
 import { BANNED, DAYS, DEMO_CODE, HOURS, ICON, INTERESTS, KB, KL, LADDER, LOGIN_RE, MAJORS, SAMPLE_PHOTO, SCHOOLS, SPOTS, WHY, type IconKey, type Item, type Kind } from './mock';
-import { codeFrom, demoSellersOn, fallbackListing, followedMakers, getDealMessages, getDealsStatus, getSellerDeal, getSellerDeals, getSlots, listingsFailed, loadMessages, sellerReply, cancelDeal, retryDeals, retryListings, getDraft, getListings, getStudio, hasPostPhoto, hasVerifiedEmail, heldUntilVerified, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, NO_PHOTO_TOAST, shownLoopyDraft, photoFor, postPhotoUrl, publishListing, removePostPhoto, retryStudio, saveFollow, sendOffer, studioMg } from './api';
+import { codeFrom, demoSellersOn, fallbackListing, followedMakers, getDealMessages, getDealsStatus, getSellerDeal, getSellerDeals, getSlots, listingsFailed, loadMessages, sellerReply, cancelDeal, retryDeals, retryListings, getDraft, getListings, getStudio, hasPostPhoto, hasVerifiedEmail, heldUntilVerified, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, NO_PHOTO_TOAST, shownLoopyDraft, savedListingId, savedStatus, photoFor, postPhotoUrl, publishListing, removePostPhoto, retryStudio, saveFollow, sendOffer, studioMg } from './api';
 import { demoSellers } from './algo/seed';
 import { collegeProvedBy } from './algo/cunyEmail';
 import { backendConfigured } from './supabase/configured';
@@ -70,7 +70,7 @@ export function view(st: State, a: Actions) {
   // ---------- discover ----------
   const q = (st.q || '').trim(), ql = q.toLowerCase();
   const cm = q.toUpperCase().replace(/[^A-Z0-9]/g, '').match(/^([A-Z]{2,4})(\d{3})$/), course = cm ? cm[1] + ' ' + cm[2] : '';
-  const posts: Listing[] = st.posted.filter(function (p) { return !listingHeld(p.id); }).map(function (p) { return { id: p.id, k: p.k, t: p.t, seller: 'You', cat: p.cat, course: p.k === 'book' ? p.cat : '', price: p.p, tile: p.tile, ic: p.ic, tags: [], mine: true }; });
+  const posts: Listing[] = st.posted.filter(function (p) { return !listingHeld(p.id) && (savedStatus(p.id) || 'live') === 'live'; }).map(function (p) { return { id: p.id, k: p.k, t: p.t, seller: 'You', cat: p.cat, course: p.k === 'book' ? p.cat : '', price: p.p, tile: p.tile, ic: p.ic, tags: [], mine: true }; });
   const all: Listing[] = (getListings() as Listing[]).concat(posts);
   const isAcad = function (x: Listing) { return x.k === 'book' || !!x.course; };
   let list = all.filter(function (x) { return (st.chip === 'all' || (st.chip === 'acad' ? isAcad(x) : x.k === st.chip)) && (course ? x.course === course : (!ql || (x.t + ' ' + x.seller + ' ' + x.cat + ' ' + KL[x.k]).toLowerCase().indexOf(ql) >= 0)); });
@@ -211,13 +211,13 @@ export function view(st: State, a: Actions) {
   const SAMPLE: Work[] = [{ id: 'hat', t: 'Crochet bucket hat', ic: 'hat', tile: '#E0EAD8', k: 'diy', views: 48, saves: 5, deals: 2 }, { id: 'tote', t: 'Crochet market tote', ic: 'bag', tile: '#F3E2D2', k: 'diy', views: 31, saves: 3, deals: 1 }, { id: 'plant', t: 'Macramé plant hanger', ic: 'plant', tile: '#E8E4F4', k: 'diy', views: 22, saves: 1, deals: 1 }];
   const BASE: Work[] = demoStudio ? SAMPLE : studio.works;
   const mine: Work[] = st.posted.map(function (p): Work { return { id: p.id, t: p.t, ic: p.ic, tile: p.tile, k: p.k, views: 0, saves: 0, deals: 0, isNew: true, held: listingHeld(p.id) }; }).concat(BASE);
-  const mgOf = function (id: string): Mg { return st.mg[id] || studioMg(id) || { price: 20, mto: false, paused: false, sold: false }; };
+  const mgOf = function (id: string): Mg { const m = st.mg[id] || studioMg(id) || { price: 20, mto: false, paused: false, sold: false }; return !m.sold && savedStatus(id) === 'sold' ? Object.assign({}, m, { sold: true }) : m; };
   const works = mine.filter(function (w) { const m = mgOf(w.id); return st.stTab === 'sold' ? m.sold : (st.stTab === 'lent' ? false : !m.sold); }).map(function (w) { const m = mgOf(w.id); return { title: w.t, meta: m.sold ? 'Sold' : (w.held ? 'In review' : (m.paused ? 'Paused' : (w.isNew ? 'New · just posted' : (m.mto ? 'Made to order' : 'In stock')))), metaCls: !m.sold && w.held ? 'pill p-wait' : 'meta', price: '$' + m.price, tile: w.tile, icon: ICON[w.ic], photo: photoFor(w.id), kind: KL[w.k], kindBg: KB[w.k], aria: w.t + ', manage listing', open: function () { set({ screen: 'manage', mgId: w.id }); } }; });
   // Real-only mode: with a backend, a listing that isn't yours (or is gone) shows blank, never the sample hat.
   const BLANK_WORK: Work = { id: '', t: '', ic: 'bag', tile: '#F1F1F4', k: 'used', views: 0, saves: 0, deals: 0 };
   const mw = mine.filter(function (w) { return w.id === st.mgId; })[0] || BASE[0] || (demoStudio ? SAMPLE[0] : BLANK_WORK), mm = mgOf(mw.id);
   // B2: a work sold through a deal earned the agreed price, not the listed one.
-  const dealPrice = function (id: string) { const done = sellerDeals.filter(function (x) { return x.listingId === id && x.deal.stage === 'done'; })[0]; return done ? done.deal.price : undefined; };
+  const dealPrice = function (id: string) { const done = sellerDeals.filter(function (x) { return x.listingId === savedListingId(id) && x.deal.stage === 'done'; })[0]; return done ? done.deal.price : undefined; };
   const stats = studioStats(mine.map(function (w) { const m = mgOf(w.id), p = dealPrice(w.id); return p ? Object.assign({}, m, { price: p }) : m; }));
   const stLoad = ds === 'loading' || studio.status === 'loading', stErr = !stLoad && (ds === 'error' || studio.status === 'error');
   const stEmpty = !stLoad && !stErr && (ds === 'empty' || (!demoStudio && mine.length === 0));
