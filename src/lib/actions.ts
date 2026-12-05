@@ -11,6 +11,7 @@ import { backendConfigured } from './supabase/configured';
 import { collegeProvedBy } from './algo/cunyEmail';
 import { initialState, type Deal, type Mg, type Screen, type Slot, type State } from './state';
 import type { Store } from './store';
+import type { DealAction } from './ai/schemas';
 
 /** The prototype's item(id): one listing, read through api.ts. */
 export function item(id: string): Item | undefined {
@@ -40,8 +41,9 @@ export function makeActions(store: Pick<Store, 'get' | 'set' | 'later' | 'clearT
   const say = (t: string) => { set({ toast: t }); later(2800, function () { if (get().toast === t) { set({ toast: '' }); } }); };
   const mark = (k: string) => { set(function (p) { const d = Object.assign({}, p.done); d[k] = true; return { done: d }; }); };
   const go = (screen: Screen) => { set({ screen: screen, sheet: '' }); };
-  // Backend: every deal change is also saved to Supabase in the background (saveDeal).
-  const setDeal = (id: string, patch: Partial<Deal>) => { set(function (p) { const d = Object.assign({}, p.deals); d[id] = Object.assign({}, d[id] || {}, patch) as Deal; return { deals: d }; }); saveDeal(id, patch); };
+  // B2: a change that stands for a deal step (accept the counter, confirm, rate, …) names it, and the step
+  // goes to the server; a change without a step stays on screen only.
+  const setDeal = (id: string, patch: Partial<Deal>, step?: DealAction) => { set(function (p) { const d = Object.assign({}, p.deals); d[id] = Object.assign({}, d[id] || {}, patch) as Deal; return { deals: d }; }); saveDeal(id, patch, step); };
   const signIn = (home: Screen) => { set({ signed: true, screen: home, ds: 'populated', freeMode: 'edit' }); mark('signup'); };
   // Backend: the same steps and timing; at 2.6 s the review opens with Claude's draft if it is ready,
   // otherwise as soon as it arrives (all four steps show done meanwhile). No photos, or any failure:

@@ -65,6 +65,12 @@ export function fakeDb(tables: Record<string, Row[]>, opts: {
     const b = {
       select(_cols?: string, o?: { head?: boolean }) { if (o?.head) head = true; return b; },
       eq(c: string, v: unknown) { filters.push((r) => r[c] === v); return b; },
+      // PostgREST's or=(a.eq.x,b.eq.y): only the eq form the app uses.
+      or(expr: string) {
+        const parts = expr.split(',').map((p) => { const [c, , v] = p.split('.'); return { c, v }; });
+        filters.push((r) => parts.some((p) => String(r[p.c]) === p.v));
+        return b;
+      },
       in(c: string, vs: unknown[]) { filters.push((r) => vs.includes(r[c])); return b; },
       is(c: string, v: unknown) { filters.push((r) => (r[c] ?? null) === v); return b; },
       gte() { return b; },

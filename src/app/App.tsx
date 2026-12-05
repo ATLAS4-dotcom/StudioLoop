@@ -8,7 +8,7 @@ import { StoreProvider, useStore } from '@/lib/store';
 import { makeActions } from '@/lib/actions';
 import { view } from '@/lib/view';
 import {
-  currentProfileId, fallbackListing, loadDeals, loadSlots, loadFollows, loadListings, loadStudio, loopyDraft, pendingFollows, resetPost, setApiListener, showLoopyDraft, shownLoopyDraft, syncAccount,
+  currentProfileId, fallbackListing, loadDeals, loadSlots, refreshDeals, loadFollows, loadListings, loadStudio, loopyDraft, pendingFollows, resetPost, setApiListener, showLoopyDraft, shownLoopyDraft, syncAccount,
 } from '@/lib/api';
 import { mergeFollows } from '@/lib/followQueue';
 import type { State } from '@/lib/state';
@@ -118,6 +118,20 @@ function Phone({ preview }: { preview: boolean }) {
   useEffect(() => {
     if (slotsFor) void loadSlots(slotsFor);
   }, [slotsFor, freeGrid]);
+
+  // Backend B2: offers, counters and answers from the other side arrive by polling (no Realtime yet):
+  // on opening Loopy or a deal, then every 15 s while one is open, else every 60 s so the tab's badge
+  // stays right; never while the page is hidden, and once more when it comes back.
+  const { screen: openScreen, signed: signedIn } = state;
+  const dealsOpen = openScreen === 'loopy' || openScreen === 'deal' || openScreen === 'ticket';
+  useEffect(() => {
+    if (!backendConfigured() || !signedIn) return;
+    const tick = () => { if (document.visibilityState === 'visible' && currentProfileId()) void refreshDeals(); };
+    if (dealsOpen) tick();
+    const timer = setInterval(tick, dealsOpen ? 15_000 : 60_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
+  }, [signedIn, dealsOpen]);
 
   // Backend: Loopy's message states one offer (and, for a textbook, the saving at that offer). When the
   // buyer changes the offer, an untouched Loopy message goes back to the prototype's template, which

@@ -12,13 +12,13 @@ vi.mock('./supabase/client', () => ({ browserSupabase: () => sbCtx.client }));
 vi.mock('./account', () => ({ ensureSession: async () => 'u1', syncAccountWith: async () => 'me' }));
 
 import {
-  dealOutcome, getDraft, getListing, getListings, HELD_TOAST, listingFlag, listingHeld, loadDeals, loadListings, loopyDraft, loopyNote, NO_PHOTO_TOAST, photoFor,
+  dealOutcome, FOLLOW_FAILED_TOAST, getDraft, getListing, getSellerDeals, getListings, HELD_TOAST, listingFlag, listingHeld, loadDeals, loadListings, loopyDraft, loopyNote, NO_PHOTO_TOAST, photoFor,
   hasPostPhoto, pickPostPhoto, postPhotoUrl, publishListing, removePostPhoto, requestDraft, resetPost, RETRY_MS, REVIEW_TOAST, saveDeal, saveListing, sendOffer, setApiListener,
   showLoopyDraft, syncAccount,
 } from './api';
 import { itemToCardRow } from './algo/rows';
 import { DRAFTS, ITEMS } from './mock';
-import { initialState } from './state';
+import { initialState, type State } from './state';
 
 const reply = (body: unknown, ok = true) => new Response(JSON.stringify(body), { status: ok ? 200 : 500 });
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -198,11 +198,12 @@ describe('loadListings / loadDeals / saveDeal / saveListing (Supabase)', () => {
         { ...itemToCardRow({ ...ITEMS[0], id: 'mine', t: 'My own copy' }), status: 'live', seller_id: 'me' },
       ],
       deals: [
-        { listing_id: 'bio', buyer_id: 'me', stage: 'counter', offer: 33, counter: 34, price: null, msg: 'Hi Andre!', slots: [], slot: 0, counter_seen: false, rating: null },
-        { listing_id: 'tote', buyer_id: 'someone', stage: 'sent', offer: 27, counter: null, price: null, msg: null, slots: [], slot: 0, counter_seen: false, rating: null },
+        { id: 'd-bio', listing_id: 'bio', buyer_id: 'me', seller_id: 'seller-bio', stage: 'counter', offer: 33, counter: 34, price: null, msg: 'Hi Andre!', slots: [], slot: 0, counter_seen: false, rating: null, created_at: '2026-12-05T10:00:00Z' },
+        { id: 'd-tote', listing_id: 'tote', buyer_id: 'someone', seller_id: 'seller-tote', stage: 'sent', offer: 27, counter: null, price: null, msg: null, slots: [], slot: 0, counter_seen: false, rating: null, created_at: '2026-12-05T10:00:00Z' },
+        { id: 'd-mine', listing_id: 'mine', buyer_id: 'ana', seller_id: 'me', stage: 'sent', offer: 30, counter: null, price: null, msg: 'Hi! Would you take $30?', slots: [], slot: 0, counter_seen: false, rating: null, created_at: '2026-12-05T11:00:00Z' },
       ],
       listings: [{ id: 'l9', price: 20, mto: false, status: 'live' }],
-      profiles: ITEMS.map((it) => ({ id: 'seller-' + it.id, is_demo: true })),
+      profiles: [...ITEMS.map((it) => ({ id: 'seller-' + it.id, is_demo: true })), { id: 'ana', is_demo: false, display_name: 'Ana P.' }],
     });
     sbCtx.client = db.client;
   });
@@ -253,34 +254,43 @@ describe('loadListings / loadDeals / saveDeal / saveListing (Supabase)', () => {
     expect(getListings()).toStrictEqual(ITEMS);
   });
 
-  it('loads only your deals, in the prototype’s shape', async () => {
+  it('loads your buying deals in the prototype’s shape, and your selling deals with the buyer’s name', async () => {
     await syncAccount(initialState());
-    expect(await loadDeals()).toStrictEqual({ bio: { stage: 'counter', offer: 33, counter: 34, msg: 'Hi Andre!', slots: [], slot: 0, counterSeen: false } });
+    expect(await loadDeals()).toStrictEqual({ bio: { stage: 'counter', offer: 33, counter: 34, msg: 'Hi Andre!', slots: [], slot: 0, counterSeen: false, id: 'd-bio' } });
+    expect(getSellerDeals()).toMatchObject([{ id: 'd-mine', listingId: 'mine', buyerName: 'Ana P.', listing: { id: 'mine', t: 'My own copy' }, deal: { stage: 'sent', offer: 30 } }]);
   });
 
-  it('saves the columns the browser may write, once the deal’s request has finished', async () => {
+  it('an offer past its 72 hours shows as expired on read', async () => {
+    db.tables.deals[0].stage = 'sent';
+    db.tables.deals[0].expires_at = '2026-12-01T00:00:00Z';
     await syncAccount(initialState());
-    saveDeal('bio', { stage: 'accepted', price: 34, counterSeen: true, msg: 'ignored', offer: 99 });
-    await vi.advanceTimersByTimeAsync(0);
-    const update = db.writes.filter((w) => w.table === 'deals')[0].row;
-    expect(update).toMatchObject({ stage: 'accepted', price: 34, counter_seen: true, offer: 33, msg: 'Hi Andre!' });
-    saveDeal('bio', { msg: 'only a message' });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(db.writes.filter((w) => w.table === 'deals')).toHaveLength(1);
+    expect((await loadDeals())!.bio).toMatchObject({ stage: 'cancelled', ended: 'expired' });
   });
 
-  it('on a real student’s listing, never saves a simulated reply (stage, counter, price, rating)', async () => {
-    db.tables.listing_cards.push({ ...itemToCardRow({ ...ITEMS[3], id: 'real-l', t: 'Desk lamp' }), status: 'live', seller_id: 'real-s' });
-    db.tables.profiles.push({ id: 'real-s', is_demo: false });
-    db.tables.deals.push({ listing_id: 'real-l', buyer_id: 'me', stage: 'sent', offer: 18, counter: null, price: null, msg: 'Hi!', slots: [], slot: 0, counter_seen: false, rating: null });
+  it('a deal step goes to /api/deals/action (never a table write), then the database’s word comes back', async () => {
+    let st: State = { ...initialState(), deals: { bio: { stage: 'counter', offer: 33, counter: 34, id: 'd-bio' } } };
+    setApiListener({ get: () => st, set: (p) => { st = { ...st, ...p }; }, rerender, toast });
     await syncAccount(initialState());
-    await loadListings();
-    saveDeal('real-l', { stage: 'counter', counter: 19 }); // sim.ts: the seller "countered"
-    saveDeal('real-l', { stage: 'accepted', price: 19, counterSeen: true, slot: 1, rating: 5 });
+    fetchMock.mockResolvedValue(reply({ deal: { id: 'd-bio' }, held: false }));
+    saveDeal('bio', { stage: 'accepted', price: 34, counterSeen: true }, 'accept_counter');
     await vi.advanceTimersByTimeAsync(0);
-    const writes = db.writes.filter((w) => w.table === 'deals').map((w) => w.row);
-    expect(writes).toHaveLength(1);
-    expect(writes[0]).toMatchObject({ stage: 'sent', price: null, counter: null, rating: null, counter_seen: true, slot: 1 });
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/deals/action');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toStrictEqual({ deal_id: 'd-bio', action: 'accept_counter' });
+    expect(db.writes.filter((w) => w.table === 'deals')).toStrictEqual([]);
+    saveDeal('bio', { msg: 'no step: stays on screen' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a refused step shows “Couldn’t save. Try again.” and puts the stored stage back on screen', async () => {
+    let st: State = { ...initialState(), deals: { bio: { stage: 'accepted', offer: 33, counter: 34, price: 34, id: 'd-bio' } } };
+    setApiListener({ get: () => st, set: (p) => { st = { ...st, ...p }; }, rerender, toast });
+    await syncAccount(initialState());
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: 'bad_transition' }), { status: 409 }));
+    saveDeal('bio', { stage: 'accepted', price: 34 }, 'accept_counter');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(toast).toHaveBeenCalledWith(FOLLOW_FAILED_TOAST);
+    expect(st.deals.bio.stage).toBe('counter');
   });
 
   it('a Manage change made before /api/listings answers waits for the row instead of being dropped', async () => {
