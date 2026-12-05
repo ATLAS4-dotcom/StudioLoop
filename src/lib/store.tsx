@@ -24,8 +24,9 @@ function reducer(s: State, p: Patch): State {
 
 const StoreContext = createContext<Store | null>(null);
 
-export function StoreProvider({ children }: { children: ReactNode }) {
-  const [state, set] = useReducer(reducer, undefined, initialState);
+// init: development-only starting state from ?screen= / ?jump= / ?state= (see devStart.ts). Otherwise fresh().
+export function StoreProvider({ init, children }: { init?: State; children: ReactNode }) {
+  const [state, set] = useReducer(reducer, init, (i) => i || initialState());
   const stateRef = useRef(state);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
 

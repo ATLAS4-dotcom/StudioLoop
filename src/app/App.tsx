@@ -1,0 +1,63 @@
+'use client';
+
+// The prototype's phone, without the frame, the status bar or the left demo panel.
+// Switches on state.screen exactly like design/Final-P0.dc.html (one route for now).
+
+import { useEffect, useMemo, useRef } from 'react';
+import { StoreProvider, useStore } from '@/lib/store';
+import { makeActions } from '@/lib/actions';
+import { view } from '@/lib/view';
+import type { State } from '@/lib/state';
+import { TabBar } from '@/components/TabBar';
+import { Toast } from '@/components/Toast';
+import { Welcome } from '@/screens/Welcome';
+import { CreateAccount } from '@/screens/CreateAccount';
+import { VerifyEmail } from '@/screens/VerifyEmail';
+import { AboutYou } from '@/screens/AboutYou';
+import { WhatBringsYou } from '@/screens/WhatBringsYou';
+import { Interests } from '@/screens/Interests';
+import { FreeTimes } from '@/screens/FreeTimes';
+import { Notifications } from '@/screens/Notifications';
+import { SignIn } from '@/screens/SignIn';
+
+function Phone() {
+  const { state, get, set, later, clearTimers } = useStore();
+  const a = useMemo(() => makeActions({ get, set, later, clearTimers }), [get, set, later, clearTimers]);
+  const v = view(state, a);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  // componentDidUpdate in the prototype: scroll .scroll to the top whenever screen changes.
+  useEffect(() => {
+    if (scrollRef.current) { scrollRef.current.scrollTop = 0; }
+  }, [state.screen]);
+
+  return (
+    <div className="sl p0 app-root">
+      <div className="phone app-phone" id="p0-phone">
+        <div className="scroll" ref={scrollRef}>
+          {/* ===== ONBOARDING ===== */}
+          {v.sWelcome && <Welcome v={v} />}
+          {v.sCreate && <CreateAccount v={v} />}
+          {v.sVerify && <VerifyEmail v={v} />}
+          {v.sAbout && <AboutYou v={v} />}
+          {v.sWhy && <WhatBringsYou v={v} />}
+          {v.sInterests && <Interests v={v} />}
+          {v.sFree && <FreeTimes v={v} />}
+          {v.sNotify && <Notifications v={v} />}
+          {v.sLogin && <SignIn v={v} />}
+        </div>
+        {v.showTabs && <TabBar v={v} />}
+        {v.toastOn && <Toast v={v} />}
+      </div>
+    </div>
+  );
+}
+
+// init: development-only starting state (?screen= / ?jump= / ?state=), built by page.tsx. Undefined otherwise.
+export function App({ init }: { init?: State }) {
+  return (
+    <StoreProvider init={init}>
+      <Phone />
+    </StoreProvider>
+  );
+}

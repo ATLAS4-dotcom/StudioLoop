@@ -27,6 +27,7 @@ The prototype is one state machine: a single `state` object, a `screen` field th
 
 - **Left demo panel (journeys, Restart, state switch):** not rendered. Keep the `done` field in state so nothing breaks.
 - **Data-state switch (`ds`):** keep the field. In development, read it from the URL so states stay testable: `?state=empty`, `?state=loading` or `?state=error`. Default is `populated`.
+- **Development starting state (stands in for the demo panel):** in development only, `src/app/page.tsx` reads the URL on the server and `src/lib/devStart.ts` builds the starting state, so the server HTML already shows the requested screen. `?screen=<key>` opens a screen (signed in, except for welcome, onboarding and sign-in screens); `?jump=<k>` runs the prototype's own `jump(k)` (the 8 demo journeys); `?state=` is applied last. In production the URL is never read and `/` stays static. The state shape is unchanged.
 - **Phone frame:** not rendered. See "Layout shell" in CLAUDE.md.
 - **`componentDidUpdate` scroll reset:** keep it. Scroll `.scroll` to the top whenever `screen` changes.
 - **Profile photo upload:** keep the `FileReader` behavior as is.
