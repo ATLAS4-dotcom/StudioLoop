@@ -123,7 +123,7 @@ export function sendOffer(deal: Deal): Deal {
   if (it && deal.msg && browserSupabase()) {
     const req: DealRequest = { listing_id: it.id, offer: deal.offer, message: deal.msg, slot: deal.slot ?? 0 };
     const id = it.id;
-    dealOutcomes[id] = postJson<{ held: boolean }>('/api/deals', req, 8000).then(function (r) {
+    dealOutcomes[id] = postJson<{ held: boolean }>('/api/deals', req, 8000, true).then(function (r) {
       const held = !!r && r.held === true;
       if (held) listener?.toast(HELD_TOAST);
       return held;
@@ -172,12 +172,8 @@ async function publishInBackground(listing: Posted, descr: string): Promise<void
     kind: listing.k, title: listing.t, descr, price: listing.p, lo: range.lo, hi: range.hi, cat: listing.cat,
     tile: listing.tile, ic: listing.ic, mto: listing.k === 'diy', paths,
   };
-  let r: Response;
-  try {
-    r = await fetch('/api/listings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(req), signal: AbortSignal.timeout(10000) });
-  } catch {
-    return holdIfReviewed(listing.id, listing.t, descr);
-  }
+  const r = await postWithRetry('/api/listings', req, 10000);
+  if (!r) return holdIfReviewed(listing.id, listing.t, descr);
   // 422: Safety refused it (it can't be sold). It was never stored, so keep it out of Discover here too.
   if (r.status === 422) { heldListings.add(listing.id); listener?.rerender(); return; }
   if (!r.ok) return holdIfReviewed(listing.id, listing.t, descr);
@@ -330,13 +326,39 @@ export const HELD_TOAST = 'Loopy held this message: it breaks the Safety rules.'
 const dealOutcomes: Record<string, Promise<boolean>> = {};
 
 // POST JSON to one of our routes. null on any failure: callers then keep the prototype's behaviour.
-async function postJson<T>(path: string, body: unknown, timeoutMs: number): Promise<T | null> {
+// retry: for writes the screen already shows as done (an offer), one more try on a passing failure.
+async function postJson<T>(path: string, body: unknown, timeoutMs: number, retry = false): Promise<T | null> {
+  const r = retry ? await postWithRetry(path, body, timeoutMs) : await postOnce(path, body, timeoutMs);
+  if (!r || !r.ok) return null;
+  return (await r.json().catch(() => null)) as T | null;
+}
+
+async function postOnce(path: string, body: unknown, timeoutMs: number): Promise<Response | null> {
   try {
-    const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
-    return r.ok ? ((await r.json()) as T) : null;
+    return await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
   } catch {
     return null;
   }
+}
+
+export const RETRY_MS = 1500;
+
+/**
+ * POSTs a write the screen has already shown as done (a published listing, a sent offer), with one
+ * retry after RETRY_MS on a rate limit (429), a server error (5xx) or a network failure.
+ * Why: the prototype's screens move on at once and the UI is frozen, so there is no error state to
+ * show; before this, one 429 or 503 silently lost the listing or the offer (review finding 3).
+ * Other 4xx answers (a refused listing, a bad offer) are final and are not retried.
+ * @param path The route.
+ * @param body The JSON body.
+ * @param timeoutMs The timeout for each try.
+ * @returns The last response, or null when both tries failed to reach the server.
+ */
+export async function postWithRetry(path: string, body: unknown, timeoutMs: number): Promise<Response | null> {
+  const first = await postOnce(path, body, timeoutMs);
+  if (first && first.status !== 429 && first.status < 500) return first;
+  await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+  return (await postOnce(path, body, timeoutMs)) ?? first;
 }
 
 // ---------- listing Safety flag (T6) and review hold ----------

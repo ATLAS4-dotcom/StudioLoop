@@ -76,12 +76,17 @@ export function groundPhrase(text: string, phrase: string): string {
  * @param text The text to label.
  * @param kind 'listing' or 'message' (Claude is told which).
  * @param route The calling route, for its deadline and log lines.
+ * @param opts.skipClaude Over the global daily cap (guard's aiOff): the BANNED list only, with the
+ *   same 'fallback' result a Claude timeout gives, so the database CHECK stays the final gate.
  * @returns The verdict, category, grounded phrase and its source. 'allow' always has category 'none'
  *   and no phrase; a prohibited_item is always 'block', never 'review'. On any Claude failure:
  *   'allow' with source 'fallback' (the prototype's regex-only behaviour).
  */
-export async function classify(text: string, kind: SafetyKind, route: AiRoute): Promise<SafetyResult> {
-  return bannedVerdict(text) ?? claudeVerdict(text, kind, route);
+export async function classify(text: string, kind: SafetyKind, route: AiRoute, opts: { skipClaude?: boolean } = {}): Promise<SafetyResult> {
+  const banned = bannedVerdict(text);
+  if (banned) return banned;
+  if (opts.skipClaude) return { source: 'fallback', reason: 'unavailable', verdict: 'allow', category: 'none', phrase: '' };
+  return claudeVerdict(text, kind, route);
 }
 
 /**

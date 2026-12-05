@@ -25,7 +25,7 @@ export type DealResponse = {
  * The offer is checked against the listing's real price and range, the message is classified
  * before it is stored, and the meetup slots are computed here from both private calendars.
  */
-export async function createDeal({ sb, uid }: Session, req: DealRequest): Promise<Response> {
+export async function createDeal({ sb, uid, aiOff }: Session, req: DealRequest): Promise<Response> {
   const me = await sb.from('profiles').select('id').eq('user_id', uid).maybeSingle();
   if (me.error) return json({ error: 'unavailable' }, 503);
   if (!me.data) return json({ error: 'no_profile' }, 409);
@@ -42,7 +42,7 @@ export async function createDeal({ sb, uid }: Session, req: DealRequest): Promis
   if (req.offer < Math.max(1, l.data.lo - 2) || req.offer > l.data.price) return json({ error: 'offer_out_of_range' }, 400);
 
   const [v, slots] = await Promise.all([
-    classify(req.message, 'message', 'deals'),
+    classify(req.message, 'message', 'deals', { skipClaude: aiOff }),
     meetupSlots(admin, buyerId, l.data.seller_id).catch(() => [] as Slot[]),
   ]);
   const held = v.verdict === 'block';

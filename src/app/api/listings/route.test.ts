@@ -84,4 +84,21 @@ describe('POST /api/listings', () => {
     db.tables.profiles = [];
     expect((await call(LISTING)).body.error).toBe('no_profile');
   });
+
+  it('counts against its own “listings” budget, not Safety’s typing checks', async () => {
+    setClaudeForTests(scriptedClaude([verdict('allow', 'none')]).client);
+    await call(LISTING);
+    expect(db.writes.filter((w) => w.table === 'ai_usage').map((w) => w.row)).toMatchObject([{ user_id: 'u1', route: 'listings' }]);
+  });
+
+  it('over the global daily AI cap it still publishes, on the BANNED list alone (no Claude call)', async () => {
+    db.tables.ai_usage = Array.from({ length: 5001 }, () => ({ user_id: 'someone', route: 'safety' }));
+    const { client, requests } = scriptedClaude([]);
+    setClaudeForTests(client);
+    const r = await call(LISTING);
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ in_review: false, source: 'fallback' });
+    expect(requests).toHaveLength(0);
+    expect((await call({ ...LISTING, title: 'Crochet hat + vape pen case' })).status).toBe(422);
+  });
 });

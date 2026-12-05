@@ -10,13 +10,16 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { adminSupabase, currentUserId, serverSupabase } from '../supabase';
 
-export type AiRoute = 'draft' | 'safety' | 'loopy' | 'deals';
+export type AiRoute = 'draft' | 'safety' | 'loopy' | 'deals' | 'listings';
 
 export const LIMITS: Record<AiRoute, { perMin: number; perDay: number }> = {
   draft: { perMin: 6, perDay: 30 },
   safety: { perMin: 30, perDay: 600 },
   loopy: { perMin: 10, perDay: 60 },
   deals: { perMin: 20, perDay: 200 },
+  // Publishing has its own budget: sharing Safety's let the review screen's typing checks use it up,
+  // and the Publish that followed was refused (review finding 3).
+  listings: { perMin: 10, perDay: 60 },
 };
 
 // All users, all routes, per rolling 24 h. Caps spend if anonymous accounts are farmed.
@@ -25,7 +28,7 @@ export const GLOBAL_DAILY_CAP = 5000;
 // Per route. Safety and deals are short because a person is waiting on them; the draft runs behind
 // the drafting animation; Loopy runs a few model rounds while the buy sheet already shows the
 // prototype's message, so it can take longer without making anyone wait.
-export const DEADLINE_MS: Record<AiRoute, number> = { draft: 12_000, safety: 4_000, loopy: 20_000, deals: 5_000 };
+export const DEADLINE_MS: Record<AiRoute, number> = { draft: 12_000, safety: 4_000, loopy: 20_000, deals: 5_000, listings: 5_000 };
 
 export type FallbackReason = 'timeout' | 'refusal' | 'stopped' | 'invalid' | 'error' | 'unavailable';
 
@@ -38,7 +41,12 @@ export class AiFallback extends Error {
 
 export type AiResult<T> = { source: 'claude'; data: T } | { source: 'fallback'; data: T; reason: FallbackReason };
 
-export type Session = { sb: SupabaseClient; uid: string };
+/**
+ * A verified user, as guard() hands it to a route. aiOff is true when the global daily cap is reached
+ * on a route that saves something (offers, listings): the route still saves, with the BANNED list and
+ * the database CHECK as its Safety, rather than refusing a student's offer or listing.
+ */
+export type Session = { sb: SupabaseClient; uid: string; aiOff?: boolean };
 
 /**
  * A JSON response that is never cached, since every AI answer is specific to one user and request.
@@ -52,12 +60,15 @@ export function json(body: unknown, status = 200): Response {
 /**
  * Steps 1 and 2 for every AI route: a verified session, then the rate limit.
  * @param route Which route is being called; each has its own limits.
+ * @param opts.savesData For routes that store a user's offer or listing (deals, listings): over the
+ *   global daily cap they go on without Claude (session.aiOff) instead of answering 429. The user's
+ *   own per-minute and per-day limits still apply.
  * @returns {ok: true, session} to continue, or {ok: false, response} to send as is
  *   (401 no session, 429 over a limit, 503 when the limit cannot be checked).
  * Security: the session is checked before anything else, and the limit before any Claude call,
  * so an anonymous or over-limit request never costs money.
  */
-export async function guard(route: AiRoute): Promise<{ ok: true; session: Session } | { ok: false; response: Response }> {
+export async function guard(route: AiRoute, opts: { savesData?: boolean } = {}): Promise<{ ok: true; session: Session } | { ok: false; response: Response }> {
   let sb: SupabaseClient;
   try {
     sb = await serverSupabase();
@@ -73,6 +84,7 @@ export async function guard(route: AiRoute): Promise<{ ok: true; session: Sessio
     return { ok: false, response: json({ error: 'unavailable' }, 503) }; // the secret key is missing on this deployment
   }
   const quota = await takeQuota(admin, uid, route);
+  if (quota === 'daily_cap' && opts.savesData) return { ok: true, session: { sb, uid, aiOff: true } };
   if (quota !== 'ok') return { ok: false, response: json({ error: quota }, quota === 'unavailable' ? 503 : 429) };
   return { ok: true, session: { sb, uid } };
 }

@@ -107,4 +107,15 @@ describe('POST /api/deals', () => {
     db.tables.profiles = [];
     expect((await call({ listing_id: 'bio', offer: 33, message: MSG })).body.error).toBe('no_profile');
   });
+
+  it('over the global daily AI cap the offer is still stored, with the BANNED list as its Safety', async () => {
+    db.tables.ai_usage = Array.from({ length: 5001 }, () => ({ user_id: 'someone', route: 'safety' }));
+    const { client, requests } = scriptedClaude([]);
+    setClaudeForTests(client);
+    const r = await call({ listing_id: 'bio', offer: 33, message: MSG });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ held: false, source: 'fallback' });
+    expect(requests).toHaveLength(0);
+    expect(rows('deals')).toHaveLength(1);
+  });
 });

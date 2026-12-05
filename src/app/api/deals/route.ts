@@ -13,7 +13,7 @@ export const maxDuration = 30;
  * @returns 401 without a session, 429 over the rate limit, 400 for a bad body, else see createDeal().
  */
 export async function POST(request: Request): Promise<Response> {
-  const g = await guard('deals');
+  const g = await guard('deals', { savesData: true });
   if (!g.ok) return g.response;
   const body = DealRequest.safeParse(await request.json().catch(() => null));
   if (!body.success) return json({ error: 'bad_request' }, 400);

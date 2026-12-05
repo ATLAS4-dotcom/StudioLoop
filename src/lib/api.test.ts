@@ -12,7 +12,7 @@ vi.mock('./account', () => ({ ensureSession: async () => 'u1', syncAccountWith: 
 
 import {
   dealOutcome, getDraft, getListing, getListings, HELD_TOAST, listingFlag, listingHeld, loadDeals, loadListings, loopyDraft, loopyNote,
-  pickPostPhoto, postPhotoUrl, publishListing, requestDraft, resetPost, REVIEW_TOAST, saveDeal, saveListing, sendOffer, setApiListener,
+  pickPostPhoto, postPhotoUrl, publishListing, requestDraft, resetPost, RETRY_MS, REVIEW_TOAST, saveDeal, saveListing, sendOffer, setApiListener,
   showLoopyDraft, syncAccount,
 } from './api';
 import { itemToCardRow } from './algo/rows';
@@ -134,9 +134,28 @@ describe('publishListing (/api/listings and the review hold)', () => {
     });
     withDraft('Mini fridge', 'Send a deposit to hold it');
     publishListing(post('p4', 'Mini fridge'));
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(RETRY_MS);
     expect(listingHeld('p4')).toBe(true);
     expect(toast).toHaveBeenCalledWith(REVIEW_TOAST);
+  });
+
+  it('retries once after a rate limit or server error, so a passing failure does not lose the listing', async () => {
+    let tries = 0;
+    byUrl({ '/api/listings': async () => (++tries === 1 ? new Response('{}', { status: 429 }) : reply({ id: 'db-p5', in_review: false })) });
+    withDraft('Desk lamp', 'Works fine.');
+    publishListing(post('p5', 'Desk lamp'));
+    await vi.advanceTimersByTimeAsync(RETRY_MS);
+    expect(tries).toBe(2);
+    expect(listingHeld('p5')).toBe(false);
+  });
+
+  it('does not retry a final answer (422: it can’t be sold)', async () => {
+    byUrl({ '/api/listings': async () => new Response('{"error":"blocked"}', { status: 422 }) });
+    withDraft('Hunting knife', 'Sharp.');
+    publishListing(post('p6', 'Hunting knife'));
+    await vi.advanceTimersByTimeAsync(RETRY_MS * 2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(listingHeld('p6')).toBe(true);
   });
 });
 
@@ -241,9 +260,19 @@ describe('sendOffer (/api/deals)', () => {
   it('a failed request is not a hold: the prototype’s simulated reply goes ahead', async () => {
     fetchMock.mockRejectedValue(new Error('offline'));
     sendOffer({ stage: 'sent', offer: 33, msg: 'hi', slot: 0 });
+    await vi.advanceTimersByTimeAsync(RETRY_MS);
     expect(await dealOutcome('bio')).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(toast).not.toHaveBeenCalled();
     expect(await dealOutcome('tote')).toBe(false);
+  });
+
+  it('retries once after a 503, then uses the server’s answer', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 503 })).mockResolvedValueOnce(reply({ held: true }));
+    sendOffer({ stage: 'sent', offer: 33, msg: 'gift card first', slot: 0 });
+    await vi.advanceTimersByTimeAsync(RETRY_MS);
+    expect(await dealOutcome('bio')).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
 

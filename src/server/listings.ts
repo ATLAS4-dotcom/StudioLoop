@@ -31,12 +31,12 @@ const CANNOT_BE_SOLD: SafetyCategory[] = ['prohibited_item', 'academic_dishonest
  * client because API roles can't insert listings at all; the photo links use the caller's own client,
  * so RLS lets them link only photos they uploaded.
  */
-export async function publishListingFor({ sb, uid }: Session, req: ListingRequest): Promise<Response> {
+export async function publishListingFor({ sb, uid, aiOff }: Session, req: ListingRequest): Promise<Response> {
   const me = await sb.from('profiles').select('id').eq('user_id', uid).maybeSingle();
   if (me.error) return json({ error: 'unavailable' }, 503);
   if (!me.data) return json({ error: 'no_profile' }, 409);
 
-  const v = await classify(req.title + ' ' + req.descr, 'listing', 'safety');
+  const v = await classify(req.title + ' ' + req.descr, 'listing', 'listings', { skipClaude: aiOff });
   if (v.verdict === 'block' && CANNOT_BE_SOLD.includes(v.category)) return json({ error: 'blocked', phrase: v.phrase }, 422);
   const inReview = v.verdict !== 'allow';
 
