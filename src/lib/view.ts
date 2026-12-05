@@ -123,6 +123,7 @@ export function view(st: State, a: Actions) {
   const mgOf = function (id: string): Mg { return st.mg[id] || { price: 20, mto: false, paused: false, sold: false }; };
   const works = mine.filter(function (w) { const m = mgOf(w.id); return st.stTab === 'sold' ? m.sold : (st.stTab === 'lent' ? false : !m.sold); }).map(function (w) { const m = mgOf(w.id); return { title: w.t, meta: m.sold ? 'Sold' : (m.paused ? 'Paused' : (w.isNew ? 'New · just posted' : (m.mto ? 'Made to order' : 'In stock'))), price: '$' + m.price, tile: w.tile, icon: ICON[w.ic], kind: KL[w.k], kindBg: KB[w.k], aria: w.t + ', manage listing', open: function () { set({ screen: 'manage', mgId: w.id }); } }; });
   const mw = mine.filter(function (w) { return w.id === st.mgId; })[0] || BASE[0], mm = mgOf(mw.id);
+  const postedHeld = st.posted.length > 0 && listingHeld(st.posted[0].id);
   const dType = getDraft(st.ptype);
   const bannedHit = listingFlag(st.dTitle, st.dDesc);
   const photoFlag = ds === 'error' && sc === 'post3';
@@ -256,7 +257,8 @@ export function view(st: State, a: Actions) {
     dKind: KL[st.ptype], dKindBg: KB[st.ptype], dCat: dType.cat, dRange: '$' + dType.lo + '–$' + dType.hi, dWhy: dType.why,
     dPrice: String(st.dPrice), priceDown: function () { set({ dPrice: Math.max(dType.lo, st.dPrice - 1) }); }, priceUp: function () { set({ dPrice: Math.min(dType.hi, st.dPrice + 1) }); },
     publish: function () { if (bannedHit) { return; } const id = 'p' + (st.posted.length + 1); const m = Object.assign({}, st.mg); m[id] = { price: st.dPrice, mto: st.ptype === 'diy', paused: false, sold: false }; const listing = publishListing({ id: id, k: st.ptype, t: st.dTitle, cat: dType.cat, p: st.dPrice, tile: dType.tile, ic: dType.ic }); set({ posted: [listing].concat(st.posted), mg: m, lastTitle: st.dTitle, screen: 'posted' }); a.mark('post'); },
-    lastTitle: st.lastTitle, postedHeading: st.posted.length > 0 && listingHeld(st.posted[0].id) ? 'Sent to Safety review. It goes live once approved.' : 'Live in Discover.',
+    lastTitle: st.lastTitle, postedHeading: postedHeld ? 'Sent to Safety review. It goes live once approved.' : 'Live in Discover.',
+    postedSub: postedHeld ? 'Loopy tells you when Safety approves it.' : '“' + st.lastTitle + '” is in classmates’ feeds now. Loopy tells you when someone wants it.',
     mg: { title: mw.t, tile: mw.tile, icon: ICON[mw.ic], kind: KL[mw.k], kindBg: KB[mw.k], views: String(mw.views), saves: String(mw.saves), deals: String(mw.deals), price: String(mm.price), mto: tf(mm.mto), paused: tf(mm.paused), status: mm.sold ? 'Sold' : (mm.paused ? 'Paused' : 'Live'), cls: mm.sold ? 'p-info' : (mm.paused ? 'p-wait' : 'p-ok') },
     mgDown: function () { a.patchMg({ price: Math.max(5, mm.price - 1) }); }, mgUp: function () { a.patchMg({ price: mm.price + 1 }); },
     mgMto: function () { a.patchMg({ mto: !mm.mto }); }, mgPause: function () { a.patchMg({ paused: !mm.paused }); },
