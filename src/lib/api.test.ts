@@ -232,6 +232,20 @@ describe('loadListings / loadDeals / saveDeal / saveListing (Supabase)', () => {
     expect(db.writes.filter((w) => w.table === 'deals')).toHaveLength(1);
   });
 
+  it('on a real student’s listing, never saves a simulated reply (stage, counter, price, rating)', async () => {
+    db.tables.listing_cards.push({ ...itemToCardRow({ ...ITEMS[3], id: 'real-l', t: 'Desk lamp' }), status: 'live', seller_id: 'real-s' });
+    db.tables.profiles.push({ id: 'real-s', is_demo: false });
+    db.tables.deals.push({ listing_id: 'real-l', buyer_id: 'me', stage: 'sent', offer: 18, counter: null, price: null, msg: 'Hi!', slots: [], slot: 0, counter_seen: false, rating: null });
+    await syncAccount(initialState());
+    await loadListings();
+    saveDeal('real-l', { stage: 'counter', counter: 19 }); // sim.ts: the seller "countered"
+    saveDeal('real-l', { stage: 'accepted', price: 19, counterSeen: true, slot: 1, rating: 5 });
+    await vi.advanceTimersByTimeAsync(0);
+    const writes = db.writes.filter((w) => w.table === 'deals').map((w) => w.row);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({ stage: 'sent', price: null, counter: null, rating: null, counter_seen: true, slot: 1 });
+  });
+
   it('saves Manage changes only for listings published this session', async () => {
     saveListing('p404', { price: 18, mto: false, paused: true, sold: false });
     await vi.advanceTimersByTimeAsync(0);

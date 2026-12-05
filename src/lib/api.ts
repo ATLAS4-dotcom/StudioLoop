@@ -6,7 +6,7 @@
 import { BANNED, DRAFTS, ITEMS, type Draft, type Item, type Kind } from './mock';
 import type { Deal, Mg, Posted, State } from './state';
 import type { DealRequest, ListingRequest } from './ai/schemas';
-import { dealPatchToRow, mgToListingRow, rowToDeal, rowToItem, withReputation, type DealRow, type ListingCardRow, type Reputation } from './algo/rows';
+import { dealPatchToRow, mgToListingRow, rowToDeal, rowToItem, withReputation, type DealPatchRow, type DealRow, type ListingCardRow, type Reputation } from './algo/rows';
 import { averageRating, dealCounts, rowToStudioWork, type StudioRow, type StudioWork } from './algo/studio';
 import { browserSupabase } from './supabase/client';
 import { ensureSession, syncAccountWith } from './account';
@@ -42,6 +42,7 @@ export async function loadListings(): Promise<void> {
   const rows = (r.data as unknown as (ListingCardRow & { seller_id: string })[]).filter((row) => row.seller_id !== profileId);
   const reputations = await sellerReputations([...new Set(rows.map((row) => row.seller_id))]);
   if (!reputations) return;
+  realSellerListings = new Set(rows.filter((row) => reputations.has(row.seller_id)).map((row) => row.id));
   listingCache = rows.map((row) => rowToItem(withReputation(row, reputations.get(row.seller_id))));
   listener?.rerender();
 }
@@ -74,6 +75,13 @@ async function sellerReputations(sellerIds: string[]): Promise<Map<string, Reput
 }
 
 // ---------- your deals (T9) ----------
+// Listings on Discover whose seller is a real student (not a demo seller), from the last loadListings().
+let realSellerListings = new Set<string>();
+
+// The deal columns that change only because of a seller's reply. Seller replies are simulated
+// (sim.ts) until B2, so on a real student's listing these changes are never saved (review finding 4).
+const SELLER_SIDE: (keyof DealPatchRow)[] = ['stage', 'counter', 'price', 'rating'];
+
 const DEAL_COLS = 'listing_id, stage, offer, counter, price, msg, slots, slot, counter_seen, rating';
 
 /**
@@ -95,12 +103,17 @@ export async function loadDeals(): Promise<Record<string, Deal> | null> {
  * Saves a change to one of your deals (actions.setDeal calls it for every change).
  * Runs after the deal's /api/deals request has finished, so the row exists. Only the columns the
  * browser may write are sent (see dealPatchToRow); deals that were never sent (dev jumps) match no row.
+ * On a real student's listing, stage, counter, price and rating are left out: they follow a simulated
+ * seller reply, and a real seller must never see an acceptance they did not give.
  * @param listingId The listing the deal is on.
  * @param patch The fields that changed.
  */
 export function saveDeal(listingId: string, patch: Partial<Deal>): void {
   const sb = browserSupabase();
   const row = dealPatchToRow(patch);
+  // A real seller hasn't replied (the reply on screen is simulated), so a counter, an acceptance, the
+  // meetup that follows and its rating stay in this browser's demo state and never reach their row.
+  if (realSellerListings.has(listingId)) for (const k of SELLER_SIDE) delete row[k];
   if (!sb || Object.keys(row).length === 0) return;
   void dealOutcome(listingId).then(async function () {
     if (!profileId) return;
