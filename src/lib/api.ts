@@ -10,7 +10,7 @@ import { dealPatchToRow, mgToListingRow, rowToDeal, rowToItem, withReputation, t
 import { averageRating, dealCounts, rowToStudioWork, type StudioRow, type StudioWork } from './algo/studio';
 import { browserSupabase } from './supabase/client';
 import { backendConfigured } from './supabase/configured';
-import { firstPhotoPaths, needsResign, SIGNED_URL_SECONDS } from './algo/photos';
+import { firstPhotoPaths, needsResign, renumber, SIGNED_URL_SECONDS } from './algo/photos';
 import { checkCodeWith, ensureSession, sendCodeWith, sessionEmailWith, syncAccountWith, type CodeSent } from './account';
 import { stateFromAccount, type AccountState, type SavedAccount } from './algo/account';
 
@@ -305,7 +305,7 @@ const publishing: Record<string, Promise<void>> = {};
 
 async function publishInBackground(listing: Posted, descr: string): Promise<void> {
   const range = getDraft(listing.k);
-  const paths = (await Promise.all(postPhotos.map((p) => p ?? Promise.resolve(null)))).filter((p): p is string => !!p);
+  const paths = await uploadedPostPaths();
   const req: ListingRequest = {
     kind: listing.k, title: listing.t, descr, price: listing.p, lo: range.lo, hi: range.hi, cat: listing.cat,
     tile: listing.tile, ic: listing.ic, mto: listing.k === 'diy', paths,
@@ -784,25 +784,23 @@ function holdListing(id: string): void {
 const MAX_EDGE = 1092; // px on the long edge: about 1,500 image tokens per photo
 type DraftReply = { source: string; kind: Kind; draft: Draft };
 
-let postPhotos: (Promise<string | null> | undefined)[] = [];
-// Each slot's upload once it has settled: its path, null when it failed, undefined while running.
-let uploadedPaths: (string | null | undefined)[] = [];
-// Local previews (object URLs) of the chosen files, by slot: shown at once, before the upload ends.
-let postPreviews: (string | undefined)[] = [];
+// One entry per filled slot, in slot order: the upload, its path once it settles (null when it
+// failed, undefined while running) and the local preview (an object URL) shown at once.
+type PostPhoto = { upload: Promise<string | null>; path: string | null | undefined; preview: string };
+let postSlots: (PostPhoto | undefined)[] = [];
 let drafted: { kind: Kind; draft: Draft } | null = null;
 
 /** Forgets the photos, previews and draft of the previous post. App.tsx calls it when Add photos opens empty. */
 export function resetPost(): void {
-  postPreviews.forEach((url) => { if (url) URL.revokeObjectURL(url); });
-  postPreviews = [];
-  postPhotos = [];
-  uploadedPaths = [];
+  postSlots.forEach((slot) => { if (slot && slot.preview) URL.revokeObjectURL(slot.preview); });
+  postSlots = [];
   drafted = null;
 }
 
 /**
  * Takes the file chosen in a photo slot and starts uploading it at once, so it is usually ready
- * by the time the seller taps "Let Loopy draft it".
+ * by the time the seller taps "Let Loopy draft it". A file chosen for a filled slot replaces its
+ * photo, and the replaced upload is deleted (row, then file) so it doesn't linger unlinked.
  * @param slot The slot index, 0–2.
  * @param file The chosen file; anything that is not an image is ignored.
  */
@@ -812,21 +810,74 @@ export function pickPostPhoto(slot: number, file: File): void {
   // cancelled file picker no longer counts as a photo. The pure demo keeps the prototype's counting.
   const real = backendConfigured();
   const target = real ? Math.min(slot, chosenCount()) : filledSlot(slot);
-  const upload = uploadPhoto(target, file);
-  postPhotos[target] = upload;
-  uploadedPaths[target] = undefined;
-  void upload.then((path) => { if (postPhotos[target] === upload) uploadedPaths[target] = path; });
-  const old = postPreviews[target];
-  if (old) URL.revokeObjectURL(old);
-  postPreviews[target] = URL.createObjectURL(file);
+  const entry: PostPhoto = { upload: uploadPhoto(target, file), path: undefined, preview: URL.createObjectURL(file) };
+  void entry.upload.then((path) => { entry.path = path; });
+  const replaced = postSlots[target];
+  postSlots[target] = entry;
+  if (replaced) {
+    if (replaced.preview) URL.revokeObjectURL(replaced.preview);
+    void discardUpload(replaced.upload);
+  }
   if (real && listener?.set) listener.set({ photos: chosenCount() });
   else if (listener) listener.rerender();
+}
+
+/**
+ * Removes the photo in a slot (its ✕ on Add photos, T2). The later photos move up one slot at once;
+ * in the background the upload is deleted, its listing_photos row first and then its Storage file,
+ * and the remaining photos are renumbered 0, 1, 2 so the first photo is always position 0.
+ * @param slot The slot index, 0–2.
+ * Security: the row and file are deleted with the seller's own client, so RLS and the Storage policy
+ * allow deleting only their own photos.
+ */
+export function removePostPhoto(slot: number): void {
+  const gone = postSlots[slot];
+  if (!gone) return;
+  postSlots.splice(slot, 1);
+  if (gone.preview) URL.revokeObjectURL(gone.preview);
+  const real = backendConfigured();
+  if (listener?.set) listener.set({ photos: real ? chosenCount() : Math.max(0, listener.get().photos - 1) });
+  else listener?.rerender();
+  void discardUpload(gone.upload).then(renumberPostPhotos);
+}
+
+// Deletes one upload: the row first, then the file. A row whose file is gone would be a broken photo
+// on a listing; a file without a row is only clutter, which `npm run cleanup:photos` removes later.
+async function discardUpload(upload: Promise<string | null>): Promise<void> {
+  const path = await upload;
+  const sb = browserSupabase();
+  if (!path || !sb) return;
+  const row = await sb.from('listing_photos').delete().eq('path', path);
+  if (row.error) {
+    console.warn('StudioLoop: could not remove the photo (' + (row.error.code || 'unknown') + '); it stays unlinked.');
+    return;
+  }
+  const file = await sb.storage.from('listing-photos').remove([path]);
+  if (file.error) console.warn('StudioLoop: photo row removed, but not its file; cleanup:photos will remove it.');
+}
+
+// Gives the post's remaining photos positions 0, 1, 2 in slot order. Waits for running uploads,
+// whose rows are inserted with the slot they started in.
+async function renumberPostPhotos(): Promise<void> {
+  const sb = browserSupabase();
+  if (!sb) return;
+  const paths = await Promise.all(postSlots.map((slot) => (slot ? slot.upload : Promise.resolve(null))));
+  for (const { path, position } of renumber(paths)) {
+    const r = await sb.from('listing_photos').update({ position }).eq('path', path);
+    if (r.error) console.warn('StudioLoop: could not renumber a photo (' + (r.error.code || 'unknown') + ').');
+  }
+}
+
+// The paths of the post's uploads that succeeded, in slot order, once every upload has settled.
+async function uploadedPostPaths(): Promise<string[]> {
+  const paths = await Promise.all(postSlots.map((slot) => (slot ? slot.upload : Promise.resolve(null))));
+  return paths.filter((p): p is string => !!p);
 }
 
 // How many slots, from the first, have a chosen file.
 function chosenCount(): number {
   let n = 0;
-  while (n < 3 && postPreviews[n]) n++;
+  while (n < 3 && postSlots[n]) n++;
   return n;
 }
 
@@ -835,7 +886,7 @@ function chosenCount(): number {
  * view.ts checks it before Publish; without one the seller goes back to Add photos (NO_PHOTO_TOAST).
  */
 export function hasPostPhoto(): boolean {
-  return postPhotos.some((p, i) => !!p && uploadedPaths[i] !== null);
+  return postSlots.some((slot) => !!slot && slot.path !== null);
 }
 
 /**
@@ -844,7 +895,8 @@ export function hasPostPhoto(): boolean {
  * @returns An object URL, or "" when no file was chosen for it (the prototype's placeholder shows).
  */
 export function postPhotoUrl(slot: number): string {
-  return postPreviews[slot] || '';
+  const entry = postSlots[slot];
+  return entry ? entry.preview : '';
 }
 
 // The slot a chosen file belongs to. The prototype fills slots in order: tapping any empty slot fills
@@ -893,7 +945,7 @@ async function shrink(file: File): Promise<Blob> {
  */
 export async function requestDraft(kind: Kind): Promise<{ kind: Kind; draft: Draft } | null> {
   drafted = null;
-  const paths = (await Promise.all(postPhotos.map((p) => p ?? Promise.resolve(null)))).filter((p): p is string => !!p);
+  const paths = await uploadedPostPaths();
   if (!paths.length) return null;
   const r = await postJson<DraftReply>('/api/draft', { kind, paths: paths.slice(0, 3) }, 16000);
   if (!r || r.source !== 'claude') return null;
@@ -1003,10 +1055,10 @@ function watchLoad(path: string, url: string): void {
 
 // The just-published listing keeps its first local preview as its photo; resetPost() no longer owns it.
 function keepPostedPreview(localId: string): void {
-  const first = postPreviews[0];
-  if (!first) return;
-  postedPreviews.set(localId, first);
-  postPreviews[0] = undefined;
+  const first = postSlots[0];
+  if (!first || !first.preview) return;
+  postedPreviews.set(localId, first.preview);
+  first.preview = '';
 }
 
 // A post that reached Publish without any uploaded photo: never stored, kept out of Discover, and

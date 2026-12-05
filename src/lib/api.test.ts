@@ -13,7 +13,7 @@ vi.mock('./account', () => ({ ensureSession: async () => 'u1', syncAccountWith: 
 
 import {
   dealOutcome, getDraft, getListing, getListings, HELD_TOAST, listingFlag, listingHeld, loadDeals, loadListings, loopyDraft, loopyNote, NO_PHOTO_TOAST, photoFor,
-  pickPostPhoto, postPhotoUrl, publishListing, requestDraft, resetPost, RETRY_MS, REVIEW_TOAST, saveDeal, saveListing, sendOffer, setApiListener,
+  hasPostPhoto, pickPostPhoto, postPhotoUrl, publishListing, removePostPhoto, requestDraft, resetPost, RETRY_MS, REVIEW_TOAST, saveDeal, saveListing, sendOffer, setApiListener,
   showLoopyDraft, syncAccount,
 } from './api';
 import { itemToCardRow } from './algo/rows';
@@ -467,6 +467,70 @@ describe('photoFor (listing photos on cards, T1)', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(store.signed).toHaveLength(2);
     expect(photoFor(r1)).toBe('');
+  });
+});
+
+describe('removePostPhoto (the ✕ on Add photos, T2)', () => {
+  let db: ReturnType<typeof fakeDb>, store: ReturnType<typeof fakeStorage>;
+  let photos = 0;
+  const set = vi.fn((p: { photos?: number }) => { if (p.photos !== undefined) photos = p.photos; });
+  const pick = async (slot: number) => { pickPostPhoto(slot, new File(['x'], 'p.jpg', { type: 'image/jpeg' })); await vi.advanceTimersByTimeAsync(0); };
+  const rows = () => db.tables.listing_photos.map((r) => [r.path, r.position]);
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://dev.example');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', 'pk');
+    stubPhotoEncoding();
+    photos = 0; set.mockClear();
+    db = fakeDb({ listing_photos: [] });
+    store = fakeStorage();
+    // At the moment a file is removed, its row must already be gone.
+    store.bucket.remove.mockImplementation(async (paths: string[]) => {
+      for (const p of paths) expect(db.tables.listing_photos.some((r) => r.path === p)).toBe(false);
+      store.removed.push(...paths);
+      return { data: [], error: null };
+    });
+    sbCtx.client = Object.assign(db.client as object, { storage: store.storage });
+    setApiListener({ get: () => ({ ...initialState(), photos }), set, rerender, toast });
+  });
+  afterEach(() => { resetPost(); sbCtx.client = {}; vi.unstubAllEnvs(); });
+
+  it('removes the middle photo: its row, then its file; the others move up and renumber 0, 1', async () => {
+    await pick(0); await pick(1); await pick(2);
+    expect(photos).toBe(3);
+    const [a, b, c] = store.uploaded;
+    expect(rows()).toStrictEqual([[a, 0], [b, 1], [c, 2]]);
+    const third = postPhotoUrl(2);
+    removePostPhoto(1);
+    expect(photos).toBe(2);
+    expect(postPhotoUrl(1)).toBe(third);
+    expect(postPhotoUrl(2)).toBe('');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.removed).toStrictEqual([b]);
+    expect(rows()).toStrictEqual([[a, 0], [c, 1]]);
+  });
+
+  it('removing the first photo makes the next one position 0; removing the last leaves nothing to publish', async () => {
+    await pick(0); await pick(1);
+    const [, b] = store.uploaded;
+    removePostPhoto(0);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rows()).toStrictEqual([[b, 0]]);
+    expect(hasPostPhoto()).toBe(true);
+    removePostPhoto(0);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rows()).toStrictEqual([]);
+    expect(photos).toBe(0);
+    expect(hasPostPhoto()).toBe(false);
+  });
+
+  it('a file chosen for a filled slot replaces it, and the replaced upload is deleted', async () => {
+    await pick(0);
+    const [first] = store.uploaded;
+    await pick(0);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.removed).toStrictEqual([first]);
+    expect(rows()).toStrictEqual([[store.uploaded[1], 0]]);
+    expect(photos).toBe(1);
   });
 });
 

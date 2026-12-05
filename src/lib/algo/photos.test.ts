@@ -2,7 +2,7 @@
 // and when a signed URL is old enough to sign again.
 
 import { describe, expect, it } from 'vitest';
-import { firstPhotoPaths, needsResign, RESIGN_AFTER_MS, SIGNED_URL_SECONDS, tileStyle } from './photos';
+import { firstPhotoPaths, needsResign, renumber, RESIGN_AFTER_MS, SIGNED_URL_SECONDS, tileStyle } from './photos';
 
 describe('tileStyle (photo, or the tile and icon as a fallback)', () => {
   const ICON = 'url("data:image/svg+xml,hat")';
@@ -38,5 +38,16 @@ describe('needsResign', () => {
     expect(SIGNED_URL_SECONDS).toBe(600);
     expect(needsResign(0, RESIGN_AFTER_MS - 1)).toBe(false);
     expect(needsResign(0, RESIGN_AFTER_MS)).toBe(true);
+  });
+});
+
+describe('renumber (after a photo is removed)', () => {
+  it('numbers the remaining uploads 0, 1, 2 in slot order with no gaps', () => {
+    expect(renumber(['u1/b.jpg', 'u1/c.jpg'])).toStrictEqual([{ path: 'u1/b.jpg', position: 0 }, { path: 'u1/c.jpg', position: 1 }]);
+  });
+
+  it('skips uploads that failed or are missing, without leaving a gap', () => {
+    expect(renumber([null, 'u1/b.jpg', undefined, 'u1/d.jpg'])).toStrictEqual([{ path: 'u1/b.jpg', position: 0 }, { path: 'u1/d.jpg', position: 1 }]);
+    expect(renumber([])).toStrictEqual([]);
   });
 });

@@ -1,6 +1,7 @@
 // Live checks of who can see listing photos (migration 20261206000000), against the dev project
 // (npm run test:live). A photo is visible exactly when its listing is: its owner always, everyone else
 // only while the listing is live and not in review. Storage signs a URL only for a visible photo.
+// Removing a photo (T2) is owner-only: its row first, then its file.
 
 import { existsSync } from 'node:fs';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -92,6 +93,26 @@ describe.skipIf(!LIVE)('live: listing photo visibility on dev', () => {
 
   it('the Safety notes on a photo row stay private', async () => {
     expect((await stranger.from('listing_photos').select('safety').eq('listing_id', liveListing)).error?.code).toBe('42501');
+  });
+
+  it('a stranger cannot delete, renumber or remove the file of another seller’s photo (T2)', async () => {
+    expect((await stranger.from('listing_photos').delete().eq('path', livePath).select('path')).data).toStrictEqual([]);
+    expect((await stranger.from('listing_photos').update({ position: 2 }).eq('path', livePath).select('path')).data).toStrictEqual([]);
+    await stranger.storage.from(BUCKET).remove([livePath]);
+    const row = await admin.from('listing_photos').select('path, position').eq('path', livePath);
+    expect(row.data).toStrictEqual([{ path: livePath, position: 0 }]);
+    expect((await admin.storage.from(BUCKET).download(livePath)).error).toBeNull();
+  });
+
+  it('the owner removes their own photo: the row first, then the file, and renumbers the rest (T2)', async () => {
+    const second = sellerUid + '/second.png';
+    expect((await seller.storage.from(BUCKET).upload(second, PNG, { contentType: 'image/png' })).error).toBeNull();
+    expect((await seller.from('listing_photos').insert({ path: second, position: 1 })).error).toBeNull();
+    expect((await seller.from('listing_photos').delete().eq('path', loosePath).select('path')).data).toStrictEqual([{ path: loosePath }]);
+    expect((await seller.storage.from(BUCKET).remove([loosePath])).error).toBeNull();
+    expect((await seller.from('listing_photos').update({ position: 0 }).eq('path', second).select('position')).data).toStrictEqual([{ position: 0 }]);
+    expect((await admin.storage.from(BUCKET).download(loosePath)).error).not.toBeNull();
+    await admin.storage.from(BUCKET).remove([second]);
   });
 
   it('once a moderator holds a live listing, its photo can no longer be signed by others', async () => {

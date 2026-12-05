@@ -1,6 +1,7 @@
-// Pure helpers for listing photos (T1): which photo a card shows, how its tile is styled, and when a
-// signed URL needs signing again. The fetching and signing live in api.ts; these stay pure so they
-// can be unit tested and so view() stays a pure function of state.
+// Pure helpers for listing photos: which photo a card shows, how its tile is styled, when a signed
+// URL needs signing again (T1), and how the post's photos renumber after one is removed (T2). The
+// fetching and signing live in api.ts; these stay pure so they can be unit tested and so view()
+// stays a pure function of state.
 
 import type { CSSProperties } from 'react';
 
@@ -50,4 +51,14 @@ export function firstPhotoPaths(rows: { listing_id: string | null; path: string;
  */
 export function needsResign(signedAt: number, now: number): boolean {
   return now - signedAt >= RESIGN_AFTER_MS;
+}
+
+/**
+ * The positions the post's photos get after one is removed (T2): the remaining uploads in slot
+ * order, numbered from 0 with no gaps, so "the first photo" is always position 0.
+ * @param paths Each slot's uploaded path, in slot order; null or undefined for a failed or missing upload.
+ * @returns One entry per uploaded photo, with its new position.
+ */
+export function renumber(paths: (string | null | undefined)[]): { path: string; position: number }[] {
+  return paths.filter((p): p is string => !!p).map((path, position) => ({ path, position }));
 }
