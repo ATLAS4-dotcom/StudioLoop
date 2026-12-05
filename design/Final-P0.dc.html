@@ -1,0 +1,910 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>StudioLoop Final P0</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>body{margin:0}
+.sl{--bg:#F3F1F8;--surface:#FFFFFF;--surface-2:#E9E9EF;--ink:#1D1D1F;--muted:#55555A;--line:#DCDCE3;--accent:#0071E3;--accent-ink:#0062C4;--on-accent:#FFFFFF;--accent-soft:#E3EEFC;--ok:#1F7A4D;--ok-soft:#DDF3E6;--warn-ink:#8A4B0F;--warn-soft:#FCEBD3;--danger:#B3261E;--danger-soft:#FDE7E5;--spot:#FF7A1A;--kind-diy:#1F6E4E;--kind-used:#0E2240;--kind-book:#0B4FA0;
+--glass:rgba(255,255,255,0.80);--glass-line:rgba(255,255,255,0.85);--blur:blur(24px) saturate(180%);--shadow:0 8px 24px rgba(40,40,90,0.10);
+--wall:linear-gradient(165deg,#DCE8FF 0%,#F6EEF8 45%,#FFE9D9 100%);
+--s1:8px;--s2:16px;--s3:24px;--s4:32px;--s5:40px;--s6:48px;--r1:8px;--r2:16px;--r3:24px;--pill:999px;--tap:48px;
+--font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,sans-serif;--font-display:-apple-system,BlinkMacSystemFont,"SF Pro Display","Inter",system-ui,sans-serif;
+--t-h1:34px;--t-h2:24px;--t-h3:18px;--t-body:16px;--t-meta:14px;--t-label:13px;--lh:1.5;
+font-family:var(--font);color:var(--ink);font-size:var(--t-body);line-height:var(--lh)}
+.sl *{box-sizing:border-box}
+.sl button{font-family:var(--font)}
+.sl :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.board{width:1240px;padding:var(--s5);background:#ECEEF5;display:flex;gap:var(--s5)}
+.panel{width:400px;flex:none;display:flex;flex-direction:column;gap:var(--s2)}
+.panel h1{margin:0;font:700 30px/1.15 var(--font-display);letter-spacing:-0.02em}
+.panel p{margin:0;color:var(--muted)}
+.pcard{background:var(--surface);border:1px solid var(--line);border-radius:var(--r2);padding:var(--s2);display:flex;flex-direction:column;gap:var(--s1)}
+.plabel{font:700 var(--t-label)/1 var(--font);letter-spacing:0.06em;color:var(--muted);text-transform:uppercase}
+.jump{display:flex;align-items:center;gap:var(--s1);min-height:40px;padding:0 var(--s1);border:none;border-radius:var(--r1);background:transparent;color:var(--ink);font:500 var(--t-meta) var(--font);text-align:left;cursor:pointer}
+.jump:hover{background:var(--surface-2)}
+.jump[aria-current="true"]{background:var(--accent-soft);color:var(--accent-ink);font-weight:700}
+.jn{width:24px;height:24px;border-radius:var(--pill);background:var(--surface-2);display:flex;align-items:center;justify-content:center;font:700 12px var(--font);flex:none}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:4px;border-radius:var(--r2);background:var(--surface-2)}
+.seg button{min-height:40px;border:none;border-radius:12px;background:transparent;color:var(--ink);font:600 var(--t-label) var(--font);cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--surface);box-shadow:0 1px 3px rgba(0,0,0,0.12)}
+.phone{width:390px;height:844px;flex:none;border-radius:48px;border:10px solid #111;background:var(--wall);position:relative;overflow:hidden;box-shadow:0 24px 48px rgba(20,20,60,0.18)}
+.status{height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 var(--s3);font:600 15px var(--font)}
+.scroll{position:absolute;top:44px;left:0;right:0;bottom:0;overflow-y:auto;scrollbar-width:none}
+.screen{padding:var(--s1) var(--s2) 120px;display:flex;flex-direction:column;gap:var(--s2)}
+.h1{margin:0;font:700 var(--t-h1)/1.1 var(--font-display);letter-spacing:-0.025em}
+.h2{margin:0;font:700 var(--t-h2)/1.2 var(--font-display);letter-spacing:-0.02em}
+.h3{margin:0;font:700 var(--t-h3)/1.3 var(--font)}
+.sub{margin:0;color:var(--muted);font-size:var(--t-body)}
+.meta{color:var(--muted);font-size:var(--t-meta)}
+.glass{background:var(--glass);border:1px solid var(--glass-line);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);box-shadow:var(--shadow);border-radius:var(--r2)}
+.search{display:flex;align-items:center;gap:var(--s1);height:var(--tap);padding:0 var(--s2);border-radius:var(--r2);background:var(--surface);border:1px solid var(--line);color:var(--muted)}
+.search input{flex:1;min-width:0;border:none;outline:none;background:transparent;font:400 var(--t-body) var(--font);color:var(--ink)}
+.chips{display:flex;gap:var(--s1)}
+.chip{min-height:40px;padding:0 var(--s2);border-radius:var(--pill);border:1px solid var(--line);background:var(--surface);color:var(--ink);font:600 var(--t-meta) var(--font);cursor:pointer;white-space:nowrap}
+.chip[aria-pressed="true"]{background:var(--ink);color:#FFFFFF;border-color:var(--ink)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:var(--s2)}
+.card{display:flex;flex-direction:column;gap:var(--s1);padding:0;border:none;background:transparent;text-align:left;cursor:pointer;color:var(--ink)}
+.tile{position:relative;aspect-ratio:1/1;border-radius:var(--r2);display:flex;align-items:center;justify-content:center;color:rgba(29,29,31,0.55)}
+.kind{position:absolute;left:var(--s1);bottom:var(--s1);padding:4px 8px;border-radius:var(--pill);color:#FFFFFF;font:700 12px/1.2 var(--font)}
+.fy{position:absolute;left:var(--s1);top:var(--s1);padding:4px 8px;border-radius:var(--pill);background:#FFFFFF;color:var(--ink);font:700 12px/1.2 var(--font)}
+.ctitle{font:600 var(--t-body)/1.3 var(--font)}
+.row{display:flex;align-items:center;gap:var(--s1)}
+.between{display:flex;align-items:center;justify-content:space-between;gap:var(--s1)}
+.price{font:700 var(--t-body) var(--font)}
+.btn{width:100%;min-height:52px;border:none;border-radius:var(--r2);background:var(--accent);color:var(--on-accent);font:700 17px var(--font);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:var(--s1)}
+.btn[disabled]{background:var(--surface-2);color:var(--muted);cursor:not-allowed}
+.link{min-height:44px;border:none;background:transparent;color:var(--accent-ink);font:600 var(--t-body) var(--font);cursor:pointer;padding:0;display:inline-flex;align-items:center;gap:8px}
+.ghost{min-height:44px;padding:0 var(--s2);border-radius:var(--r2);border:1px solid var(--line);background:var(--surface);color:var(--ink);font:600 var(--t-meta) var(--font);cursor:pointer}
+.sticky{position:absolute;left:0;right:0;bottom:0;padding:var(--s2) var(--s2) var(--s4);background:linear-gradient(180deg,rgba(255,240,230,0) 0%,rgba(255,236,224,0.96) 36%)}
+.tabbar{position:absolute;left:var(--s2);right:var(--s2);bottom:var(--s3);height:64px;display:grid;grid-template-columns:repeat(3,1fr);padding:0 var(--s1);border-radius:var(--pill)}
+.tab{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:none;background:transparent;color:var(--muted);font:600 12px var(--font);cursor:pointer;border-radius:var(--pill)}
+.tab[aria-current="page"]{color:var(--accent-ink)}
+.badge{position:absolute;top:6px;left:calc(50% + 6px);min-width:20px;height:20px;padding:0 6px;border-radius:var(--pill);background:var(--spot);color:#1D1D1F;font:800 12px/20px var(--font);text-align:center}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:4px 10px;border-radius:var(--pill);font:700 var(--t-label)/1.3 var(--font)}
+.p-ok{background:var(--ok-soft);color:var(--ok)}
+.p-wait{background:var(--warn-soft);color:var(--warn-ink)}
+.p-info{background:var(--accent-soft);color:var(--accent-ink)}
+.p-danger{background:var(--danger-soft);color:var(--danger)}
+.state{display:flex;flex-direction:column;align-items:center;text-align:center;gap:var(--s2);padding:var(--s5) var(--s3)}
+.state .disc{width:72px;height:72px;border-radius:var(--pill);display:flex;align-items:center;justify-content:center}
+.sk{background:linear-gradient(90deg,#E6E6EE 0%,#F4F4F8 50%,#E6E6EE 100%);background-size:200% 100%;animation:sh 1.2s linear infinite;border-radius:var(--r1)}
+@keyframes sh{from{background-position:200% 0}to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}.toast{transition:none}}
+.toast{position:absolute;left:var(--s2);right:var(--s2);bottom:104px;padding:12px var(--s2);border-radius:var(--r2);background:#1D1D1F;color:#FFFFFF;font:600 var(--t-meta)/1.4 var(--font);display:flex;gap:var(--s1);align-items:center;z-index:5}
+.scrim{position:absolute;inset:0;background:rgba(20,20,40,0.32);z-index:6}
+.sheet{position:absolute;left:0;right:0;bottom:0;max-height:92%;overflow-y:auto;padding:var(--s1) var(--s2) var(--s4);border-radius:var(--r3) var(--r3) 0 0;background:#FBFAFE;z-index:7;display:flex;flex-direction:column;gap:var(--s2)}
+.grab{width:40px;height:5px;border-radius:var(--pill);background:#C9C9D3;margin:0 auto}
+.field{display:flex;flex-direction:column;gap:var(--s1)}
+.flabel{font:700 var(--t-label)/1 var(--font);letter-spacing:0.05em;color:var(--muted);text-transform:uppercase}
+.input,.ta{width:100%;min-height:var(--tap);padding:12px var(--s2);border-radius:var(--r2);border:1px solid var(--line);background:var(--surface);font:400 var(--t-body)/1.45 var(--font);color:var(--ink)}
+.ta{min-height:96px;resize:none}
+.stepper{display:grid;grid-template-columns:48px 1fr 48px;align-items:center;gap:var(--s1)}
+.stepper button{height:48px;border-radius:var(--r2);border:1px solid var(--line);background:var(--surface);font:700 22px var(--font);color:var(--ink);cursor:pointer}
+.stepper output{text-align:center;font:700 24px var(--font)}
+.opt{display:flex;align-items:center;gap:var(--s2);min-height:64px;padding:var(--s1) var(--s2);border-radius:var(--r2);border:1.5px solid var(--line);background:var(--surface);text-align:left;cursor:pointer;color:var(--ink);font:400 var(--t-body) var(--font)}
+.opt[aria-checked="true"]{border:2px solid var(--accent);background:var(--accent-soft)}
+.radio{width:22px;height:22px;flex:none;border-radius:var(--pill);border:2px solid var(--line);display:flex;align-items:center;justify-content:center}
+.opt[aria-checked="true"] .radio{border-color:var(--accent);background:var(--accent);box-shadow:inset 0 0 0 4px #FFFFFF}
+.list{display:flex;flex-direction:column;border-radius:var(--r2);overflow:hidden}
+.li{display:flex;align-items:center;gap:var(--s2);min-height:72px;padding:var(--s1) var(--s2);border:none;border-bottom:1px solid rgba(220,220,227,0.7);background:transparent;text-align:left;cursor:pointer;color:var(--ink);font:400 var(--t-body) var(--font);width:100%}
+.li:last-child{border-bottom:none}
+.thumb{width:48px;height:48px;flex:none;border-radius:12px;display:flex;align-items:center;justify-content:center;color:rgba(29,29,31,0.55)}
+.bubble{max-width:82%;padding:12px var(--s2);border-radius:var(--r2);font:400 var(--t-body)/1.45 var(--font)}
+.me{align-self:flex-end;background:var(--accent);color:#FFFFFF;border-bottom-right-radius:6px}
+.them{align-self:flex-start;background:var(--surface);border-bottom-left-radius:6px}
+.sys{align-self:center;display:flex;gap:var(--s1);align-items:center;padding:8px 16px;border-radius:var(--pill);background:var(--surface-2);font:500 var(--t-meta) var(--font);color:var(--muted)}
+.code{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--s1)}
+.code span{height:64px;border-radius:var(--r2);background:var(--surface);display:flex;align-items:center;justify-content:center;font:800 32px var(--font-display)}
+.stars{display:flex;gap:var(--s1);justify-content:center}
+.stars button{width:52px;height:52px;border-radius:var(--r2);border:1px solid var(--line);background:var(--surface);cursor:pointer;display:flex;align-items:center;justify-content:center}
+.slot{aspect-ratio:1/1;border-radius:var(--r2);border:2px dashed #B9B9C6;background:rgba(255,255,255,0.6);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--muted);font:600 var(--t-meta) var(--font);cursor:pointer}
+.slots{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s1)}
+.stat{display:flex;flex-direction:column;align-items:center;gap:2px;flex:1}
+.stat b{font:700 22px var(--font-display)}
+.avatar{width:64px;height:64px;border-radius:var(--pill);background:#111;color:#FFFFFF;display:flex;align-items:center;justify-content:center;font:700 22px var(--font-display);flex:none}
+.prog{display:flex;flex-direction:column;gap:16px}
+.pstep{display:flex;align-items:center;gap:16px;font:500 var(--t-body) var(--font)}
+.dot{width:28px;height:28px;flex:none;border-radius:var(--pill);display:flex;align-items:center;justify-content:center;font:700 14px var(--font)}
+
+.p0{--line-strong:#8E8E96;--muted-2:#9A9AA6;--dash:#B9B9C6;--grab:#C9C9D3;--star-on:#FCEBD3;--star-on-ink:#8A4B0F}
+.p0 .kind,.p0 .fy{font-size:13px;padding:4px 8px}
+.p0 .tab{font-size:13px}
+.p0 .badge{font-size:13px}
+.p0 .slot{border-color:var(--dash)}
+.p0 .grab{background:var(--grab)}
+.p0 .toast{padding:16px}
+.p0 .pill{padding:4px 8px}
+.p0 .phone{height:868px}
+.p0.board{min-height:1010px;box-sizing:border-box}
+.codebox{height:52px;border-radius:14px;background:rgba(255,255,255,0.8);display:flex;align-items:center;justify-content:center;font:700 22px var(--font)}
+.fg{display:grid;grid-template-columns:52px repeat(5,1fr);gap:8px;align-items:center}
+.fcell{height:40px;border-radius:8px;border:1px solid var(--line);background:rgba(255,255,255,0.85);cursor:pointer;color:#fff;font:800 14px var(--font)}
+.fcell[aria-pressed="true"]{background:var(--ok);border-color:var(--ok)}
+.sw{width:52px;height:32px;flex:none;border-radius:999px;border:none;position:relative;cursor:pointer;background:var(--surface-2)}
+.sw[aria-checked="true"]{background:var(--ok)}
+.sw span{position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:999px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:left .15s}
+.sw[aria-checked="true"] span{left:23px}
+.cb{width:22px;height:22px;flex:none;border-radius:7px;display:flex;align-items:center;justify-content:center;border:1.5px solid var(--line);color:#fff;font:800 13px var(--font)}
+.opt[aria-checked="true"] .cb{background:var(--accent);border-color:var(--accent)}
+.sel{appearance:auto}
+.gstep{display:flex;align-items:center;gap:8px;min-height:44px}
+.gstep .jn{background:var(--surface-2)}
+.gstep[data-done="true"] .jn{background:var(--ok);color:#fff}
+.lad{display:flex;align-items:center;gap:16px}
+.p0 .sticky{position:sticky;left:auto;right:auto;bottom:0;z-index:4;padding:16px 24px;background:rgba(251,246,243,0.94);-webkit-backdrop-filter:blur(20px) saturate(160%);backdrop-filter:blur(20px) saturate(160%);border-top:1px solid rgba(220,220,227,0.9)}
+.p0 .sticky .glass{background:#FFFFFF;box-shadow:none}
+.sl input:focus,.sl input:focus-visible,.sl textarea:focus,.sl textarea:focus-visible,.sl select:focus,.sl select:focus-visible{outline:none;box-shadow:none}
+.sl .input:focus,.sl .ta:focus{border-color:var(--line-strong)}
+.sl .search:focus-within{border-color:var(--line-strong)}
+.sl input[type=search]::-webkit-search-cancel-button{filter:grayscale(1) brightness(0.45)}
+.p0 .avatar{background:var(--ink)}
+</style>
+</helmet>
+<div class="sl board p0">
+
+<div class="panel">
+<div class="plabel">StudioLoop · Final P0 · one phone</div>
+<h1>Discover. Loopy. Studio.</h1>
+<p>Jasmine R. is a BMCC Biology student who buys textbooks and sells her crochet. Loopy does the work; Safety guards it; nothing happens without her tap.</p>
+<div class="pcard">
+<div class="between"><div class="plabel">Demo journeys · {{ doneCount }} of 8 done</div><button type="button" class="link" onClick="{{ reset }}" style="font-size:14px">Restart</button></div>
+<sc-for list="{{ guide }}" as="g" hint-placeholder-count="8"><div class="gstep" data-done="{{ g.done }}"><span class="jn">{{ g.mark }}</span><span style="flex:1;font:500 14px/1.35 var(--font)">{{ g.label }}</span><button type="button" class="ghost" style="min-height:36px;padding:0 16px" onClick="{{ g.go }}" aria-label="{{ g.aria }}">Go</button></div></sc-for>
+</div>
+<div class="pcard">
+<div class="plabel">Data state for this screen</div>
+<div class="seg" role="group" aria-label="Data state"><sc-for list="{{ states }}" as="s" hint-placeholder-count="4"><button type="button" aria-pressed="{{ s.on }}" onClick="{{ s.pick }}">{{ s.label }}</button></sc-for></div>
+<div class="meta">{{ stateNote }}</div>
+</div>
+<div class="meta">Student project · not an official BMCC app · fake data, no backend</div>
+</div>
+
+<div class="phone" id="p0-phone">
+<div class="status" aria-hidden="true"><span>9:41</span><span><br></span></div>
+<div class="scroll">
+
+<!-- ===== ONBOARDING ===== -->
+<sc-if value="{{ sWelcome }}" hint-placeholder-val="{{ true }}">
+<div class="screen" style="padding-top:32px;min-height:780px">
+<svg width="72" height="72" viewBox="0 0 120 120" role="img" aria-label="Studio Loop logo" style="flex:none"><rect width="120" height="120" rx="28" fill="#111111"></rect><polygon points="30,30 90,30 90,44 44,44 44,53 58,53 58,67 30,67" fill="#FFFFFF"></polygon><polygon points="62,53 90,53 90,90 30,90 30,76 76,76 76,67 62,67" fill="#2F8BFF"></polygon></svg>
+<span role="img" aria-label="studioloop" style="font:700 34px/1 var(--font-display);letter-spacing:-0.035em;white-space:nowrap">studio l<svg width="31" height="19" viewBox="24 38 72 44" aria-hidden="true" style="vertical-align:baseline;margin:0 1px"><circle cx="46" cy="60" r="17" fill="none" stroke="#1D1D1F" stroke-width="9"></circle><circle cx="74" cy="60" r="17" fill="none" stroke="#0071E3" stroke-width="9"></circle><path d="M55.75 46.07 A17 17 0 0 1 62.17 54.75" fill="none" stroke="#FFFFFF" stroke-width="15"></path><path d="M55.75 46.07 A17 17 0 0 1 62.17 54.75" fill="none" stroke="#1D1D1F" stroke-width="9"></path></svg>p</span>
+<p class="sub" style="font-size:17px">Buy, sell and trade with CUNY students. Every meetup for a purchase happens on campus.</p>
+<div style="flex:1;min-height:24px"></div>
+<div class="glass" style="padding:16px;display:flex;flex-direction:column;gap:16px">
+<div class="row" style="gap:16px;align-items:flex-start"><span class="dot" style="width:40px;height:40px;background:var(--accent-soft);color:var(--accent-ink)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/></svg></span><span><b>Post in under a minute</b><br><span class="meta">Snap a photo. Loopy writes the listing and a fair price.</span></span></div>
+<div class="row" style="gap:16px;align-items:flex-start"><span class="dot" style="width:40px;height:40px;background:var(--ok-soft);color:var(--ok)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span><span><b>Verified CUNY students only</b><br><span class="meta">Safety checks every account, listing and message.</span></span></div>
+<div class="row" style="gap:16px;align-items:flex-start"><span class="dot" style="width:40px;height:40px;background:var(--warn-soft);color:var(--warn-ink)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.5-6-10a6 6 0 0112 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg></span><span><b>Meet on campus</b><br><span class="meta">Loopy books approved BMCC spots when you’re both free.</span></span></div>
+</div>
+<div style="flex:1;min-height:24px"></div>
+<button type="button" class="btn" onClick="{{ goCreate }}">Create an account</button>
+<button type="button" class="ghost" style="min-height:52px;font-size:16px" onClick="{{ goLogin }}">I already have an account</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ sCreate }}" hint-placeholder-val="{{ false }}">
+<div class="screen" style="padding-bottom:40px">
+<button type="button" class="link" onClick="{{ goWelcome }}" style="color:var(--ink)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg> Back</button>
+<div><div class="flabel">Step 1 of 6</div><h1 class="h2" style="margin-top:8px">Create your account</h1></div>
+<label class="field"><span class="flabel">Your CUNY college</span><select class="input sel" value="{{ college }}" onChange="{{ setCollege }}"><sc-for list="{{ colleges }}" as="c" hint-placeholder-count="25"><option value="{{ c.v }}" selected="{{ c.sel }}">{{ c.label }}</option></sc-for></select></label>
+<label class="field"><span class="flabel">CUNY email</span><input class="input" type="email" autocomplete="email" placeholder="firstname.lastname12@login.cuny.edu" value="{{ email }}" onChange="{{ setEmail }}"></label>
+<sc-if value="{{ emailBad }}" hint-placeholder-val="{{ false }}"><div role="alert" class="meta" style="color:var(--danger);font-weight:600">Use your CUNY Login email, like firstname.lastname12@login.cuny.edu.</div></sc-if>
+<label class="field"><span class="flabel">Create password</span><input class="input" type="password" autocomplete="new-password" value="{{ pw }}" onChange="{{ setPw }}"></label>
+<button type="button" class="link" onClick="{{ strongPw }}" style="align-self:flex-start"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/></svg> Suggest a strong password</button>
+<ul aria-label="Password rules" style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px"><sc-for list="{{ pwRules }}" as="r" hint-placeholder-count="3"><li class="meta" style="font-weight:600;color:{{ r.fg }}">{{ r.mark }} {{ r.text }}</li></sc-for></ul>
+<label class="field"><span class="flabel">Confirm password</span><input class="input" type="password" autocomplete="new-password" value="{{ pw2 }}" onChange="{{ setPw2 }}"></label>
+<div class="meta" aria-live="polite" style="font-weight:600;color:{{ matchFg }}">{{ matchText }}</div>
+<button type="button" class="btn" disabled="{{ createDis }}" onClick="{{ createNext }}">Next</button>
+<div class="meta" style="text-align:center">Already have an account? <button type="button" class="link" onClick="{{ goLogin }}" style="font-size:14px">Sign in</button></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ sVerify }}" hint-placeholder-val="{{ false }}">
+<div class="screen" style="padding-bottom:40px">
+<button type="button" class="link" onClick="{{ goCreate }}" style="color:var(--ink)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg> Back</button>
+<div><h1 class="h2">Check your CUNY email</h1><p class="sub" style="margin-top:8px">Enter the 6-digit code we sent to <b style="color:var(--ink)">{{ email }}</b>.</p></div>
+<label style="position:relative;display:block"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">6-digit code</span>
+<span aria-hidden="true" style="display:grid;grid-template-columns:repeat(6,1fr);gap:8px"><sc-for list="{{ codeBoxes }}" as="cb" hint-placeholder-count="6"><span class="codebox" style="border:{{ cb.bw }} solid {{ cb.bc }}">{{ cb.d }}</span></sc-for></span>
+<input type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" value="{{ code }}" onChange="{{ setCode }}" style="position:absolute;inset:0;width:100%;height:100%;opacity:0.01;border:none;font-size:16px"></label>
+<button type="button" class="ghost" style="align-self:flex-start" onClick="{{ fillCode }}">From Mail: <b>481 029</b></button>
+<sc-if value="{{ codeErr }}" hint-placeholder-val="{{ false }}"><div role="alert" class="meta" style="color:var(--danger);font-weight:600">That code doesn’t match. Check your email and try again.</div></sc-if>
+<button type="button" class="link" onClick="{{ resend }}" style="align-self:flex-start">{{ resendLabel }}</button>
+<div class="glass" role="status" aria-live="polite" style="padding:16px;display:flex;flex-direction:column;gap:16px;border:1.5px solid var(--accent)"><span class="pill p-info" style="align-self:flex-start"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg> SAFETY AGENT</span><sc-for list="{{ vsteps }}" as="v" hint-placeholder-count="4"><div class="row" style="gap:8px"><span class="dot" style="width:24px;height:24px;font-size:12px;background:{{ v.bg }};color:{{ v.fg }}">{{ v.mark }}</span><span>{{ v.text }}</span></div></sc-for></div>
+<button type="button" class="btn" disabled="{{ verifyDis }}" onClick="{{ verify }}">Verify</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ sAbout }}" hint-placeholder-val="{{ false }}">
+<div class="screen" style="padding-bottom:40px">
+<div class="sys" style="align-self:flex-start;background:var(--accent-soft);color:var(--accent-ink)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg> Verified CUNY student</div>
+<div><div class="flabel">Step 2 of 6</div><h1 class="h2" style="margin-top:8px">Tell us about you</h1></div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><label class="field" style="min-width:0"><span class="flabel">First name</span><input class="input" autocomplete="given-name" value="{{ first }}" onChange="{{ setFirst }}"></label><label class="field" style="min-width:0"><span class="flabel">Last name</span><input class="input" autocomplete="family-name" value="{{ last }}" onChange="{{ setLast }}"></label></div>
+<label class="field"><span class="flabel">Major</span><select class="input sel" value="{{ major }}" onChange="{{ setMajor }}"><sc-for list="{{ majors }}" as="m" hint-placeholder-count="9"><option value="{{ m.v }}" selected="{{ m.sel }}">{{ m.v }}</option></sc-for></select></label>
+<div class="field"><span class="flabel">Your college</span><div class="glass between" style="padding:16px"><b>{{ collegeShort }}</b><span class="pill p-info"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg> Verified</span></div><button type="button" class="link" onClick="{{ changeCollege }}" style="align-self:flex-start">Wrong college? Change and verify again</button></div>
+<div class="glass" style="padding:16px"><span class="meta">Classmates see you as <b style="color:var(--ink)">{{ shownName }}</b>. Your major finds you textbooks and students in your classes.</span></div>
+<sc-if value="{{ nameErr }}" hint-placeholder-val="{{ false }}"><div role="alert" class="meta" style="color:var(--danger);font-weight:600">Add your first name.</div></sc-if>
+<button type="button" class="btn" onClick="{{ aboutNext }}">Next</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ sWhy }}" hint-placeholder-val="{{ false }}">
+<div class="screen" style="padding-bottom:40px">
+<div><div class="flabel">Step 3 of 6</div><h1 class="h2" style="margin-top:8px">What do you want to do here?</h1><p class="sub" style="margin-top:8px">Pick all that apply. Each one switches on part of the app.</p></div>
+<div role="group" aria-label="What you want to do" style="display:flex;flex-direction:column;gap:8px"><sc-for list="{{ whyOpts }}" as="w" hint-placeholder-count="4"><button type="button" class="opt" role="checkbox" aria-checked="{{ w.on }}" onClick="{{ w.pick }}" style="min-height:64px"><span class="cb">{{ w.tick }}</span><span style="display:flex;flex-direction:column"><b style="font-weight:600">{{ w.label }}</b><span class="meta">{{ w.sub }}</span></span></button></sc-for></div>
+<button type="button" class="btn" onClick="{{ whyNext }}">Next</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ sInterests }}" hint-placeholder-val="{{ false }}">
+<div class="screen" style="padding-bottom:40px;min-height:780px">
+<div><div class="flabel">Step 4 of 6</div><h1 class="h2" style="margin-top:8px">What are you into?</h1><p class="sub" style="margin-top:8px">Your feed shows matching student work first. Pick any.</p></div>
+<div class="chips" style="flex-wrap:wrap"><sc-for list="{{ interestChips }}" as="c" hint-placeholder-count="9"><button type="button" class="chip" aria-pressed="{{ c.on }}" onClick="{{ c.pick }}">{{ c.label }}</button></sc-for></div>
+<div style="flex:1"></div>
+<button type="button" class="btn" onClick="{{ goFree }}">Next</button>
+<button type="button" class="link" onClick="{{ goFree }}" style="align-self:center;color:var(--ink)">Skip for now</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ sFree }}" hint-placeholder-val="{{ false }}">
+<div class="screen" style="padding-bottom:40px">
+<sc-if value="{{ freeOnb }}" hint-placeholder-val="{{ true }}"><div class="flabel">Step 5 of 6</div></sc-if>
+<sc-if value="{{ freeEdit }}" hint-placeholder-val="{{ false }}"><button type="button" class="link" onClick="{{ toSettings }}" style="color:var(--ink)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg> Settings</button></sc-if>
+<div><h1 class="h2">When are you on campus?</h1><p class="sub" style="margin-top:8px">Tap the hours you’re free. Loopy only books meetups inside these.</p></div>
+<div class="fg"><span></span><sc-for list="{{ days }}" as="d" hint-placeholder-count="5"><span class="meta" style="text-align:center;font-size:13px">{{ d }}</span></sc-for></div>
+<sc-for list="{{ freeRows }}" as="fr" hint-placeholder-count="6"><div class="fg"><span class="meta" style="font-size:13px">{{ fr.label }}</span><sc-for list="{{ fr.cells }}" as="fc" hint-placeholder-count="5"><button type="button" class="fcell" aria-pressed="{{ fc.on }}" aria-label="{{ fc.aria }}" onClick="{{ fc.toggle }}">{{ fc.mark }}</button></sc-for></div></sc-for>
+<div class="meta">{{ freeCount }}</div>
+<button type="button" class="btn" onClick="{{ freeNext }}">{{ freeBtn }}</button>
+<sc-if value="{{ freeOnb }}" hint-placeholder-val="{{ true }}"><button type="button" class="link" onClick="{{ freeNext }}" style="align-self:center;color:var(--ink)">Skip for now</button></sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ sNotify }}" hint-placeholder-val="{{ false }}">
+<div class="screen" style="padding-bottom:40px;min-height:780px">
+<div><div class="flabel">Step 6 of 6</div><h1 class="h2" style="margin-top:8px">Let Loopy keep you posted</h1><p class="sub" style="margin-top:8px">Loopy only messages you about your deals and things you asked for. No ads.</p></div>
+<div class="glass" style="padding:8px 16px"><sc-for list="{{ notifs }}" as="n" hint-placeholder-count="3"><div class="between" style="min-height:64px;gap:16px"><span style="display:flex;flex-direction:column"><b style="font-weight:600">{{ n.t }}</b><span class="meta">{{ n.s }}</span></span><button type="button" class="sw" role="switch" aria-checked="{{ n.on }}" aria-label="{{ n.t }}" onClick="{{ n.toggle }}"><span></span></button></div></sc-for></div>
+<div style="flex:1"></div>
+<button type="button" class="btn" onClick="{{ finishOnb }}">Turn on notifications</button>
+<button type="button" class="link" onClick="{{ finishOnbNo }}" style="align-self:center;color:var(--ink)">Not now</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ sLogin }}" hint-placeholder-val="{{ false }}">
+<div class="screen" style="padding-bottom:40px">
+<button type="button" class="link" onClick="{{ goWelcome }}" style="color:var(--ink)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg> Back</button>
+<div><h1 class="h2">Welcome back</h1><p class="sub" style="margin-top:8px">Sign in with your CUNY email.</p></div>
+<label class="field"><span class="flabel">CUNY email</span><input class="input" type="email" autocomplete="username" value="{{ email }}" onChange="{{ setEmail }}"></label>
+<label class="field"><span class="flabel">Password</span><input class="input" type="password" autocomplete="current-password" value="{{ loginPw }}" onChange="{{ setLoginPw }}"></label>
+<button type="button" class="link" onClick="{{ savedPw }}" style="align-self:flex-start"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg> Use saved password</button>
+<sc-if value="{{ loginErrOn }}" hint-placeholder-val="{{ false }}"><div role="alert" class="meta" style="color:var(--danger);font-weight:600">{{ loginErr }}</div></sc-if>
+<button type="button" class="btn" onClick="{{ login }}">Sign in</button>
+<button type="button" class="link" onClick="{{ forgot }}" style="align-self:center;color:var(--ink)">{{ forgotLabel }}</button>
+<div class="meta" style="text-align:center">New here? <button type="button" class="link" onClick="{{ goCreate }}" style="font-size:14px">Create an account</button></div>
+</div>
+</sc-if>
+
+<!-- ===== DISCOVER ===== -->
+<sc-if value="{{ sFeed }}" hint-placeholder-val="{{ false }}">
+<div class="screen">
+<div><h1 class="h1">Discover.</h1><p class="sub">Made and passed on by CUNY students. Met on campus.</p></div>
+<label class="search"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search</span><input type="search" placeholder="Search items or a course, like BIO 210" value="{{ q }}" onChange="{{ setQ }}"></label>
+<div class="chips" role="group" aria-label="Filter by type"><sc-for list="{{ chips }}" as="c" hint-placeholder-count="4"><button type="button" class="chip" aria-pressed="{{ c.on }}" onClick="{{ c.pick }}">{{ c.label }}</button></sc-for></div>
+<sc-if value="{{ fPop }}" hint-placeholder-val="{{ true }}">
+<sc-if value="{{ ladOn }}" hint-placeholder-val="{{ false }}">
+<div class="glass" style="padding:16px;display:flex;flex-direction:column;gap:16px"><div class="between"><b>Cheapest way to get {{ ladCourse }}</b><span class="pill p-info"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/></svg> Loopy</span></div>
+<sc-for list="{{ ladder }}" as="l" hint-placeholder-count="3"><button type="button" class="lad" onClick="{{ l.go }}" style="border:none;background:transparent;padding:0;text-align:left;cursor:pointer;color:var(--ink);min-height:48px"><div class="thumb" style="background-color:{{ l.bg }};background-image:{{ l.icon }};background-repeat:no-repeat;background-position:center;background-size:26px"></div><div style="flex:1;font:400 16px var(--font)"><b>{{ l.title }}</b><div class="meta">{{ l.sub }}</div></div><span class="pill {{ l.cls }}">{{ l.price }}</span></button></sc-for></div>
+</sc-if>
+<sc-if value="{{ followOn }}" hint-placeholder-val="{{ true }}">
+<div class="plabel">New from makers you follow</div>
+<div class="row" style="gap:16px"><sc-for list="{{ follows }}" as="m" hint-placeholder-count="3"><button type="button" onClick="{{ m.open }}" style="width:108px;flex:none;display:flex;flex-direction:column;gap:8px;border:none;background:transparent;padding:0;cursor:pointer;text-align:left;color:var(--ink)"><div class="tile" style="border-radius:14px;background-color:{{ m.tile }};background-image:{{ m.icon }};background-repeat:no-repeat;background-position:center;background-size:32px"></div><span class="meta" style="font-size:14px">{{ m.label }}</span></button></sc-for></div>
+</sc-if>
+<div class="plabel">{{ feedTitle }}</div>
+<div class="grid"><sc-for list="{{ feed }}" as="fi" hint-placeholder-count="6"><button type="button" class="card" onClick="{{ fi.open }}" aria-label="{{ fi.aria }}"><div class="tile" style="background-color:{{ fi.tile }};background-image:{{ fi.icon }};background-repeat:no-repeat;background-position:center;background-size:44px"><sc-if value="{{ fi.fy }}" hint-placeholder-val="{{ false }}"><span class="fy">For you</span></sc-if><span class="kind" style="background:{{ fi.kindBg }}">{{ fi.kind }}</span></div><div class="ctitle">{{ fi.title }}</div><div class="between"><span class="meta">{{ fi.meta }}</span><span class="price">{{ fi.price }}</span></div></button></sc-for></div>
+</sc-if>
+<sc-if value="{{ fEmpty }}" hint-placeholder-val="{{ false }}">
+<div class="state glass"><div class="disc" style="background:var(--accent-soft);color:var(--accent-ink)"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></div><h2 class="h3">No matches for “{{ qShown }}”</h2><p class="sub">Nobody has posted it yet. Loopy can watch and tell you the moment a classmate does.</p><button type="button" class="btn" onClick="{{ watch }}">{{ watchLabel }}</button><button type="button" class="link" onClick="{{ clearQ }}">Clear search</button></div>
+</sc-if>
+<sc-if value="{{ fLoad }}" hint-placeholder-val="{{ false }}">
+<div class="grid" aria-busy="true" aria-label="Loading listings"><sc-for list="{{ six }}" as="k" hint-placeholder-count="6"><div style="display:flex;flex-direction:column;gap:8px"><div class="sk" style="aspect-ratio:1/1;border-radius:16px"></div><div class="sk" style="height:16px;width:80%"></div><div class="sk" style="height:14px;width:50%"></div></div></sc-for></div>
+</sc-if>
+<sc-if value="{{ fErr }}" hint-placeholder-val="{{ false }}">
+<div class="state glass" role="alert"><div class="disc" style="background:var(--danger-soft);color:var(--danger)"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M8.5 16.5a5 5 0 017 0M5 12.5a10 10 0 015-2.4M14 10.3a10 10 0 015 2.2M12 20h.01"/></svg></div><h2 class="h3">Couldn’t load the feed</h2><p class="sub">You look offline. Listings you opened recently are still saved.</p><button type="button" class="btn" onClick="{{ retry }}">Try again</button></div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ sItem }}" hint-placeholder-val="{{ false }}">
+<div style="min-height:100%;display:flex;flex-direction:column"><div class="screen" style="flex:1;padding-bottom:16px">
+<button type="button" class="link" onClick="{{ toFeed }}" style="color:var(--ink)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg> Discover</button>
+<div class="tile" style="border-radius:24px;background-color:{{ it.tile }};background-image:{{ it.icon }};background-repeat:no-repeat;background-position:center;background-size:72px"><span class="kind" style="background:{{ it.kindBg }}">{{ it.kind }}</span></div>
+<div><h1 class="h2">{{ it.title }}</h1><div class="row" style="margin-top:8px"><span class="price" style="font-size:24px">{{ it.price }}</span><span class="pill p-ok"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg> Fair: {{ it.fair }}</span></div></div>
+<div class="glass" style="padding:16px;display:flex;flex-direction:column;gap:16px"><div class="row" style="gap:16px"><div class="avatar" style="width:48px;height:48px;font-size:17px;background:{{ it.sellerBg }}">{{ it.initials }}</div><div style="flex:1;display:flex;flex-direction:column;gap:4px"><div class="row" style="font-weight:700">{{ it.seller }} <span class="pill p-info"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg> CUNY verified</span></div><div class="meta">{{ it.sellerMeta }}</div></div></div>
+<sc-if value="{{ it.isDiy }}" hint-placeholder-val="{{ false }}"><div class="row"><button type="button" class="ghost" style="flex:1" onClick="{{ toggleFollow }}" aria-pressed="{{ it.following }}">{{ it.followLabel }}</button><button type="button" class="ghost" style="flex:1" onClick="{{ openMaker }}">See {{ it.sellerFirst }}’s Studio</button></div></sc-if></div>
+<p style="margin:0">{{ it.desc }}</p>
+<div class="glass" style="padding:16px;display:flex;flex-direction:column;gap:8px"><div class="row" style="font-weight:700"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.5-6-10a6 6 0 0112 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg> Meet at BMCC only</div><div class="meta">Library entrance · Fiterman Hall lobby · 199 Chambers main lobby</div></div>
+<div class="row" style="gap:24px;flex-wrap:wrap"><button type="button" class="link" onClick="{{ openAsk }}">Ask {{ it.sellerFirst }} a question</button><sc-if value="{{ it.isDiy }}" hint-placeholder-val="{{ false }}"><button type="button" class="link" onClick="{{ openCustom }}">Request a custom piece</button></sc-if></div>
+</div>
+<div class="sticky"><button type="button" class="btn" onClick="{{ openBuy }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/></svg> {{ buyLabel }}</button></div></div>
+</sc-if>
+
+<sc-if value="{{ sMaker }}" hint-placeholder-val="{{ false }}">
+<div class="screen">
+<button type="button" class="link" onClick="{{ backItem }}" style="color:var(--ink)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg> Back</button>
+<div class="glass" style="padding:16px;display:flex;flex-direction:column;gap:16px"><div class="row" style="gap:16px"><div class="avatar" style="background:#5B2A86">ML</div><div><div class="h3">Maya L.</div><div class="meta">BMCC · Jewelry · Fine Arts major</div></div></div><div class="row"><div class="stat"><b>12</b><span class="meta">pieces</span></div><div class="stat"><b>23</b><span class="meta">sold</span></div><div class="stat"><b>4.9</b><span class="meta">★ rating</span></div></div></div>
+<button type="button" class="btn" onClick="{{ toggleFollow }}" aria-pressed="{{ mayaFollowing }}">{{ makerFollowLabel }}</button>
+<button type="button" class="link" onClick="{{ openCustom }}" style="align-self:center">Request a custom piece</button>
+<div class="grid"><sc-for list="{{ makerWorks }}" as="w" hint-placeholder-count="4"><div class="card" style="cursor:default"><div class="tile" style="background-color:{{ w.tile }};background-image:url(data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22rgba%2829%2C29%2C31%2C0.55%29%22%20stroke-width%3D%221.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M7%204h10l4%205-9%2011L3%209z%22%2F%3E%3Cpath%20d%3D%22M3%209h18%22%2F%3E%3C%2Fsvg%3E);background-repeat:no-repeat;background-position:center;background-size:44px"><span class="kind" style="background:var(--kind-diy)">DIY Product</span></div><div class="ctitle">{{ w.t }}</div><div class="between"><span class="meta">{{ w.m }}</span><span class="price">{{ w.p }}</span></div></div></sc-for></div>
+</div>
+</sc-if>
+
+<!-- ===== LOOPY ===== -->
+<sc-if value="{{ sLoopy }}" hint-placeholder-val="{{ false }}">
+<div class="screen">
+<div><h1 class="h1">Loopy.</h1><p class="sub">Your deals in one place. Loopy drafts; you approve.</p></div>
+<sc-if value="{{ lPop }}" hint-placeholder-val="{{ true }}">
+<sc-if value="{{ hasOk }}" hint-placeholder-val="{{ true }}">
+<div class="glass" style="padding:16px;display:flex;flex-direction:column;gap:16px;border:2px solid var(--accent)"><div class="between"><span class="pill p-info"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/></svg> Needs your OK</span><span class="meta">{{ okMore }}</span></div><div class="h3">{{ okTitle }}</div><div class="sub">{{ okBody }}</div><button type="button" class="btn" onClick="{{ okGo }}">{{ okBtn }}</button></div>
+</sc-if>
+<div class="plabel" style="margin-top:8px">Deals</div>
+<div class="list glass"><sc-for list="{{ dealRows }}" as="d" hint-placeholder-count="4"><button type="button" class="li" onClick="{{ d.open }}"><div class="thumb" style="background-color:{{ d.tile }};background-image:{{ d.icon }};background-repeat:no-repeat;background-position:center;background-size:26px"></div><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px"><div style="font-weight:600">{{ d.title }}</div><div class="meta">{{ d.who }}</div></div><span class="pill {{ d.cls }}">{{ d.status }}</span></button></sc-for></div>
+<sc-if value="{{ hasWatch }}" hint-placeholder-val="{{ false }}"><div class="plabel" style="margin-top:8px">Loopy is watching</div><div class="list glass"><sc-for list="{{ watchRows }}" as="w" hint-placeholder-count="1"><div class="li" style="cursor:default"><div class="thumb" style="background:var(--accent-soft);color:var(--accent-ink)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></div><div style="flex:1"><div style="font-weight:600">{{ w }}</div><div class="meta">Alert me when a classmate posts it</div></div><span class="pill p-ok">On</span></div></sc-for></div></sc-if>
+</sc-if>
+<sc-if value="{{ lEmpty }}" hint-placeholder-val="{{ false }}">
+<div class="state glass"><div class="disc" style="background:var(--accent-soft);color:var(--accent-ink)"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8.5" cy="12" r="5"/><circle cx="15.5" cy="12" r="5"/></svg></div><h2 class="h3">No deals yet</h2><p class="sub">Tap <b>Get it with Loopy</b> on anything you like. Loopy writes the message, you approve it, and the deal shows up here.</p><button type="button" class="btn" onClick="{{ toFeed }}">Browse Discover</button></div>
+</sc-if>
+<sc-if value="{{ lLoad }}" hint-placeholder-val="{{ false }}">
+<div class="glass" aria-busy="true" aria-label="Loading deals" style="padding:16px;display:flex;flex-direction:column;gap:16px"><sc-for list="{{ three }}" as="k" hint-placeholder-count="3"><div class="row" style="gap:16px"><div class="sk" style="width:48px;height:48px;border-radius:12px"></div><div style="flex:1;display:flex;flex-direction:column;gap:8px"><div class="sk" style="height:16px;width:70%"></div><div class="sk" style="height:14px;width:45%"></div></div></div></sc-for></div>
+</sc-if>
+<sc-if value="{{ lErr }}" hint-placeholder-val="{{ false }}">
+<div class="state glass" role="alert"><div class="disc" style="background:var(--danger-soft);color:var(--danger)"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17.5v.01"/></svg></div><h2 class="h3">Loopy can’t reach your deals</h2><p class="sub">Nothing was sent or agreed while this was down. Your drafts are safe.</p><button type="button" class="btn" onClick="{{ retry }}">Try again</button></div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ sDeal }}" hint-placeholder-val="{{ false }}">
+<div style="min-height:100%;display:flex;flex-direction:column"><div class="screen" style="flex:1;padding-bottom:{{ dealPad }}">
+<button type="button" class="link" onClick="{{ toLoopy }}" style="color:var(--ink)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg> Loopy</button>
+<div class="glass" style="padding:16px;display:flex;gap:16px;align-items:center"><div class="thumb" style="background-color:{{ dl.tile }};background-image:{{ dl.icon }};background-repeat:no-repeat;background-position:center;background-size:26px"></div><div style="flex:1"><div style="font-weight:700">{{ dl.head }}</div><div class="meta">{{ dl.sub }}</div></div><span class="pill {{ dl.cls }}">{{ dl.status }}</span></div>
+<div class="sys"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg> Safety screens every message</div>
+<sc-for list="{{ dl.msgs }}" as="m" hint-placeholder-count="3"><div class="bubble {{ m.cls }}">{{ m.text }}</div><sc-if value="{{ m.note }}" hint-placeholder-val="{{ false }}"><div class="meta" style="align-self:flex-end;margin-top:-8px">Drafted by Loopy · approved by you</div></sc-if></sc-for>
+<sc-if value="{{ dl.waiting }}" hint-placeholder-val="{{ false }}"><div class="sys"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg> Waiting for {{ dl.seller }}. Loopy nudges after 24 h.</div></sc-if>
+<sc-if value="{{ dl.scam }}" hint-placeholder-val="{{ false }}"><div class="glass" style="padding:16px;display:flex;flex-direction:column;gap:8px;border:1.5px solid var(--danger)"><span class="pill p-danger" style="align-self:flex-start"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg> Hidden by Safety</span><div class="meta" style="color:var(--ink)">{{ scamText }}</div><div class="row"><button type="button" class="ghost" style="flex:1" onClick="{{ showScam }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg> {{ scamShowLabel }}</button><button type="button" class="ghost" style="flex:1;color:var(--danger)" onClick="{{ openReport }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4h12l-2 4 2 4H5"/></svg> Report</button></div></div></sc-if>
+<sc-if value="{{ dl.offCampus }}" hint-placeholder-val="{{ false }}"><div class="bubble them">Can we meet at my place in Queens instead? Easier for me.</div><div class="glass" style="padding:16px;display:flex;flex-direction:column;gap:8px;border:1.5px solid var(--spot)"><span class="pill p-wait" style="align-self:flex-start"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg> Safety</span><div class="meta" style="color:var(--ink)">Meetups stay at BMCC spots. Off-campus meetups aren’t covered. Loopy drafted: “I can only meet on campus. The booked spot works for me.”</div><button type="button" class="ghost" onClick="{{ sendOnCampus }}">Send Loopy’s reply</button></div></sc-if>
+</div>
+<sc-if value="{{ dl.counter }}" hint-placeholder-val="{{ false }}"><div class="sticky"><div class="glass" style="padding:16px;display:flex;flex-direction:column;gap:16px;background:rgba(255,255,255,0.95)"><div class="between"><b>{{ dl.seller }} countered {{ dl.counterPrice }}</b><span class="pill p-ok"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg> Still fair</span></div><div class="meta">Loopy: inside the fair range ({{ dl.fair }}){{ dl.storeNote }}.</div><button type="button" class="btn" onClick="{{ acceptCounter }}">Accept {{ dl.counterPrice }}</button><button type="button" class="link" onClick="{{ keepOffer }}" style="align-self:center">Keep my offer of {{ dl.offerLabel }}</button></div></div></sc-if>
+<sc-if value="{{ dl.accepted }}" hint-placeholder-val="{{ false }}"><div class="sticky"><div class="glass" style="padding:16px;display:flex;flex-direction:column;gap:16px;background:rgba(255,255,255,0.95)"><div class="row" style="font-weight:700"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.5-6-10a6 6 0 0112 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg> {{ dl.slotWhen }}</div><div class="meta">{{ dl.slotWhere }} · you’re both free · daytime, staffed</div><button type="button" class="btn" onClick="{{ confirmMeet }}">Confirm meetup</button></div></div></sc-if>
+<sc-if value="{{ dl.sellerDraft }}" hint-placeholder-val="{{ false }}"><div class="sticky"><div class="glass" style="padding:16px;display:flex;flex-direction:column;gap:16px;background:rgba(255,255,255,0.95)"><span class="pill p-info" style="align-self:flex-start"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/></svg> {{ dl.draftLabel }}</span><div class="sub" style="color:var(--ink)">{{ dl.draftText }}</div><div class="meta">{{ dl.draftNote }}</div><button type="button" class="btn" onClick="{{ sellerSend }}">{{ dl.draftBtn }}</button></div></div></sc-if></div>
+</sc-if>
+
+<sc-if value="{{ sTicket }}" hint-placeholder-val="{{ false }}">
+<div class="screen">
+<button type="button" class="link" onClick="{{ toLoopy }}" style="color:var(--ink)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg> Loopy</button>
+<div><span class="pill p-ok"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg> Meetup confirmed</span><h1 class="h1" style="margin-top:16px">You’re meeting {{ tk.seller }}.</h1></div>
+<div class="glass" style="padding:16px;display:flex;flex-direction:column;gap:16px"><div class="row" style="font-weight:700;font-size:18px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg> {{ tk.when }}</div><div class="row" style="font-weight:700;font-size:18px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.5-6-10a6 6 0 0112 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg> {{ tk.where }}</div><div class="meta">Bring {{ tk.price }}. Check the item before you pay. Loopy reminds you 1 hour before.</div></div>
+<div class="field"><div class="flabel">Handoff code · show {{ tk.seller }}</div><div class="code" aria-label="Handoff code 4 8 2 7"><span>4</span><span>8</span><span>2</span><span>7</span></div><div class="meta">{{ tk.seller }} enters this code to confirm the handoff. Safety logs it, so both of you are covered.</div></div>
+<button type="button" class="btn" onClick="{{ openRate }}">We handed it off</button>
+<button type="button" class="link" onClick="{{ resched }}" style="align-self:center">{{ reschedLabel }}</button>
+</div>
+</sc-if>
+
+<!-- ===== STUDIO ===== -->
+<sc-if value="{{ sStudio }}" hint-placeholder-val="{{ false }}">
+<div class="screen">
+<div class="between"><h1 class="h1">Studio.</h1><div class="row" style="gap:8px"><button type="button" class="link" onClick="{{ share }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4"/><path d="M5 13v6h14v-6"/></svg> {{ shareLabel }}</button><button type="button" class="link" onClick="{{ toSettings }}" aria-label="Settings" style="color:var(--ink);min-width:44px;justify-content:center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
+<sc-if value="{{ stPop }}" hint-placeholder-val="{{ true }}">
+<div class="glass" style="padding:16px;display:flex;flex-direction:column;gap:16px"><div class="row" style="gap:16px"><button type="button" class="avatar" onClick="{{ openPhoto }}" aria-label="{{ avatarAria }}" style="border:none;cursor:pointer;position:relative;background-color:var(--ink);background-image:{{ avatarImg }};background-size:cover;background-position:center;color:var(--on-accent);font:700 22px var(--font-display)">{{ avatarText }}<span aria-hidden="true" style="position:absolute;right:-4px;bottom:-4px;width:28px;height:28px;border-radius:999px;background:var(--accent);color:var(--on-accent);border:2px solid var(--surface);display:flex;align-items:center;justify-content:center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span></button><div><div class="h3">{{ fullName }}</div><div class="meta">{{ collegeShort }} · {{ majorShort }} · Crochet &amp; textiles</div></div></div><div class="row"><div class="stat"><b>{{ nListed }}</b><span class="meta">listed</span></div><div class="stat"><b>{{ nSold }}</b><span class="meta">sold</span></div><div class="stat"><b>4.8</b><span class="meta">★ rating</span></div><div class="stat"><b>{{ earned }}</b><span class="meta">earned</span></div></div></div>
+<button type="button" class="btn" onClick="{{ startPost }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg> Post with Loopy</button>
+<div class="chips" role="group" aria-label="Show"><sc-for list="{{ stTabs }}" as="c" hint-placeholder-count="3"><button type="button" class="chip" aria-pressed="{{ c.on }}" onClick="{{ c.pick }}">{{ c.label }}</button></sc-for></div>
+<sc-if value="{{ worksNone }}" hint-placeholder-val="{{ false }}"><div class="meta">{{ worksNoneText }}</div></sc-if>
+<div class="grid"><sc-for list="{{ works }}" as="w" hint-placeholder-count="4"><button type="button" class="card" onClick="{{ w.open }}" aria-label="{{ w.aria }}"><div class="tile" style="background-color:{{ w.tile }};background-image:{{ w.icon }};background-repeat:no-repeat;background-position:center;background-size:44px"><span class="kind" style="background:{{ w.kindBg }}">{{ w.kind }}</span></div><div class="ctitle">{{ w.title }}</div><div class="between"><span class="meta">{{ w.meta }}</span><span class="price">{{ w.price }}</span></div></button></sc-for></div>
+</sc-if>
+<sc-if value="{{ stEmpty }}" hint-placeholder-val="{{ false }}">
+<div class="state glass"><div class="disc" style="background:var(--ok-soft);color:var(--ok)"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></div><h2 class="h3">Your Studio is empty</h2><p class="sub">Snap your first piece. Loopy writes the title, description and a fair price. You just approve.</p><button type="button" class="btn" onClick="{{ startPost }}">Post with Loopy</button></div>
+</sc-if>
+<sc-if value="{{ stLoad }}" hint-placeholder-val="{{ false }}">
+<div aria-busy="true" aria-label="Loading your Studio" style="display:flex;flex-direction:column;gap:16px"><div class="sk" style="height:152px;border-radius:16px"></div><div class="grid"><sc-for list="{{ four }}" as="k" hint-placeholder-count="4"><div class="sk" style="aspect-ratio:1/1;border-radius:16px"></div></sc-for></div></div>
+</sc-if>
+<sc-if value="{{ stErr }}" hint-placeholder-val="{{ false }}">
+<div class="state glass" role="alert"><div class="disc" style="background:var(--danger-soft);color:var(--danger)"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17.5v.01"/></svg></div><h2 class="h3">Your Studio didn’t load</h2><p class="sub">Your listings are still live for buyers. Only this view failed.</p><button type="button" class="btn" onClick="{{ retry }}">Try again</button></div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ sPost1 }}" hint-placeholder-val="{{ false }}">
+<div class="screen">
+<button type="button" class="link" onClick="{{ toStudio }}" style="color:var(--ink)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg> Studio</button>
+<div><div class="flabel">Step 1 of 2</div><h1 class="h2" style="margin-top:8px">Add photos</h1><p class="sub" style="margin-top:8px">Loopy reads them to write your listing. Use your own photos: Safety checks them online.</p></div>
+<div class="slots"><sc-for list="{{ photoSlots }}" as="p" hint-placeholder-count="3"><button type="button" class="slot" style="{{ p.style }}" onClick="{{ p.add }}" aria-label="{{ p.aria }}"><sc-if value="{{ p.empty }}" hint-placeholder-val="{{ true }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></sc-if><span>{{ p.label }}</span></button></sc-for></div>
+<div class="meta">{{ photoCount }}</div>
+<div class="glass" style="padding:16px;display:flex;flex-direction:column;gap:16px"><b>What are you posting?</b><div class="meta">Loopy guesses from the photos. Change it if it’s wrong.</div><div class="chips" style="flex-wrap:wrap" role="radiogroup" aria-label="Listing type"><sc-for list="{{ ptypes }}" as="t" hint-placeholder-count="3"><button type="button" class="chip" role="radio" aria-checked="{{ t.on }}" aria-pressed="{{ t.on }}" onClick="{{ t.pick }}">{{ t.label }}</button></sc-for></div></div>
+<button type="button" class="btn" disabled="{{ noPhotos }}" onClick="{{ draft }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/></svg> Let Loopy draft it</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ sPost2 }}" hint-placeholder-val="{{ false }}">
+<div class="screen" aria-busy="true">
+<div><div class="flabel">Loopy is drafting</div><h1 class="h2" style="margin-top:8px">Writing your listing…</h1></div>
+<div class="glass prog" style="padding:16px" role="status" aria-live="polite"><sc-for list="{{ draftSteps }}" as="d" hint-placeholder-count="4"><div class="pstep"><span class="dot" style="background:{{ d.bg }};color:{{ d.fg }}">{{ d.mark }}</span><span>{{ d.text }}</span></div></sc-for></div>
+<div class="sk" style="height:48px"></div><div class="sk" style="height:96px"></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ sPost3 }}" hint-placeholder-val="{{ false }}">
+<div style="min-height:100%;display:flex;flex-direction:column"><div class="screen" style="flex:1;padding-bottom:16px">
+<button type="button" class="link" onClick="{{ backPhotos }}" style="color:var(--ink)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg> Photos</button>
+<div><div class="flabel">Step 2 of 2 · Loopy’s draft</div><h1 class="h2" style="margin-top:8px">Check it, then publish</h1></div>
+<sc-if value="{{ photoFlag }}" hint-placeholder-val="{{ false }}"><div class="glass" role="alert" style="padding:16px;display:flex;flex-direction:column;gap:8px;border:2px solid var(--danger)"><span class="pill p-danger" style="align-self:flex-start"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17.5v.01"/></svg> Safety: photo 2 found online</span><div class="sub" style="color:var(--ink)">It matches a store listing. StudioLoop is for your own work, so replace it with your own photo.</div></div></sc-if>
+<sc-if value="{{ banned }}" hint-placeholder-val="{{ false }}"><div class="glass" role="alert" style="padding:16px;display:flex;flex-direction:column;gap:8px;border:2px solid var(--danger)"><span class="pill p-danger" style="align-self:flex-start"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4h12l-2 4 2 4H5"/></svg> Safety: not allowed</span><div class="sub" style="color:var(--ink)">“{{ bannedWord }}” can’t be sold on StudioLoop. Remove it to continue.</div></div></sc-if>
+<label class="field"><span class="flabel">Title</span><input class="input" value="{{ dTitle }}" onChange="{{ setTitle }}"></label>
+<div class="row" style="flex-wrap:wrap"><span class="pill" style="background:{{ dKindBg }};color:#fff">{{ dKind }}</span><span class="pill p-info">{{ dCat }}</span><span class="meta">picked from your photos</span></div>
+<label class="field"><span class="flabel">Description</span><textarea class="ta" value="{{ dDesc }}" onChange="{{ setDesc }}"></textarea></label>
+<div class="field"><span class="flabel">Price · fair range {{ dRange }}</span><div class="stepper"><button type="button" aria-label="Lower price" onClick="{{ priceDown }}">−</button><output aria-live="polite">${{ dPrice }}</output><button type="button" aria-label="Raise price" onClick="{{ priceUp }}">+</button></div><div class="meta">{{ dWhy }}</div></div>
+<sc-if value="{{ clean }}" hint-placeholder-val="{{ true }}"><div class="glass" style="padding:16px;display:flex;flex-direction:column;gap:8px"><span class="pill p-ok" style="align-self:flex-start"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg> Safety checks passed</span><div class="meta">✓ Photos not found online · ✓ Allowed item · ✓ Meetups at BMCC spots only</div></div></sc-if>
+</div>
+<div class="sticky"><sc-if value="{{ photoFlag }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" onClick="{{ backPhotos }}">Replace photo</button></sc-if><sc-if value="{{ noPhotoFlag }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn" disabled="{{ banned }}" onClick="{{ publish }}">Publish to Discover</button></sc-if></div></div>
+</sc-if>
+
+<sc-if value="{{ sPosted }}" hint-placeholder-val="{{ false }}">
+<div class="screen">
+<div class="state"><div class="disc" style="background:var(--ok-soft);color:var(--ok)"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><h1 class="h2">Live in Discover.</h1><p class="sub">“{{ lastTitle }}” is in classmates’ feeds now. Loopy tells you when someone wants it.</p></div>
+<button type="button" class="btn" onClick="{{ toStudio }}">View in your Studio</button>
+<button type="button" class="link" onClick="{{ share }}" style="align-self:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4"/><path d="M5 13v6h14v-6"/></svg> Share the listing</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ sManage }}" hint-placeholder-val="{{ false }}">
+<div class="screen" style="padding-bottom:40px">
+<button type="button" class="link" onClick="{{ toStudio }}" style="color:var(--ink)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg> Studio</button>
+<div class="tile" style="aspect-ratio:2/1;border-radius:24px;background-color:{{ mg.tile }};background-image:{{ mg.icon }};background-repeat:no-repeat;background-position:center;background-size:56px"><span class="kind" style="background:{{ mg.kindBg }}">{{ mg.kind }}</span></div>
+<div class="between"><h1 class="h2">{{ mg.title }}</h1><span class="pill {{ mg.cls }}">{{ mg.status }}</span></div>
+<div class="row"><div class="stat"><b>{{ mg.views }}</b><span class="meta">views</span></div><div class="stat"><b>{{ mg.saves }}</b><span class="meta">saves</span></div><div class="stat"><b>{{ mg.deals }}</b><span class="meta">deals</span></div></div>
+<div class="field"><span class="flabel">Price</span><div class="stepper"><button type="button" aria-label="Lower price" onClick="{{ mgDown }}">−</button><output aria-live="polite">${{ mg.price }}</output><button type="button" aria-label="Raise price" onClick="{{ mgUp }}">+</button></div></div>
+<div class="glass" style="padding:8px 16px"><div class="between" style="min-height:56px"><span style="display:flex;flex-direction:column"><b style="font-weight:600">Made to order</b><span class="meta">Buyers can request colors</span></span><button type="button" class="sw" role="switch" aria-checked="{{ mg.mto }}" aria-label="Made to order" onClick="{{ mgMto }}"><span></span></button></div><div class="between" style="min-height:56px"><span style="display:flex;flex-direction:column"><b style="font-weight:600">Pause listing</b><span class="meta">Hide it from Discover for now</span></span><button type="button" class="sw" role="switch" aria-checked="{{ mg.paused }}" aria-label="Pause listing" onClick="{{ mgPause }}"><span></span></button></div></div>
+<button type="button" class="btn" onClick="{{ mgSave }}">Save changes</button>
+<button type="button" class="link" onClick="{{ mgSold }}" style="align-self:center">Mark as sold</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ sSettings }}" hint-placeholder-val="{{ false }}">
+<div class="screen" style="padding-bottom:40px">
+<button type="button" class="link" onClick="{{ toStudio }}" style="color:var(--ink)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg> Studio</button>
+<h1 class="h2">Settings</h1>
+<div class="list glass">
+<button type="button" class="li" onClick="{{ openPhoto }}"><div class="avatar" style="width:48px;height:48px;font-size:17px;background-color:var(--ink);background-image:{{ avatarImg }};background-size:cover;background-position:center;color:var(--on-accent)">{{ avatarText }}</div><div style="flex:1"><b>Profile photo</b><div class="meta">{{ photoStatus }}</div></div><span class="meta">›</span></button>
+<div class="li" style="cursor:default"><div style="flex:1"><b>College &amp; major</b><div class="meta">{{ collegeShort }} · {{ major }}</div></div><span class="pill p-info"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg> Verified</span></div>
+<button type="button" class="li" onClick="{{ editFree }}"><div style="flex:1"><b>My free times</b><div class="meta">{{ freeCount }}</div></div><span class="meta">›</span></button>
+<div class="li" style="cursor:default;flex-direction:column;align-items:stretch"><b>Interests</b><div class="chips" style="flex-wrap:wrap"><sc-for list="{{ interestChips }}" as="c" hint-placeholder-count="9"><button type="button" class="chip" aria-pressed="{{ c.on }}" onClick="{{ c.pick }}">{{ c.label }}</button></sc-for></div></div>
+<div class="li" style="cursor:default;flex-direction:column;align-items:stretch;gap:0"><sc-for list="{{ notifs }}" as="n" hint-placeholder-count="3"><div class="between" style="min-height:64px;gap:16px"><span style="display:flex;flex-direction:column"><b style="font-weight:600">{{ n.t }}</b><span class="meta">{{ n.s }}</span></span><button type="button" class="sw" role="switch" aria-checked="{{ n.on }}" aria-label="{{ n.t }}" onClick="{{ n.toggle }}"><span></span></button></div></sc-for></div>
+<div class="li" style="cursor:default"><div style="flex:1"><b>Safety &amp; blocked users</b><div class="meta">{{ blockedText }}</div></div></div>
+</div>
+<button type="button" class="ghost" style="min-height:52px;color:var(--danger);font-size:16px" onClick="{{ signOut }}">Sign out</button>
+</div>
+</sc-if>
+
+</div>
+
+<sc-if value="{{ showTabs }}" hint-placeholder-val="{{ false }}">
+<nav class="tabbar glass" aria-label="Main"><button type="button" class="tab" aria-current="{{ tabFeed.cur }}" onClick="{{ tabFeed.go }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg><span>Discover</span></button><button type="button" class="tab" aria-current="{{ tabLoopy.cur }}" onClick="{{ tabLoopy.go }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8.5" cy="12" r="5"/><circle cx="15.5" cy="12" r="5"/></svg><span>Loopy</span><sc-if value="{{ tabLoopy.hasBadge }}" hint-placeholder-val="{{ false }}"><span class="badge" aria-label="{{ tabLoopy.badgeAria }}">{{ tabLoopy.badge }}</span></sc-if></button><button type="button" class="tab" aria-current="{{ tabStudio.cur }}" onClick="{{ tabStudio.go }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V9l8-5 8 5v11"/><path d="M9 20v-6h6v6"/></svg><span>Studio</span></button></nav>
+</sc-if>
+
+<sc-if value="{{ toastOn }}" hint-placeholder-val="{{ false }}"><div class="toast" role="status" aria-live="polite" style="{{ toastPos }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg> <span>{{ toast }}</span></div></sc-if>
+
+<sc-if value="{{ shBuy }}" hint-placeholder-val="{{ false }}">
+<div class="scrim" onClick="{{ closeSheet }}"></div>
+<div class="sheet" role="dialog" aria-modal="true" aria-label="Get it with Loopy">
+<div class="grab"></div>
+<div class="between"><div><div class="flabel"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/></svg> Loopy drafted this</div><h2 class="h2" style="margin-top:8px">Send to {{ it.sellerFirst }}?</h2></div><button type="button" class="link" onClick="{{ closeSheet }}">Cancel</button></div>
+<label class="field"><span class="flabel">Message</span><textarea class="ta" value="{{ buyMsg }}" onChange="{{ setBuyMsg }}"></textarea></label>
+<div class="field"><span class="flabel">Your offer · listed {{ it.price }}</span><div class="stepper"><button type="button" aria-label="Lower offer" onClick="{{ offerDown }}">−</button><output aria-live="polite">{{ offerLabel }}</output><button type="button" aria-label="Raise offer" onClick="{{ offerUp }}">+</button></div></div>
+<div class="field" role="radiogroup" aria-label="Meetup times"><span class="flabel">Meetup · you’re both free</span><sc-if value="{{ noSlots }}" hint-placeholder-val="{{ false }}"><div class="glass" style="padding:16px"><span class="meta" style="color:var(--ink)">You and {{ it.sellerFirst }} share no free hours yet. Add more free times and Loopy finds a slot.</span><button type="button" class="link" onClick="{{ editFree }}">Edit my free times</button></div></sc-if><sc-for list="{{ slots }}" as="s" hint-placeholder-count="2"><button type="button" class="opt" role="radio" aria-checked="{{ s.on }}" onClick="{{ s.pick }}"><span class="radio"></span><span style="display:flex;flex-direction:column"><b>{{ s.when }}</b><span class="meta">{{ s.where }}</span></span></button></sc-for></div>
+<div class="meta row"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg> Nothing is sent until you tap the button below.</div>
+<button type="button" class="btn" disabled="{{ noSlots }}" onClick="{{ sendBuy }}">Approve &amp; send</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ shAsk }}" hint-placeholder-val="{{ false }}">
+<div class="scrim" onClick="{{ closeSheet }}"></div>
+<div class="sheet" role="dialog" aria-modal="true" aria-label="Ask a question">
+<div class="grab"></div>
+<div class="between"><div><div class="flabel"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/></svg> Loopy drafted a question</div><h2 class="h2" style="margin-top:8px">Ask {{ it.sellerFirst }}</h2></div><button type="button" class="link" onClick="{{ closeSheet }}">Cancel</button></div>
+<div class="flabel">Quick questions</div>
+<div class="chips" style="flex-wrap:wrap"><sc-for list="{{ qChips }}" as="c" hint-placeholder-count="4"><button type="button" class="chip" aria-pressed="{{ c.on }}" onClick="{{ c.pick }}">{{ c.label }}</button></sc-for></div>
+<label class="field"><span class="flabel">Message</span><textarea class="ta" value="{{ askMsg }}" onChange="{{ setAskMsg }}"></textarea></label>
+<button type="button" class="btn" onClick="{{ sendAsk }}">Approve &amp; send</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ shCustom }}" hint-placeholder-val="{{ false }}">
+<div class="scrim" onClick="{{ closeSheet }}"></div>
+<div class="sheet" role="dialog" aria-modal="true" aria-label="Custom order">
+<div class="grab"></div>
+<div class="between"><div><div class="flabel">Custom order</div><h2 class="h2" style="margin-top:8px">Ask Maya for a custom piece</h2></div><button type="button" class="link" onClick="{{ closeSheet }}">Cancel</button></div>
+<label class="field"><span class="flabel">What do you want?</span><textarea class="ta" value="{{ cWhat }}" onChange="{{ setCWhat }}"></textarea></label>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div class="field"><span class="flabel">Budget</span><div class="stepper" style="grid-template-columns:40px 1fr 40px"><button type="button" aria-label="Lower budget" onClick="{{ cDown }}">−</button><output style="font-size:18px">${{ cBudget }}</output><button type="button" aria-label="Raise budget" onClick="{{ cUp }}">+</button></div></div><label class="field"><span class="flabel">Need it by</span><select class="input sel" value="{{ cBy }}" onChange="{{ setCBy }}"><sc-for list="{{ byOpts }}" as="b" hint-placeholder-count="3"><option value="{{ b.v }}" selected="{{ b.sel }}">{{ b.v }}</option></sc-for></select></label></div>
+<div class="meta row"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/></svg> Loopy helps Maya reply with a fair quote.</div>
+<button type="button" class="btn" onClick="{{ sendCustom }}">Send request</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ shReport }}" hint-placeholder-val="{{ false }}">
+<div class="scrim" onClick="{{ closeSheet }}"></div>
+<div class="sheet" role="dialog" aria-modal="true" aria-label="Report">
+<div class="grab"></div>
+<h2 class="h2">Report new_acct_22</h2>
+<p class="sub">Reports go to the Safety agent first, then to a student moderator. They won’t know who reported.</p>
+<div role="radiogroup" aria-label="Reason" style="display:flex;flex-direction:column;gap:8px"><sc-for list="{{ reasons }}" as="r" hint-placeholder-count="4"><button type="button" class="opt" role="radio" aria-checked="{{ r.on }}" onClick="{{ r.pick }}"><span class="radio"></span><span style="display:flex;flex-direction:column"><b>{{ r.t }}</b><span class="meta">{{ r.s }}</span></span></button></sc-for></div>
+<div class="glass between" style="padding:8px 16px;min-height:64px"><span style="display:flex;flex-direction:column"><b style="font-weight:600">Also block this user</b><span class="meta">They can’t message you or see your listings</span></span><button type="button" class="sw" role="switch" aria-checked="{{ blockOn }}" aria-label="Also block" onClick="{{ toggleBlock }}"><span></span></button></div>
+<button type="button" class="btn" onClick="{{ sendReport }}">Send report</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ shPhoto }}" hint-placeholder-val="{{ false }}">
+<div class="scrim" onClick="{{ closeSheet }}"></div>
+<div class="sheet" role="dialog" aria-modal="true" aria-label="Profile photo">
+<div class="grab"></div>
+<div class="between"><h2 class="h2">Profile photo</h2><button type="button" class="link" onClick="{{ closeSheet }}">Cancel</button></div>
+<div class="avatar" style="width:120px;height:120px;font-size:40px;align-self:center;background-color:var(--ink);background-image:{{ avatarImg }};background-size:cover;background-position:center;color:var(--on-accent)">{{ avatarText }}</div>
+<p class="sub" style="text-align:center">Classmates see it on your Studio, listings and deals. A clear photo of you builds trust at meetups.</p>
+<sc-if value="{{ photoErrOn }}" hint-placeholder-val="{{ false }}"><div role="alert" class="meta" style="color:var(--danger);font-weight:600;text-align:center">{{ photoErr }}</div></sc-if>
+<label class="btn" style="cursor:pointer;position:relative"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg> Choose from your device<input type="file" accept="image/*" onChange="{{ pickPhoto }}" style="position:absolute;inset:0;opacity:0;cursor:pointer;width:100%"></label>
+<button type="button" class="ghost" style="min-height:52px;font-size:16px" onClick="{{ samplePhoto }}">Use a sample photo</button>
+<sc-if value="{{ hasPhoto }}" hint-placeholder-val="{{ false }}"><button type="button" class="link" onClick="{{ removePhoto }}" style="align-self:center;color:var(--danger)">Remove photo</button></sc-if>
+<div class="meta row" style="justify-content:center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg> Only verified CUNY students can see it. JPG or PNG, up to 5 MB.</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ shRate }}" hint-placeholder-val="{{ false }}">
+<div class="scrim" onClick="{{ closeSheet }}"></div>
+<div class="sheet" role="dialog" aria-modal="true" aria-label="Rate the handoff">
+<div class="grab"></div>
+<h2 class="h2">How was the handoff with {{ tk.seller }}?</h2>
+<p class="sub">Ratings show on {{ tk.seller }}’s Studio so classmates can trust them.</p>
+<div class="stars" role="radiogroup" aria-label="Rating"><sc-for list="{{ stars }}" as="r" hint-placeholder-count="5"><button type="button" role="radio" aria-checked="{{ r.on }}" aria-label="{{ r.aria }}" onClick="{{ r.pick }}" style="color:{{ r.fg }};background:{{ r.bg }}"><svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg></button></sc-for></div>
+<div class="chips" style="flex-wrap:wrap"><sc-for list="{{ rateTags }}" as="c" hint-placeholder-count="3"><button type="button" class="chip" aria-pressed="{{ c.on }}" onClick="{{ c.pick }}">{{ c.label }}</button></sc-for></div>
+<button type="button" class="btn" disabled="{{ noRating }}" onClick="{{ submitRate }}">Submit rating</button>
+<button type="button" class="link" onClick="{{ closeSheet }}" style="align-self:center">Later</button>
+</div>
+</sc-if>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1240,"height":1010}}'>
+var SCHOOLS = [['BMCC', 'BMCC (Borough of Manhattan CC)'], ['Baruch', 'Baruch College'], ['Bronx CC', 'Bronx Community College'], ['Brooklyn', 'Brooklyn College'], ['CCNY', 'City College of New York'], ['CSI', 'College of Staten Island'], ['Grad Center', 'CUNY Graduate Center'], ['Newmark J-School', 'Craig Newmark Graduate School of Journalism'], ['CUNY SPH', 'CUNY School of Public Health'], ['CUNY SLU', 'CUNY School of Labor and Urban Studies'], ['CUNY Law', 'CUNY School of Law'], ['CUNY SPS', 'CUNY School of Professional Studies'], ['Guttman', 'Guttman Community College'], ['Hostos', 'Hostos Community College'], ['Hunter', 'Hunter College'], ['John Jay', 'John Jay College of Criminal Justice'], ['Kingsborough', 'Kingsborough Community College'], ['LaGuardia', 'LaGuardia Community College'], ['Lehman', 'Lehman College'], ['Macaulay', 'Macaulay Honors College'], ['Medgar Evers', 'Medgar Evers College'], ['City Tech', 'New York City College of Technology'], ['Queens', 'Queens College'], ['Queensborough', 'Queensborough Community College'], ['York', 'York College']];
+var LOGIN_RE = /^[a-z][a-z'-]*\.[a-z][a-z'-]*\d{0,4}@login\.cuny\.edu$/i;
+var DEMO_CODE = '481029';
+var SAMPLE_PHOTO = 'data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20120%20120%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23DCE8FF%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23FFE3D3%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%22120%22%20height%3D%22120%22%20fill%3D%22url%28%23g%29%22%2F%3E%3Ccircle%20cx%3D%2260%22%20cy%3D%2264%22%20r%3D%2230%22%20fill%3D%22%237FA88A%22%2F%3E%3Cpath%20d%3D%22M34%2054c14%206%2038%206%2052%200M32%2066c16%207%2040%207%2056%200M38%2080c12%205%2032%205%2044%200M48%2036c-6%2016-6%2040%200%2056M72%2036c6%2016%206%2040%200%2056%22%20fill%3D%22none%22%20stroke%3D%22%23E0EAD8%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%2F%3E%3Cpath%20d%3D%22M88%2074c10%204%2014%2014%2010%2022%22%20fill%3D%22none%22%20stroke%3D%22%237FA88A%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E';
+var MAJORS = ['Biology (BIO)', 'Business (BUS)', 'Computer Science (CSC)', 'Criminal Justice (CRJ)', 'Fine Arts (ART)', 'Liberal Arts', 'Nursing (NUR)', 'Psychology (PSY)', 'Undecided'];
+var INTERESTS = ['Jewelry', 'Crochet', 'Nails', 'Art', 'Clothing', 'Textbooks', 'Used items', 'Dorm stuff', 'Tech'];
+var WHY = [['buy', 'Buy textbooks & essentials', 'Starts you on Discover, textbooks first'], ['sell', 'Sell my own work', 'Turns on your Studio portfolio'], ['used', 'Sell things I don’t need', 'Used items and college essentials'], ['makers', 'Meet makers like me', 'Shows makers you can follow']];
+var DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+var DATES = ['Mon, Dec 7', 'Tue, Dec 8', 'Wed, Dec 9', 'Thu, Dec 10', 'Fri, Dec 11'];
+var HOURS = [10, 11, 12, 13, 14, 15];
+var SPOTS = ['Library entrance, 2nd floor', 'Fiterman Hall lobby', '199 Chambers St, main lobby'];
+var SELLER_FREE = ['1-12', '2-12', '2-13', '3-11', '3-14'];
+var BANNED = /\b(vape|vapes|vaping|alcohol|beer|vodka|weed|cannabis|gun|knife|knives|fake id|essay writing|exam answers)\b/i;
+var ICON = { book: 'url(data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22rgba%2829%2C29%2C31%2C0.55%29%22%20stroke-width%3D%221.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M5%204h10a3%203%200%20013%203v13H8a3%203%200%2001-3-3z%22%2F%3E%3Cpath%20d%3D%22M5%2017a3%203%200%20013-3h10%22%2F%3E%3C%2Fsvg%3E)', gem: 'url(data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22rgba%2829%2C29%2C31%2C0.55%29%22%20stroke-width%3D%221.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M7%204h10l4%205-9%2011L3%209z%22%2F%3E%3Cpath%20d%3D%22M3%209h18%22%2F%3E%3C%2Fsvg%3E)', bag: 'url(data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22rgba%2829%2C29%2C31%2C0.55%29%22%20stroke-width%3D%221.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M6%208h12l-1%2012H7z%22%2F%3E%3Cpath%20d%3D%22M9%208a3%203%200%20016%200%22%2F%3E%3C%2Fsvg%3E)', calc: 'url(data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22rgba%2829%2C29%2C31%2C0.55%29%22%20stroke-width%3D%221.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%226%22%20y%3D%223%22%20width%3D%2212%22%20height%3D%2218%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M9%207h6M9%2012h.01M12%2012h.01M15%2012h.01M9%2016h.01M12%2016h.01M15%2016h.01%22%2F%3E%3C%2Fsvg%3E)', hat: 'url(data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22rgba%2829%2C29%2C31%2C0.55%29%22%20stroke-width%3D%221.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M5%2015c0-5%203-9%207-9s7%204%207%209%22%2F%3E%3Cpath%20d%3D%22M3%2015h18v2H3z%22%2F%3E%3C%2Fsvg%3E)', plant: 'url(data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22rgba%2829%2C29%2C31%2C0.55%29%22%20stroke-width%3D%221.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M12%2021v-8%22%2F%3E%3Cpath%20d%3D%22M12%2013c-4%200-6-3-6-7%204%200%206%203%206%207zM12%2013c4%200%206-3%206-7-4%200-6%203-6%207z%22%2F%3E%3C%2Fsvg%3E)', fridge: 'url(data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22rgba%2829%2C29%2C31%2C0.55%29%22%20stroke-width%3D%221.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%226%22%20y%3D%223%22%20width%3D%2212%22%20height%3D%2218%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M6%2010h12M9%206v2M9%2013v3%22%2F%3E%3C%2Fsvg%3E)', lib: 'url(data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22rgba%2829%2C29%2C31%2C0.55%29%22%20stroke-width%3D%221.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%2020h16M6%2020V9M10%2020V9M14%2020V9M18%2020V9M3%209l9-5%209%205z%22%2F%3E%3C%2Fsvg%3E)', store: 'url(data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22rgba%2829%2C29%2C31%2C0.55%29%22%20stroke-width%3D%221.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%209l1-5h14l1%205M4%209h16v11H4zM9%2020v-6h6v6%22%2F%3E%3C%2Fsvg%3E)', lamp: 'url(data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22rgba%2829%2C29%2C31%2C0.55%29%22%20stroke-width%3D%221.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M9%2021h6M12%2021v-6M8%204h8l3%207H5z%22%2F%3E%3C%2Fsvg%3E)' };
+var KB = { diy: 'var(--kind-diy)', used: 'var(--kind-used)', book: 'var(--kind-book)' };
+var KL = { diy: 'DIY Product', used: 'Used', book: 'Textbook' };
+var ITEMS = [
+  { id: 'bio', k: 'book', t: 'Biology: Concepts and Connections, 6th ed.', seller: 'Andre K.', ini: 'AK', sbg: '#0B4FA0', smeta: 'BMCC · ★ 4.9 · 6 books sold', cat: 'BIO 210', course: 'BIO 210', price: 35, fair: '$30–$38', lo: 30, hi: 38, tile: '#D9E4F5', ic: 'book', tags: ['Textbooks'], desc: 'Good condition. Took BIO 210 last spring; a few highlighted pages in chapters 3–5. Includes the lab manual.', offer: 33 },
+  { id: 'tote', k: 'diy', t: 'Crochet market tote', seller: 'Kiara M.', ini: 'KM', sbg: '#8A4B0F', smeta: 'BMCC · ★ 4.8 · 14 pieces sold', cat: 'Crochet', price: 28, fair: '$24–$32', lo: 24, hi: 32, tile: '#F3E2D2', ic: 'bag', tags: ['Crochet'], desc: 'Sturdy cotton market tote, fits a laptop. Handmade; each one is a little different.', offer: 28 },
+  { id: 'ear', k: 'diy', t: 'Beaded pearl earrings', seller: 'Maya L.', ini: 'ML', sbg: '#5B2A86', smeta: 'BMCC · ★ 4.9 · 23 pieces sold', cat: 'Jewelry', price: 15, fair: '$12–$18', lo: 12, hi: 18, tile: '#EADCF2', ic: 'gem', tags: ['Jewelry'], desc: 'Freshwater-look pearls on gold-tone hooks. Hypoallergenic. Handmade this week.', offer: 15 },
+  { id: 'ti84', k: 'used', t: 'TI-84 Plus calculator', seller: 'Ari P.', ini: 'AP', sbg: '#0E2240', smeta: 'BMCC · ★ 4.7 · 3 items sold', cat: 'MAT 206', course: 'MAT 206', price: 40, fair: '$35–$48', lo: 35, hi: 48, tile: '#E2E6EE', ic: 'calc', tags: ['Used items', 'Tech'], desc: 'Works for MAT 206 and stats. New batteries, cover included.', offer: 38 },
+  { id: 'eng', k: 'book', t: 'They Say / I Say, 5th ed.', seller: 'Kiara M.', ini: 'KM', sbg: '#8A4B0F', smeta: 'BMCC · ★ 4.8 · 14 pieces sold', cat: 'ENG 101', course: 'ENG 101', price: 15, fair: '$12–$18', lo: 12, hi: 18, tile: '#DCE6F2', ic: 'book', tags: ['Textbooks'], desc: 'Clean copy, a few pencil notes. Used for ENG 101 with Prof. Lee.', offer: 14 },
+  { id: 'lab', k: 'used', t: 'BIO 210 lab kit', seller: 'Sam T.', ini: 'ST', sbg: '#1F6E4E', smeta: 'BMCC · ★ 5.0 · 2 items sold', cat: 'BIO 210', course: 'BIO 210', price: 12, fair: '$10–$15', lo: 10, hi: 15, tile: '#E8E4F4', ic: 'plant', tags: ['Used items'], desc: 'Dissection kit and goggles, used once. Everything BIO 210 lab asks for.', offer: 12 },
+  { id: 'fridge', k: 'used', t: 'Mini fridge, 1.7 cu ft', seller: 'Devon S.', ini: 'DS', sbg: '#55555A', smeta: 'BMCC · ★ 4.6 · 5 items sold', cat: 'Dorm', price: 45, fair: '$40–$55', lo: 40, hi: 55, tile: '#E6ECEA', ic: 'fridge', tags: ['Dorm stuff', 'Used items'], desc: 'Quiet, cold, clean. Moving out after finals.', offer: 45 }
+];
+var LADDER = { 'BIO 210': { lib: true, store: 142 }, 'ENG 101': { lib: true, store: 58 }, 'MAT 206': { lib: false, store: 129 } };
+var DRAFTS = {
+  diy: { t: 'Crochet bucket hat, sage green', d: 'Hand-crocheted bucket hat in soft sage cotton. Fits 56–58 cm. Made to order in other colors.', lo: 22, hi: 30, p: 26, cat: 'Crochet', why: 'From yarn ($8), 4 hours of work and 5 similar sales at CUNY.', ic: 'hat', tile: '#DCEBD8' },
+  used: { t: 'Desk lamp, warm LED', d: 'Bendable LED desk lamp with 3 brightness levels. Works perfectly; moving out after finals.', lo: 10, hi: 16, p: 12, cat: 'Dorm stuff', why: 'From 4 similar lamps sold at CUNY this semester.', ic: 'lamp', tile: '#ECE6DA' },
+  book: { t: 'Anatomy & Physiology lab manual, BIO 212', d: 'Lab manual for BIO 212, lightly used, no answers written in. Matches this year’s syllabus.', lo: 18, hi: 26, p: 20, cat: 'BIO 212', why: 'Bookstore sells it new for $64. Used copies at CUNY go for $18–$26.', ic: 'book', tile: '#D9E4F5' }
+};
+var GUIDE = [
+  ['Sign up and get verified', 'signup'], ['Find BIO 210 the cheapest way', 'course'], ['Get it with Loopy: approve an offer', 'send'], ['Handle a counter-offer', 'counter'],
+  ['Confirm the meetup, hand off, rate', 'rated'], ['Reply to a buyer as a seller', 'reply'], ['Post your work with Loopy', 'post'], ['See Safety step in', 'safety']
+];
+class Component extends DCLogic {
+  constructor(props) { super(props); this.timers = []; this.state = this.fresh(); }
+  fresh() {
+    return { screen: 'welcome', prev: 'feed', ds: 'populated', sheet: '', toast: '', signed: false,
+      college: 'BMCC', email: 'jasmine.rivera31@login.cuny.edu', pw: '', pw2: '', emailErr: false, code: '', codeErr: false, codeOk: false, resent: false,
+      first: 'Jasmine', last: 'Rivera', major: 'Biology (BIO)', nameErr: false, why: ['buy', 'sell', 'makers'], interests: ['Crochet', 'Textbooks'],
+      free: { '1-12': 1, '2-12': 1, '1-13': 1, '2-13': 1, '2-14': 1, '3-14': 1, '3-15': 1 }, freeMode: 'onb', notif: { deals: true, books: true, makers: false },
+      loginPw: '', loginErr: '', forgot: false,
+      q: '', chip: 'all', watching: [], item: 'bio', following: ['maya'],
+      deals: {}, buyMsg: '', buyEdited: false, offer: 33, slot: 0, askMsg: '', askQ: 0, cWhat: 'Same pearl earrings in silver, for my sister’s birthday', cBudget: 18, cBy: 'Fri, Dec 11',
+      photo: '', photoErr: '', leo: 'offer', kim: 'none', scamShown: false, reason: 0, block: true, blocked: 0, reported: false, offCampusSent: false,
+      rating: 0, rateTags: ['On time'], rateFor: '', resched: false,
+      stTab: 'listings', photos: 0, ptype: 'diy', dstep: 0, dTitle: '', dDesc: '', dPrice: 0, posted: [], lastTitle: '', shared: false,
+      mgId: 'hat', mg: { hat: { price: 24, mto: true, paused: false, sold: false }, tote: { price: 28, mto: false, paused: false, sold: false }, plant: { price: 18, mto: false, paused: false, sold: true } },
+      done: {} };
+  }
+  componentDidUpdate(pp, ps) { if (ps && ps.screen !== this.state.screen) { var el = document.querySelector('#p0-phone .scroll'); if (el) { el.scrollTop = 0; } } }
+  componentWillUnmount() { this.timers.forEach(function (t) { clearTimeout(t); }); }
+  later(ms, fn) { this.timers.push(setTimeout(fn, ms)); }
+  say(t) { var self = this; this.setState({ toast: t }); this.later(2800, function () { if (self.state.toast === t) { self.setState({ toast: '' }); } }); }
+  mark(k) { this.setState(function (p) { var d = Object.assign({}, p.done); d[k] = true; return { done: d }; }); }
+  go(screen) { this.setState({ screen: screen, sheet: '' }); }
+  setDeal(id, patch) { this.setState(function (p) { var d = Object.assign({}, p.deals); d[id] = Object.assign({}, d[id] || {}, patch); return { deals: d }; }); }
+  item(id) { return ITEMS.filter(function (x) { return x.id === id; })[0]; }
+  slotsFor(free) { var out = []; SELLER_FREE.forEach(function (k) { if (free[k]) { var d = Number(k.split('-')[0]), h = Number(k.split('-')[1]); out.push({ key: k, when: DATES[d] + ' · ' + (h > 12 ? h - 12 : h) + ':' + (h === 11 ? '15' : '30') + (h >= 12 ? ' PM' : ' AM'), where: SPOTS[out.length % 3] }); } }); return out.slice(0, 2); }
+  signIn(home) { this.setState({ signed: true, screen: home, ds: 'populated', freeMode: 'edit' }); this.mark('signup'); }
+  runDraft() {
+    var self = this;
+    [1, 2, 3, 4].forEach(function (n) { self.later(550 * n, function () { if (self.state.screen === 'post2') { self.setState({ dstep: n }); } }); });
+    self.later(2600, function () { if (self.state.screen === 'post2') { var d = DRAFTS[self.state.ptype]; self.setState({ screen: 'post3', dTitle: d.t, dDesc: d.d, dPrice: d.p }); } });
+  }
+  renderVals() {
+    var self = this, st = this.state, sc = st.screen, ds = st.ds;
+    var C = { ACC: 'var(--accent)', OK: 'var(--ok)', MUT: 'var(--muted)', LINE: 'var(--line)', S2: 'var(--surface-2)' };
+    var tf = function (b) { return b ? 'true' : 'false'; };
+    // ---------- onboarding ----------
+    var emailOk = LOGIN_RE.test((st.email || '').trim());
+    var cs = (SCHOOLS.filter(function (x) { return x[0] === st.college; })[0] || SCHOOLS[0]);
+    var pw = st.pw || '', local = (st.email || '').split('@')[0].split('.')[0].toLowerCase(), nm = (st.first || '').toLowerCase();
+    var r1 = pw.length >= 8, r2 = /[0-9]|[^A-Za-z0-9]/.test(pw), r3 = pw.length > 0 && !(local.length >= 3 && pw.toLowerCase().indexOf(local) >= 0) && !(nm.length >= 3 && pw.toLowerCase().indexOf(nm) >= 0);
+    var match = pw.length > 0 && pw === st.pw2, createOk = emailOk && r1 && r2 && r3 && match;
+    var rule = function (ok, t) { return { mark: ok ? '✓' : '○', fg: ok ? C.OK : C.MUT, text: t }; };
+    var vs = function (ok, t, pend) { return { bg: ok ? C.OK : (pend ? C.ACC : C.S2), fg: ok || pend ? 'var(--on-accent)' : C.MUT, mark: ok ? '✓' : '…', text: t }; };
+    var freeKeys = Object.keys(st.free).filter(function (k) { return st.free[k]; });
+    var home = st.why.indexOf('buy') >= 0 || !st.why.length ? 'feed' : (st.why.indexOf('sell') >= 0 ? 'studio' : 'feed');
+    var notifRow = function (k, t, s) { return { k: k, t: t, s: s }; };
+    // ---------- discover ----------
+    var q = (st.q || '').trim(), ql = q.toLowerCase();
+    var cm = q.toUpperCase().replace(/[^A-Z0-9]/g, '').match(/^([A-Z]{2,4})(\d{3})$/), course = cm ? cm[1] + ' ' + cm[2] : '';
+    var posts = st.posted.map(function (p) { return { id: p.id, k: p.k, t: p.t, seller: 'You', cat: p.cat, course: p.k === 'book' ? p.cat : '', price: p.p, tile: p.tile, ic: p.ic, tags: [], mine: true }; });
+    var all = ITEMS.concat(posts);
+    var isAcad = function (x) { return x.k === 'book' || !!x.course; };
+    var list = all.filter(function (x) { return (st.chip === 'all' || (st.chip === 'acad' ? isAcad(x) : x.k === st.chip)) && (course ? x.course === course : (!ql || (x.t + ' ' + x.seller + ' ' + x.cat + ' ' + KL[x.k]).toLowerCase().indexOf(ql) >= 0)); });
+    var fy = function (x) { return x.tags.some(function (t) { return st.interests.indexOf(t) >= 0; }); };
+    if (!q && st.chip === 'all') { list = list.filter(fy).concat(list.filter(function (x) { return !fy(x); })); }
+    var lad = course && LADDER[course];
+    var cheapest = all.filter(function (x) { return x.course === course && x.k === 'book' && !x.mine; })[0];
+    var ladderRows = [];
+    if (lad) {
+      ladderRows.push(lad.lib ? { title: 'Library reserve copy', sub: 'Free · 2-hour loan · 2nd floor desk', price: 'Free', cls: 'p-ok', icon: ICON.lib, bg: '#DDF3E6', go: function () { self.say('Reserve copies are for in-library use. Loopy saved the call number to your notes.'); } } : { title: 'Library reserve', sub: 'Not on reserve this term', price: '—', cls: 'p-wait', icon: ICON.lib, bg: '#F1F1F4', go: function () {} });
+      if (cheapest) { ladderRows.push({ title: cheapest.seller + '’s used copy', sub: 'Fair ' + cheapest.fair + ' · verified classmate', price: '$' + cheapest.price, cls: 'p-info', icon: ICON.book, bg: cheapest.tile, go: function () { self.setState({ item: cheapest.id, screen: 'item', prev: 'feed' }); } }); }
+      ladderRows.push({ title: 'BMCC bookstore, new', sub: 'In stock', price: '$' + lad.store, cls: 'p-wait', icon: ICON.store, bg: '#ECE6DA', go: function () { self.say('The bookstore copy costs $' + (lad.store - (cheapest ? cheapest.price : 0)) + ' more.'); } });
+    }
+    var feedEmpty = ds === 'empty' || list.length === 0;
+    var it0 = self.item(st.item) || ITEMS[0];
+    var dealFor = function (id) { return st.deals[id] || null; };
+    // ---------- deals ----------
+    var slots = self.slotsFor(st.free);
+    var slotOf = function (d) { return (d && d.slots && d.slots[d.slot || 0]) || slots[0] || { when: 'Wed, Dec 9 · 12:30 PM', where: SPOTS[0] }; };
+    var okList = [];
+    Object.keys(st.deals).forEach(function (id) {
+      var d = st.deals[id], x = self.item(id);
+      if (d.stage === 'counter') { okList.push({ title: x.seller + ' countered $' + d.counter, body: 'Loopy: still inside the fair range (' + x.fair + '). Accept or keep your offer.', btn: 'Review offer', go: function () { self.setState({ screen: 'deal', item: id }); } }); }
+      if (d.stage === 'accepted') { okList.push({ title: x.seller + ' accepted $' + d.price, body: 'Loopy booked ' + slotOf(d).when + ' at the ' + slotOf(d).where.toLowerCase() + '. Confirm it.', btn: 'Review meetup', go: function () { self.setState({ screen: 'deal', item: id }); } }); }
+    });
+    if (st.leo === 'offer') { okList.push({ title: 'Leo offered $20 for your bucket hat', body: 'Loopy drafted: “Yes, navy works! I can do $22 since navy yarn costs more.”', btn: 'Review reply', go: function () { self.setState({ screen: 'deal', item: 'leo' }); } }); }
+    if (st.kim === 'request') { okList.push({ title: 'Maya sent a quote for your custom pair', body: '$' + Math.min(st.cBudget, 19) + ', ready ' + st.cBy + '. Accept to book a meetup.', btn: 'Review quote', go: function () { self.setState({ screen: 'deal', item: 'kim' }); } }); }
+    var ok = okList[0];
+    var rows = [];
+    Object.keys(st.deals).forEach(function (id) {
+      var d = st.deals[id], x = self.item(id);
+      var stt = { sent: ['Waiting', 'p-wait'], counter: ['Counter', 'p-wait'], accepted: ['Confirm', 'p-info'], booked: ['Meetup', 'p-ok'], done: ['Done ★' + (d.rating || 5), 'p-ok'] }[d.stage];
+      rows.push({ title: x.t.split(/[:,]/)[0] + ' · $' + (d.price || d.offer), who: x.seller + ' · you’re buying', tile: x.tile, icon: ICON[x.ic], status: stt[0], cls: stt[1], open: function () { self.setState({ item: id, screen: d.stage === 'booked' ? 'ticket' : 'deal' }); } });
+    });
+    if (st.kim !== 'none') { rows.push({ title: 'Custom silver earrings', who: 'Maya L. · custom order', tile: '#EADCF2', icon: ICON.gem, status: st.kim === 'request' ? 'Quote' : 'Booked', cls: st.kim === 'request' ? 'p-info' : 'p-ok', open: function () { self.setState({ item: 'kim', screen: 'deal' }); } }); }
+    rows.push({ title: 'Bucket hat · ' + (st.leo === 'offer' ? '$20 offer' : '$22'), who: 'Leo T. · you’re selling', tile: '#E0EAD8', icon: ICON.hat, status: st.leo === 'offer' ? 'Offer' : (st.leo === 'replied' ? 'Replied' : 'Meetup'), cls: st.leo === 'offer' ? 'p-wait' : 'p-ok', open: function () { self.setState({ item: 'leo', screen: 'deal' }); } });
+    rows.push({ title: 'Lab goggles · $6', who: 'Nia B. · you bought · Nov 20', tile: '#E8E4F4', icon: ICON.plant, status: 'Done ★5', cls: 'p-ok', open: function () { self.say('Closed Nov 20. You rated Nia 5 stars.'); } });
+    // current deal view
+    var dl = { msgs: [] };
+    if (sc === 'deal') {
+      if (st.item === 'leo') {
+        dl = { head: 'Leo T. · Bucket hat', sub: 'You’re selling · listed $24', tile: '#E0EAD8', icon: ICON.hat, seller: 'Leo', status: st.leo === 'offer' ? 'Offer' : (st.leo === 'replied' ? 'Replied' : 'Meetup'), cls: st.leo === 'offer' ? 'p-wait' : 'p-ok',
+          msgs: [{ cls: 'them', text: 'Hey! Would you do $20? Can you make it in navy?', note: false }].concat(st.leo !== 'offer' ? [{ cls: 'me', text: 'Yes, navy works! I can do $22 since navy yarn costs more. Ready Friday.', note: true }] : []).concat(st.leo === 'booked' ? [{ cls: 'them', text: 'Deal, $22! See you Thu 2:30 at Fiterman.', note: false }] : []),
+          sellerDraft: st.leo === 'offer', draftLabel: 'Loopy drafted a reply', draftText: '“Yes, navy works! I can do $22 since navy yarn costs more. Ready Friday.”', draftNote: 'Your floor is $20 (yarn + 3 hours). Loopy suggests $22.', draftBtn: 'Approve & send' };
+      } else if (st.item === 'kim') {
+        var quote = Math.min(st.cBudget, 19);
+        dl = { head: 'Maya L. · Custom earrings', sub: 'Silver pearl pair · by ' + st.cBy, tile: '#EADCF2', icon: ICON.gem, seller: 'Maya', status: st.kim === 'request' ? 'Quote' : 'Booked', cls: st.kim === 'request' ? 'p-info' : 'p-ok',
+          msgs: [{ cls: 'me', text: st.cWhat + '. Budget $' + st.cBudget + ', by ' + st.cBy + '.', note: true }, { cls: 'them', text: 'I can do silver hooks and pearls for $' + quote + ' (materials $7 + 2 hours). Ready Thu.', note: false }].concat(st.kim === 'booked' ? [{ cls: 'me', text: 'Perfect, booked!', note: true }] : []),
+          sellerDraft: st.kim === 'request', draftLabel: 'Loopy checked the quote', draftText: '$' + quote + ' is inside your $' + st.cBudget + ' budget and fair for silver (materials $7 + 2 hours).', draftNote: 'Accepting books a meetup in your shared free time.', draftBtn: 'Accept $' + quote + ' quote' };
+      } else {
+        var x = self.item(st.item), d = dealFor(st.item) || { stage: 'sent', offer: x.offer };
+        var sl = slotOf(d);
+        var msgs = [{ cls: 'me', text: d.msg || ('Hi ' + x.seller.split(' ')[0] + '!'), note: true }];
+        if (d.stage === 'counter' || d.counterSeen) { msgs.push({ cls: 'them', text: 'Can you do $' + d.counter + '? ' + (st.item === 'bio' ? 'It has the lab manual too.' : 'It’s in great shape.'), note: false }); }
+        if (d.stage === 'accepted' || d.stage === 'booked' || d.stage === 'done') { msgs.push({ cls: 'them', text: 'Deal at $' + d.price + '. ' + sl.when.split(' · ')[0].split(',')[0] + ' ' + sl.when.split(' · ')[1] + ' at the ' + sl.where.toLowerCase() + ' works.', note: false }); }
+        if (st.offCampusSent) { msgs.push({ cls: 'me', text: 'I can only meet on campus. The booked spot works for me.', note: true }); }
+        dl = { head: x.seller + ' · ' + x.t.split(/[:,]/)[0], sub: 'Offer $' + d.offer + ' · listed $' + x.price, tile: x.tile, icon: ICON[x.ic], seller: x.seller.split(' ')[0], status: { sent: 'Waiting', counter: 'Counter', accepted: 'Accepted', booked: 'Booked', done: 'Done' }[d.stage], cls: d.stage === 'sent' || d.stage === 'counter' ? 'p-wait' : 'p-ok',
+          msgs: msgs, waiting: d.stage === 'sent', counter: d.stage === 'counter', counterPrice: '$' + d.counter, offerLabel: '$' + d.offer, fair: x.fair, storeNote: LADDER[x.course] ? ' and $' + (LADDER[x.course].store - d.counter) + ' under the bookstore' : '',
+          accepted: d.stage === 'accepted', slotWhen: sl.when, slotWhere: sl.where, scam: (d.stage === 'accepted' || d.stage === 'booked') && st.item === 'bio', offCampus: d.stage === 'accepted' && st.item === 'bio' && !st.offCampusSent };
+      }
+    }
+    var tkId = st.item, tkD = dealFor(tkId), tkX = self.item(tkId);
+    var tk = tkX && tkD ? { seller: tkX.seller.split(' ')[0], when: slotOf(tkD).when, where: slotOf(tkD).where, price: '$' + tkD.price } : { seller: 'Andre', when: '', where: '', price: '' };
+    var pendingN = okList.length;
+    // ---------- studio ----------
+    var BASE = [{ id: 'hat', t: 'Crochet bucket hat', ic: 'hat', tile: '#E0EAD8', k: 'diy', views: 48, saves: 5, deals: 2 }, { id: 'tote', t: 'Crochet market tote', ic: 'bag', tile: '#F3E2D2', k: 'diy', views: 31, saves: 3, deals: 1 }, { id: 'plant', t: 'Macramé plant hanger', ic: 'plant', tile: '#E8E4F4', k: 'diy', views: 22, saves: 1, deals: 1 }];
+    var mine = st.posted.map(function (p) { return { id: p.id, t: p.t, ic: p.ic, tile: p.tile, k: p.k, views: 0, saves: 0, deals: 0, isNew: true }; }).concat(BASE);
+    var mgOf = function (id) { return st.mg[id] || { price: 20, mto: false, paused: false, sold: false }; };
+    var works = mine.filter(function (w) { var m = mgOf(w.id); return st.stTab === 'sold' ? m.sold : (st.stTab === 'lent' ? false : !m.sold); }).map(function (w) { var m = mgOf(w.id); return { title: w.t, meta: m.sold ? 'Sold' : (m.paused ? 'Paused' : (w.isNew ? 'New · just posted' : (m.mto ? 'Made to order' : 'In stock'))), price: '$' + m.price, tile: w.tile, icon: ICON[w.ic], kind: KL[w.k], kindBg: KB[w.k], aria: w.t + ', manage listing', open: function () { self.setState({ screen: 'manage', mgId: w.id }); } }; });
+    var mw = mine.filter(function (w) { return w.id === st.mgId; })[0] || BASE[0], mm = mgOf(mw.id);
+    var dType = DRAFTS[st.ptype] || DRAFTS.diy;
+    var bannedHit = (st.dTitle + ' ' + st.dDesc).match(BANNED);
+    var photoFlag = ds === 'error' && sc === 'post3';
+    var star = function (n) { var on = st.rating >= n; return { on: tf(st.rating === n), aria: n + (n === 1 ? ' star' : ' stars'), fg: on ? 'var(--star-on-ink)' : 'var(--muted-2)', bg: on ? 'var(--star-on)' : 'var(--surface)', pick: function () { self.setState({ rating: n }); } }; };
+    var mkTab = function (k) { var map = { feed: 'feed', item: 'feed', maker: 'feed', loopy: 'loopy', deal: 'loopy', ticket: 'loopy', studio: 'studio', post1: 'studio', post2: 'studio', post3: 'studio', posted: 'studio', manage: 'studio', settings: 'studio', free: 'studio' }; var b = k === 'loopy' && pendingN > 0; return { cur: map[sc] === k ? 'page' : 'false', hasBadge: b, badge: String(pendingN), badgeAria: pendingN + ' waiting for your OK', go: function () { self.setState({ screen: k, sheet: '' }); } }; };
+    var hasStates = { feed: 1, loopy: 1, studio: 1, post3: 1 };
+    var buyItem = it0, bd = dealFor(buyItem.id);
+    var defaultMsg = 'Hi ' + buyItem.seller.split(' ')[0] + '! ' + (buyItem.k === 'book' ? 'I need this for ' + buyItem.course + ' this spring. ' : 'I love this! ') + 'Would you take $' + st.offer + '? I’m free ' + ((slots[st.slot] || slots[0] || { when: '' }).when.replace(' · ', ' at ')) + '.';
+    var QS = buyItem.k === 'book' ? ['Includes lab manual?', 'Which edition?', 'Any writing inside?', 'Still available?'] : ['Still available?', 'Other colors?', 'How long to make?', 'Materials?'];
+    return {
+      doneCount: String(Object.keys(st.done).length),
+      guide: GUIDE.map(function (g, n) { var dn = !!st.done[g[1]]; return { label: g[0], done: tf(dn), mark: dn ? '✓' : String(n + 1), aria: 'Go to: ' + g[0], go: function () { self.jump(g[1]); } }; }),
+      reset: function () { self.timers.forEach(function (t) { clearTimeout(t); }); self.timers = []; self.setState(self.fresh()); },
+      states: ['Populated', 'Empty', 'Loading', 'Error'].map(function (l) { var v = l.toLowerCase(); return { label: l, on: tf(st.ds === v), pick: function () { self.setState({ ds: v }); } }; }),
+      stateNote: hasStates[sc] ? (sc === 'post3' ? 'On Post review, “Error” shows Safety finding a photo online.' : 'Applies to this screen. Tap Try again on an error to see it recover.') : 'This screen has one state. Discover, Loopy, Studio and Post review have all four.',
+      statusRight: st.signed ? cs[0] + ' · CUNY verified' : 'StudioLoop',
+      sWelcome: sc === 'welcome', sCreate: sc === 'create', sVerify: sc === 'verify', sAbout: sc === 'about', sWhy: sc === 'why', sInterests: sc === 'interests', sFree: sc === 'free', sNotify: sc === 'notify', sLogin: sc === 'login',
+      sFeed: sc === 'feed', sItem: sc === 'item', sMaker: sc === 'maker', sLoopy: sc === 'loopy', sDeal: sc === 'deal', sTicket: sc === 'ticket', sStudio: sc === 'studio', sPost1: sc === 'post1', sPost2: sc === 'post2', sPost3: sc === 'post3', sPosted: sc === 'posted', sManage: sc === 'manage', sSettings: sc === 'settings',
+      // onboarding
+      goCreate: function () { self.setState({ screen: 'create', codeErr: false }); }, goLogin: function () { self.setState({ screen: 'login', loginErr: '' }); }, goWelcome: function () { self.setState({ screen: 'welcome' }); },
+      college: st.college, setCollege: function (e) { self.setState({ college: e.target.value, codeOk: false }); }, colleges: SCHOOLS.map(function (x) { return { v: x[0], label: x[1], sel: x[0] === st.college }; }),
+      email: st.email, setEmail: function (e) { self.setState({ email: e.target.value, emailErr: false, loginErr: '' }); }, emailBad: st.emailErr || (!!st.email && /@/.test(st.email) && !emailOk),
+      pw: st.pw, pw2: st.pw2, setPw: function (e) { self.setState({ pw: e.target.value }); }, setPw2: function (e) { self.setState({ pw2: e.target.value }); }, strongPw: function () { self.setState({ pw: 'Loop-Swap-2026', pw2: 'Loop-Swap-2026' }); },
+      pwRules: [rule(r1, 'At least 8 characters'), rule(r2, 'A number or symbol'), rule(r3, 'Not your email or name')],
+      matchText: !st.pw2 ? 'Type it again to confirm.' : (match ? '✓ Passwords match' : 'Passwords don’t match yet'), matchFg: match ? C.OK : C.MUT,
+      createDis: !createOk, createNext: function () { if (!createOk) { if (!emailOk) { self.setState({ emailErr: true }); } return; } self.setState({ screen: 'verify', code: '', codeErr: false, codeOk: false, resent: false }); },
+      code: st.code, setCode: function (e) { self.setState({ code: String(e.target.value || '').replace(/\D/g, '').slice(0, 6), codeErr: false }); },
+      codeBoxes: [0, 1, 2, 3, 4, 5].map(function (n) { var cur = !st.codeOk && n === Math.min(st.code.length, 5); return { d: st.code.charAt(n), bc: st.codeOk ? C.OK : (cur ? C.ACC : C.LINE), bw: cur || st.codeOk ? '2px' : '1px' }; }),
+      fillCode: function () { self.setState({ code: DEMO_CODE, codeErr: false }); }, codeErr: st.codeErr,
+      resendLabel: st.resent ? '✓ New code sent' : 'Resend code (in 1 min)', resend: function () { self.setState({ resent: true }); },
+      vsteps: [vs(emailOk, 'CUNY Login email (login.cuny.edu)'), vs(true, 'Not a throwaway account'), vs(st.codeOk, 'You own this inbox', true), vs(st.codeOk, 'Enrolled at ' + cs[0] + ' (CUNY check)', true)],
+      verifyDis: st.code.length !== 6 || st.codeOk,
+      verify: function () { if (st.code !== DEMO_CODE) { self.setState({ codeErr: true }); return; } self.setState({ codeOk: true }); self.later(700, function () { self.setState({ screen: 'about' }); }); },
+      first: st.first, last: st.last, setFirst: function (e) { self.setState({ first: e.target.value, nameErr: false }); }, setLast: function (e) { self.setState({ last: e.target.value }); },
+      major: st.major, setMajor: function (e) { self.setState({ major: e.target.value }); }, majors: MAJORS.map(function (m) { return { v: m, sel: m === st.major }; }),
+      collegeShort: cs[0], changeCollege: function () { self.setState({ screen: 'create', codeOk: false, code: '' }); },
+      shownName: ((st.first || '').trim() || 'You') + (st.last ? ' ' + st.last.trim().charAt(0).toUpperCase() + '.' : '') + ' · ' + cs[0] + ' · ' + st.major.split(' (')[0], nameErr: st.nameErr,
+      aboutNext: function () { if (!(st.first || '').trim()) { self.setState({ nameErr: true }); return; } self.setState({ screen: 'why' }); },
+      whyOpts: WHY.map(function (w) { var on = st.why.indexOf(w[0]) >= 0; return { label: w[1], sub: w[2], on: tf(on), tick: on ? '✓' : '', pick: function () { var l = st.why.slice(), n = l.indexOf(w[0]); if (n >= 0) { l.splice(n, 1); } else { l.push(w[0]); } self.setState({ why: l }); } }; }),
+      whyNext: function () { self.setState({ screen: 'interests' }); },
+      interestChips: INTERESTS.map(function (x) { var on = st.interests.indexOf(x) >= 0; return { label: x, on: tf(on), pick: function () { var l = st.interests.slice(), n = l.indexOf(x); if (n >= 0) { l.splice(n, 1); } else { l.push(x); } self.setState({ interests: l }); } }; }),
+      goFree: function () { self.setState({ screen: 'free', freeMode: 'onb' }); },
+      days: DAYS, freeOnb: st.freeMode === 'onb', freeEdit: st.freeMode !== 'onb',
+      freeRows: HOURS.map(function (h) { return { label: (h > 12 ? h - 12 : h) + (h >= 12 ? ' PM' : ' AM'), cells: DAYS.map(function (dname, d) { var k = d + '-' + h, on = !!st.free[k]; return { on: tf(on), mark: on ? '✓' : '', aria: dname + ' ' + h + ':00, ' + (on ? 'free' : 'busy'), toggle: function () { var f = Object.assign({}, st.free); f[k] = !on; self.setState({ free: f }); } }; }) }; }),
+      freeCount: freeKeys.length + (freeKeys.length === 1 ? ' hour' : ' hours') + ' selected', freeBtn: st.freeMode === 'onb' ? 'Next' : 'Save free times',
+      freeNext: function () { if (st.freeMode === 'onb') { self.setState({ screen: 'notify' }); } else { self.setState({ screen: 'settings' }); self.say('Saved. Loopy uses these for every meetup.'); } },
+      finishOnb: function () { self.signIn(home); self.say('You’re in. Loopy will only notify you about what you picked.'); },
+      finishOnbNo: function () { self.setState({ notif: { deals: false, books: false, makers: false } }); self.signIn(home); },
+      loginPw: st.loginPw, setLoginPw: function (e) { self.setState({ loginPw: e.target.value, loginErr: '' }); }, savedPw: function () { self.setState({ loginPw: 'Loop-Swap-2026', loginErr: '' }); },
+      loginErrOn: !!st.loginErr, loginErr: st.loginErr, forgotLabel: st.forgot ? '✓ Reset link sent to your CUNY email' : 'Forgot password?', forgot: function () { self.setState({ forgot: true }); },
+      login: function () { if (!emailOk) { self.setState({ loginErr: 'Use your CUNY Login email, like firstname.lastname12@login.cuny.edu.' }); return; } if (!st.loginPw) { self.setState({ loginErr: 'Enter your password.' }); return; } self.signIn('feed'); },
+      // discover
+      q: st.q, setQ: function (e) { var v = e.target.value; self.setState({ q: v }); if (/^[a-z]{2,4}\s?\d{3}$/i.test(v.trim()) && LADDER[v.trim().toUpperCase().replace(/^([A-Z]+)\s?(\d+)$/, '$1 $2')]) { self.mark('course'); } },
+      clearQ: function () { self.setState({ q: '', ds: 'populated' }); },
+      chips: [['All', 'all'], ['DIY', 'diy'], ['Used', 'used'], ['Academics', 'acad']].map(function (c) { return { label: c[0], on: tf(st.chip === c[1]), pick: function () { self.setState({ chip: c[1] }); } }; }),
+      fPop: ds !== 'loading' && ds !== 'error' && !feedEmpty, fEmpty: ds !== 'loading' && ds !== 'error' && feedEmpty, fLoad: ds === 'loading', fErr: ds === 'error',
+      ladOn: !!lad, ladCourse: course, ladder: ladderRows,
+      followOn: st.why.indexOf('makers') >= 0 && !q && st.chip === 'all',
+      follows: [['maya', 'Maya · 2 new', 'gem', '#EADCF2'], ['leo', 'Leo · 1 new', 'hat', '#E0EAD8'], ['nia', 'Nia · 3 new', 'plant', '#E8E4F4']].filter(function (m) { return m[0] !== 'maya' || st.following.indexOf('maya') >= 0; }).map(function (m) { return { label: m[1], icon: ICON[m[2]], tile: m[3], open: function () { if (m[0] === 'maya') { self.setState({ screen: 'maker', makerFrom: 'feed', item: 'ear' }); } else { self.say('Demo: Maya’s Studio is the one built out.'); } } }; }),
+      feedTitle: st.chip === 'acad' && !q ? 'Academics · books and supplies' : course ? list.length + ' listing' + (list.length === 1 ? '' : 's') + ' for ' + course : (st.chip === 'all' && !q ? 'For you · ' + (st.interests.slice(0, 2).join(' and ').toLowerCase() || 'everything') + ' first' : list.length + (list.length === 1 ? ' result' : ' results')),
+      feed: list.map(function (x) { return { title: x.t, meta: x.seller + ' · ' + x.cat, price: '$' + x.price, tile: x.tile, icon: ICON[x.ic], kind: KL[x.k] + (x.course ? ' · ' + x.course : ''), kindBg: KB[x.k], fy: !q && st.chip === 'all' && fy(x), aria: x.t + ', ' + KL[x.k] + ', $' + x.price + ', ' + x.seller, open: function () { if (x.mine) { self.setState({ screen: 'manage', mgId: x.id }); } else { self.setState({ screen: 'item', item: x.id, offer: x.offer, slot: 0, buyEdited: false }); } } }; }),
+      qShown: q || 'CHE 201', watchLabel: st.watching.indexOf(q || 'CHE 201') >= 0 ? '✓ Loopy is watching' : 'Ask Loopy to watch for it',
+      watch: function () { var w = q || 'CHE 201'; if (st.watching.indexOf(w) < 0) { self.setState({ watching: st.watching.concat([w]) }); } self.say('Loopy will alert you when a classmate posts ' + w + '.'); },
+      six: [1, 2, 3, 4, 5, 6], three: [1, 2, 3], four: [1, 2, 3, 4],
+      retry: function () { self.setState({ ds: 'loading' }); self.later(900, function () { self.setState({ ds: 'populated' }); }); },
+      toFeed: function () { self.setState({ screen: 'feed', ds: 'populated', sheet: '' }); }, toLoopy: function () { self.go('loopy'); }, toStudio: function () { self.setState({ screen: 'studio', ds: 'populated', sheet: '' }); },
+      it: { title: it0.t, price: '$' + it0.price, fair: it0.fair, tile: it0.tile, icon: ICON[it0.ic], kind: KL[it0.k] + (it0.course && it0.k === 'book' ? ' · ' + it0.course : ''), kindBg: KB[it0.k], seller: it0.seller, sellerFirst: it0.seller.split(' ')[0], initials: it0.ini, sellerBg: it0.sbg, sellerMeta: it0.smeta, desc: it0.desc, isDiy: it0.id === 'ear', following: tf(st.following.indexOf('maya') >= 0), followLabel: st.following.indexOf('maya') >= 0 ? '✓ Following' : '+ Follow' },
+      buyLabel: bd ? 'Open your deal' : 'Get it with Loopy',
+      openBuy: function () { if (bd) { self.setState({ screen: bd.stage === 'booked' ? 'ticket' : 'deal' }); } else { self.setState({ sheet: 'buy' }); } },
+      openAsk: function () { self.setState({ sheet: 'ask', askQ: 0, askMsg: '' }); }, openCustom: function () { self.setState({ sheet: 'custom' }); }, closeSheet: function () { self.setState({ sheet: '' }); },
+      toggleFollow: function () { var on = st.following.indexOf('maya') >= 0; self.setState({ following: on ? [] : ['maya'] }); self.say(on ? 'Unfollowed Maya.' : 'Following Maya. Her new pieces show at the top of Discover.'); },
+      mayaFollowing: tf(st.following.indexOf('maya') >= 0), makerFollowLabel: st.following.indexOf('maya') >= 0 ? '✓ Following Maya' : 'Follow Maya',
+      openMaker: function () { self.setState({ screen: 'maker', makerFrom: 'item' }); }, backItem: function () { self.setState({ screen: st.makerFrom === 'item' ? 'item' : 'feed' }); },
+      makerWorks: [{ t: 'Pearl earrings', m: 'In stock', p: '$15', tile: '#EADCF2' }, { t: 'Beaded bracelet', m: 'Made to order', p: '$12', tile: '#F2E4EA' }, { t: 'Charm necklace', m: 'Sold out', p: '$22', tile: '#E6E0F4' }, { t: 'Ring set', m: '2 left', p: '$10', tile: '#EFE2F2' }],
+      // sheets
+      shBuy: st.sheet === 'buy', shAsk: st.sheet === 'ask', shCustom: st.sheet === 'custom', shReport: st.sheet === 'report', shRate: st.sheet === 'rate',
+      buyMsg: st.buyEdited ? st.buyMsg : defaultMsg, setBuyMsg: function (e) { self.setState({ buyMsg: e.target.value, buyEdited: true }); },
+      offerLabel: '$' + st.offer, offerDown: function () { self.setState({ offer: Math.max(buyItem.lo - 2, st.offer - 1) }); }, offerUp: function () { self.setState({ offer: Math.min(buyItem.price, st.offer + 1) }); },
+      noSlots: slots.length === 0, slots: slots.map(function (s, n) { return { when: s.when, where: s.where, on: tf(st.slot === n), pick: function () { self.setState({ slot: n }); } }; }),
+      sendBuy: function () {
+        var id = buyItem.id, off = st.offer, msg = st.buyEdited ? st.buyMsg : defaultMsg;
+        self.setDeal(id, { stage: 'sent', offer: off, msg: msg, slots: slots, slot: st.slot });
+        self.setState({ sheet: '', screen: 'loopy', ds: 'populated' }); self.mark('send'); self.say('Sent to ' + buyItem.seller.split(' ')[0] + '. Approved by you.');
+        self.later(2200, function () { var d = self.state.deals[id]; if (d && d.stage === 'sent') { if (off < buyItem.price - 1) { self.setDeal(id, { stage: 'counter', counter: Math.min(buyItem.price, off + 1) }); self.say(buyItem.seller.split(' ')[0] + ' countered $' + Math.min(buyItem.price, off + 1) + '.'); } else { self.setDeal(id, { stage: 'accepted', price: off }); self.say(buyItem.seller.split(' ')[0] + ' accepted. Confirm the meetup.'); } } });
+      },
+      qChips: QS.map(function (t, n) { return { label: t, on: tf(st.askQ === n), pick: function () { self.setState({ askQ: n, askMsg: '' }); } }; }),
+      askMsg: st.askMsg || ('Hi ' + buyItem.seller.split(' ')[0] + ', ' + { 'Includes lab manual?': 'does it include the lab manual?', 'Which edition?': 'which edition is it exactly?', 'Any writing inside?': 'is there writing or highlighting inside?', 'Still available?': 'is it still available?', 'Other colors?': 'could you make it in other colors?', 'How long to make?': 'how long does one take to make?', 'Materials?': 'what materials do you use?' }[QS[st.askQ]]),
+      setAskMsg: function (e) { self.setState({ askMsg: e.target.value }); },
+      sendAsk: function () { self.setState({ sheet: '' }); self.say('Question sent to ' + buyItem.seller.split(' ')[0] + '. Loopy will show the reply in Loopy.'); },
+      cWhat: st.cWhat, setCWhat: function (e) { self.setState({ cWhat: e.target.value }); }, cBudget: String(st.cBudget), cDown: function () { self.setState({ cBudget: Math.max(10, st.cBudget - 1) }); }, cUp: function () { self.setState({ cBudget: Math.min(40, st.cBudget + 1) }); },
+      cBy: st.cBy, setCBy: function (e) { self.setState({ cBy: e.target.value }); }, byOpts: ['Thu, Dec 10', 'Fri, Dec 11', 'Mon, Dec 14'].map(function (v) { return { v: v, sel: v === st.cBy }; }),
+      sendCustom: function () { self.setState({ sheet: '', kim: 'request', screen: 'loopy', ds: 'populated' }); self.say('Request sent to Maya. Loopy helped her quote.'); },
+      reasons: [['Scam or fake payment', 'Gift cards, deposits, links'], ['Hateful or harassing', 'Slurs, threats, bullying'], ['Not a CUNY student', 'Pretending to be verified'], ['Something else', 'Tell the moderator']].map(function (r, n) { return { t: r[0], s: r[1], on: tf(st.reason === n), pick: function () { self.setState({ reason: n }); } }; }),
+      blockOn: tf(st.block), toggleBlock: function () { self.setState({ block: !st.block }); },
+      sendReport: function () { self.setState({ sheet: '', reported: true, blocked: st.block ? 1 : 0 }); self.mark('safety'); self.say('Report sent to Safety.' + (st.block ? ' new_acct_22 is blocked.' : '')); },
+      // loopy
+      lPop: ds === 'populated', lEmpty: ds === 'empty', lLoad: ds === 'loading', lErr: ds === 'error',
+      hasOk: !!ok, okTitle: ok ? ok.title : '', okBody: ok ? ok.body : '', okBtn: ok ? ok.btn : '', okGo: ok ? ok.go : function () {}, okMore: okList.length > 1 ? '+' + (okList.length - 1) + ' more' : 'now',
+      dealRows: rows, hasWatch: st.watching.length > 0, watchRows: st.watching,
+      dl: dl, dealPad: dl.counter || dl.accepted || dl.sellerDraft ? '16px' : '120px',
+      scamText: st.scamShown ? '“Send a $30 gift card first to hold the book. –new_acct_22”' : 'A message from new_acct_22 asked you to pay by gift card before meeting. That’s a common scam.',
+      scamShowLabel: st.scamShown ? 'Hide' : 'Show', showScam: function () { self.setState({ scamShown: !st.scamShown }); self.mark('safety'); },
+      openReport: function () { self.setState({ sheet: 'report' }); },
+      sendOnCampus: function () { self.setState({ offCampusSent: true }); self.mark('safety'); self.say('Sent. The meetup stays on campus.'); },
+      acceptCounter: function () { var d = st.deals[st.item]; self.setDeal(st.item, { stage: 'accepted', price: d.counter, counterSeen: true }); self.mark('counter'); self.say('Accepted $' + d.counter + '. Loopy booked the meetup.'); },
+      keepOffer: function () { var d = st.deals[st.item], id = st.item; self.setDeal(id, { stage: 'sent', counterSeen: true }); self.mark('counter'); self.say('Loopy told them you’re keeping $' + d.offer + '.'); self.later(1800, function () { self.setDeal(id, { stage: 'accepted', price: d.offer }); self.say('They accepted $' + d.offer + '. Confirm the meetup.'); }); },
+      confirmMeet: function () { self.setDeal(st.item, { stage: 'booked' }); self.setState({ screen: 'ticket' }); self.say('Meetup confirmed. They got it too.'); },
+      sellerSend: function () {
+        if (st.item === 'leo') { self.setState({ leo: 'replied' }); self.mark('reply'); self.say('Sent to Leo. Approved by you.'); self.later(2000, function () { self.setState({ leo: 'booked' }); self.say('Leo accepted $22. Meetup Thu 2:30 PM at Fiterman.'); }); }
+        else { self.setState({ kim: 'booked' }); self.say('Quote accepted. Loopy booked Thu at the library entrance.'); }
+      },
+      tk: tk, openRate: function () { self.setState({ sheet: 'rate', rating: 0 }); },
+      reschedLabel: st.resched ? '✓ Loopy asked for a new time' : 'Can’t make it? Ask Loopy to reschedule', resched: function () { self.setState({ resched: true }); },
+      stars: [1, 2, 3, 4, 5].map(star), noRating: st.rating === 0,
+      rateTags: ['On time', 'As described', 'Friendly'].map(function (t) { var on = st.rateTags.indexOf(t) >= 0; return { label: t, on: tf(on), pick: function () { var l = st.rateTags.slice(), n = l.indexOf(t); if (n >= 0) { l.splice(n, 1); } else { l.push(t); } self.setState({ rateTags: l }); } }; }),
+      submitRate: function () { self.setDeal(st.item, { stage: 'done', rating: st.rating }); self.setState({ sheet: '', screen: 'loopy', ds: 'populated' }); self.mark('rated'); self.say('Thanks! Deal closed. Your rating is on their Studio.'); },
+      // studio
+      stPop: ds !== 'empty' && ds !== 'loading' && ds !== 'error', stEmpty: ds === 'empty', stLoad: ds === 'loading', stErr: ds === 'error',
+      initials: ((st.first || 'J').charAt(0) + (st.last || '').charAt(0)).toUpperCase(), fullName: (st.first || 'You') + ' ' + (st.last ? st.last.charAt(0) + '.' : ''), majorShort: st.major.split(' (')[0],
+      nListed: String(mine.filter(function (w) { return !mgOf(w.id).sold; }).length), nSold: String(8 + mine.filter(function (w) { return mgOf(w.id).sold && w.id !== 'plant'; }).length), earned: '$' + (212 + (st.leo === 'booked' ? 22 : 0)),
+      stTabs: [['Listings', 'listings'], ['Sold', 'sold'], ['Lent', 'lent']].map(function (c) { return { label: c[0], on: tf(st.stTab === c[1]), pick: function () { self.setState({ stTab: c[1] }); } }; }),
+      works: works, worksNone: works.length === 0, worksNoneText: st.stTab === 'lent' ? 'Nothing lent out. Lend a textbook from its listing; Loopy books the return meetup.' : 'Nothing here yet.',
+      shareLabel: st.shared ? 'Copied' : 'Share', share: function () { self.setState({ shared: true }); self.say('Link copied: studioloop.app/' + (st.first || 'me').toLowerCase()); },
+      toSettings: function () { self.setState({ screen: 'settings', sheet: '' }); },
+      startPost: function () { self.setState({ screen: 'post1', photos: 0, ptype: 'diy', ds: 'populated' }); },
+      photoSlots: [0, 1, 2].map(function (n) { var has = st.photos > n; return { add: function () { if (!has) { self.setState({ photos: Math.min(3, st.photos + 1) }); } }, empty: !has, label: has ? 'Photo ' + (n + 1) : (n === st.photos ? 'Add photo' : ''), aria: has ? 'Photo ' + (n + 1) + ' added' : 'Add photo ' + (n + 1), style: has ? 'border:none;background-color:' + dType.tile + ';background-image:' + ICON[dType.ic] + ';background-repeat:no-repeat;background-position:center 40%;background-size:40px;justify-content:flex-end;padding-bottom:8px;color:#1D1D1F' : '' }; }),
+      photoCount: st.photos === 0 ? 'Add at least 1 photo. 3 gives Loopy the best draft.' : st.photos + ' of 3 photos added',
+      ptypes: [['DIY Product', 'diy'], ['Used item', 'used'], ['Textbook', 'book']].map(function (t) { return { label: t[0], on: tf(st.ptype === t[1]), pick: function () { self.setState({ ptype: t[1] }); } }; }),
+      noPhotos: st.photos === 0, draft: function () { self.setState({ screen: 'post2', dstep: 0 }); self.runDraft(); },
+      draftSteps: ['Reading your photos', 'Checking photos online (Safety)', 'Pricing from similar CUNY sales', 'Writing title and description'].map(function (t, n) { var dn = st.dstep > n, run = st.dstep === n; return { text: t, bg: dn ? C.OK : (run ? C.ACC : C.S2), fg: dn || run ? 'var(--on-accent)' : C.MUT, mark: dn ? '✓' : (run ? '…' : String(n + 1)) }; }),
+      backPhotos: function () { self.setState({ screen: 'post1', ds: 'populated', photos: Math.max(1, st.photos - 1) }); },
+      photoFlag: photoFlag, noPhotoFlag: !photoFlag, banned: !!bannedHit, bannedWord: bannedHit ? bannedHit[0] : '', clean: !photoFlag && !bannedHit,
+      dTitle: st.dTitle, setTitle: function (e) { var v = e.target.value; self.setState({ dTitle: v }); if (BANNED.test(v)) { self.mark('safety'); } },
+      dDesc: st.dDesc, setDesc: function (e) { self.setState({ dDesc: e.target.value }); },
+      dKind: KL[st.ptype], dKindBg: KB[st.ptype], dCat: dType.cat, dRange: '$' + dType.lo + '–$' + dType.hi, dWhy: dType.why,
+      dPrice: String(st.dPrice), priceDown: function () { self.setState({ dPrice: Math.max(dType.lo, st.dPrice - 1) }); }, priceUp: function () { self.setState({ dPrice: Math.min(dType.hi, st.dPrice + 1) }); },
+      publish: function () { if (bannedHit) { return; } var id = 'p' + (st.posted.length + 1); var m = Object.assign({}, st.mg); m[id] = { price: st.dPrice, mto: st.ptype === 'diy', paused: false, sold: false }; self.setState({ posted: [{ id: id, k: st.ptype, t: st.dTitle, cat: dType.cat, p: st.dPrice, tile: dType.tile, ic: dType.ic }].concat(st.posted), mg: m, lastTitle: st.dTitle, screen: 'posted' }); self.mark('post'); },
+      lastTitle: st.lastTitle,
+      mg: { title: mw.t, tile: mw.tile, icon: ICON[mw.ic], kind: KL[mw.k], kindBg: KB[mw.k], views: String(mw.views), saves: String(mw.saves), deals: String(mw.deals), price: String(mm.price), mto: tf(mm.mto), paused: tf(mm.paused), status: mm.sold ? 'Sold' : (mm.paused ? 'Paused' : 'Live'), cls: mm.sold ? 'p-info' : (mm.paused ? 'p-wait' : 'p-ok') },
+      mgDown: function () { self.patchMg({ price: Math.max(5, mm.price - 1) }); }, mgUp: function () { self.patchMg({ price: mm.price + 1 }); },
+      mgMto: function () { self.patchMg({ mto: !mm.mto }); }, mgPause: function () { self.patchMg({ paused: !mm.paused }); },
+      mgSave: function () { self.setState({ screen: 'studio' }); self.say(mm.paused ? 'Saved. The listing is hidden from Discover.' : 'Saved. Buyers see the new details now.'); },
+      mgSold: function () { self.patchMg({ sold: true }); self.setState({ screen: 'studio', stTab: 'sold' }); self.say('Marked as sold. Nice!'); },
+      editFree: function () { self.setState({ screen: 'free', freeMode: 'edit', sheet: '' }); },
+      blockedText: st.blocked ? st.blocked + ' blocked · ' + (st.reported ? '1 report sent' : 'no reports') : (st.reported ? '1 report sent' : 'No one blocked'),
+      signOut: function () { self.timers.forEach(function (t) { clearTimeout(t); }); self.timers = []; var f = self.fresh(); f.screen = 'login'; f.done = st.done; self.setState(f); },
+      showTabs: st.signed && { feed: 1, loopy: 1, studio: 1 }[sc] === 1,
+      tabFeed: mkTab('feed'), tabLoopy: mkTab('loopy'), tabStudio: mkTab('studio'),
+      shPhoto: st.sheet === 'photo', openPhoto: function () { self.setState({ sheet: 'photo', photoErr: '' }); },
+      hasPhoto: !!st.photo, avatarImg: st.photo ? "url('" + st.photo + "')" : 'none', avatarText: st.photo ? '' : ((st.first || 'J').charAt(0) + (st.last || '').charAt(0)).toUpperCase(),
+      avatarAria: st.photo ? 'Change profile photo' : 'Add a profile photo', photoStatus: st.photo ? 'Visible to CUNY students' : 'No photo yet · add one',
+      photoErrOn: !!st.photoErr, photoErr: st.photoErr,
+      pickPhoto: function (e) {
+        var fl = e.target.files && e.target.files[0]; if (!fl) { return; }
+        if (!/^image\//.test(fl.type)) { self.setState({ photoErr: 'That file isn’t an image. Pick a JPG or PNG.' }); return; }
+        if (fl.size > 5 * 1024 * 1024) { self.setState({ photoErr: 'That photo is over 5 MB. Pick a smaller one.' }); return; }
+        var rd = new FileReader(); rd.onload = function () { self.setState({ photo: String(rd.result), sheet: '', photoErr: '' }); self.say('Profile photo updated.'); }; rd.readAsDataURL(fl);
+      },
+      samplePhoto: function () { self.setState({ photo: SAMPLE_PHOTO, sheet: '', photoErr: '' }); self.say('Profile photo updated.'); },
+      removePhoto: function () { self.setState({ photo: '', sheet: '' }); self.say('Photo removed. Your initials show instead.'); },
+      toastOn: !!st.toast, toast: st.toast, toastPos: st.signed && { feed: 1, loopy: 1, studio: 1 }[sc] === 1 ? '' : 'bottom:auto;top:52px',
+      notifs: [notifRow('deals', 'Deal updates', 'Replies, offers, meetup reminders'), notifRow('books', 'Textbook alerts', 'When a copy for your courses is posted'), notifRow('makers', 'Makers you follow', 'New pieces, weekly at most')].map(function (n) { return { t: n.t, s: n.s, on: tf(st.notif[n.k]), toggle: function () { var o = Object.assign({}, st.notif); o[n.k] = !o[n.k]; self.setState({ notif: o }); } }; })
+    };
+  }
+  patchMg(p) { var self = this; this.setState(function (s) { var m = Object.assign({}, s.mg); m[s.mgId] = Object.assign({}, m[s.mgId] || { price: 20, mto: false, paused: false, sold: false }, p); return { mg: m }; }); }
+  jump(k) {
+    var self = this, base = { signed: true, ds: 'populated', sheet: '', freeMode: 'edit' };
+    if (k === 'signup') { var f = self.fresh(); f.done = self.state.done; self.setState(f); return; }
+    if (k === 'course') { self.setState(Object.assign(base, { screen: 'feed', q: 'BIO 210', chip: 'all' })); self.mark('course'); return; }
+    if (k === 'send') { self.setState(Object.assign(base, { screen: 'item', item: 'bio', offer: 33, slot: 0, buyEdited: false, sheet: 'buy' })); return; }
+    var slots = self.slotsFor(self.state.free);
+    if (k === 'counter') { self.setDeal('bio', { stage: 'counter', offer: 33, counter: 34, msg: 'Hi Andre! I need this for BIO 210 this spring. Would you take $33?', slots: slots, slot: 0 }); self.setState(Object.assign(base, { screen: 'deal', item: 'bio' })); return; }
+    if (k === 'rated') { self.setDeal('bio', { stage: 'accepted', offer: 33, price: 34, counterSeen: true, counter: 34, msg: 'Hi Andre! I need this for BIO 210 this spring. Would you take $33?', slots: slots, slot: 0 }); self.setState(Object.assign(base, { screen: 'deal', item: 'bio' })); return; }
+    if (k === 'reply') { self.setState(Object.assign(base, { screen: 'deal', item: 'leo', leo: 'offer' })); return; }
+    if (k === 'post') { self.setState(Object.assign(base, { screen: 'post1', photos: 0, ptype: 'diy' })); return; }
+    if (k === 'safety') { self.setState(Object.assign(base, { screen: 'post3', ptype: 'diy', photos: 2, dTitle: 'Crochet bucket hat + vape pen case', dDesc: DRAFTS.diy.d, dPrice: 26 })); self.mark('safety'); return; }
+  }
+}
+</script>
+</body>
+</html>
