@@ -291,3 +291,51 @@ describe('the post flow with the demo sellers switched off', () => {
     expect(t.v().draftSteps[1].text).toBe('Checking photos online (Safety)');
   });
 });
+
+// The bookstore prices and library reserves (LADDER, public.books) are unverified prototype numbers, so
+// they are demo data: with the demo sellers off, no ladder, no bookstore price and no saving against it.
+describe('bookstore and library data with the demo sellers switched off', () => {
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://dev.example');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', 'pk');
+  });
+  afterEach(() => { vi.unstubAllEnvs(); sbCtx.client = null; });
+
+  const bookCard = { ...itemToCardRow({ ...ITEMS[0], id: 'rb', seller: 'Ana P.' }), status: 'live', seller_id: 'real-ana' };
+  const BOOKSTORE = /bookstore|reserve|\$142|\$109|under the/i;
+
+  async function searching(on: boolean) {
+    sbCtx.client = db(on, { cards: [bookCard] }).client;
+    const t = await app({ q: 'BIO 210' });
+    await t.api.loadListings();
+    return t;
+  }
+
+  it('a course search lists real copies but shows no library or bookstore ladder', async () => {
+    const t = await searching(false);
+    expect(t.v()).toMatchObject({ ladOn: false, ladder: [], feedTitle: '1 listing for BIO 210' });
+    expect(JSON.stringify(t.v())).not.toMatch(BOOKSTORE);
+    const { Discover } = await import('@/screens/Discover');
+    expect(renderToStaticMarkup(createElement(Discover as FunctionComponent<{ v: unknown }>, { v: t.v() }))).not.toMatch(BOOKSTORE);
+  });
+
+  it('a counter-offer on a textbook says nothing about the bookstore', async () => {
+    const t = await searching(false);
+    t.set({ screen: 'deal', item: 'rb', deals: { rb: { stage: 'counter', offer: 33, counter: 34, msg: 'Hi Ana!' } } });
+    expect(t.v().dl.storeNote).toBe('');
+    expect(JSON.stringify(t.v())).not.toMatch(BOOKSTORE);
+  });
+
+  it('“About this demo” has no bookstore line, since nothing shows one', async () => {
+    const { demoNoteItems } = await import('./demoNote');
+    expect(demoNoteItems(false).join(' ')).not.toMatch(BOOKSTORE);
+  });
+
+  it('switched on, the ladder and the bookstore saving are the prototype’s', async () => {
+    const t = await searching(true);
+    expect(t.v().ladOn).toBe(true);
+    expect(t.v().ladder.map((r) => r.title)).toStrictEqual(['Library reserve copy', 'Andre K.’s used copy', 'BMCC bookstore, new']);
+    t.set({ screen: 'deal', item: 'bio', deals: { bio: { stage: 'counter', offer: 33, counter: 34, msg: 'Hi Andre!' } } });
+    expect(t.v().dl.storeNote).toBe(' and $108 under the bookstore');
+  });
+});

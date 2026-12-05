@@ -70,7 +70,9 @@ export function view(st: State, a: Actions) {
   let list = all.filter(function (x) { return (st.chip === 'all' || (st.chip === 'acad' ? isAcad(x) : x.k === st.chip)) && (course ? x.course === course : (!ql || (x.t + ' ' + x.seller + ' ' + x.cat + ' ' + KL[x.k]).toLowerCase().indexOf(ql) >= 0)); });
   const fy = function (x: Listing) { return x.tags.some(function (t) { return st.interests.indexOf(t) >= 0; }); };
   if (!q && st.chip === 'all') { list = list.filter(fy).concat(list.filter(function (x) { return !fy(x); })); }
-  const lad = course && LADDER[course];
+  // LADDER's library reserves and bookstore prices are the prototype's unverified numbers: demo data,
+  // so the course ladder shows only while the demo sellers are on.
+  const lad = demoSellersOn() && course ? LADDER[course] : undefined;
   const cheapest = all.filter(function (x) { return x.course === course && x.k === 'book' && !x.mine; })[0];
   const ladderRows: { title: string; sub: string; price: string; cls: string; icon: string; bg: string; go: () => void }[] = [];
   if (lad) {
@@ -145,7 +147,7 @@ export function view(st: State, a: Actions) {
       if (d.stage === 'accepted' || d.stage === 'booked' || d.stage === 'done') { msgs.push({ cls: 'them', text: 'Deal at $' + d.price + '. ' + sl.when.split(' · ')[0].split(',')[0] + ' ' + sl.when.split(' · ')[1] + ' at the ' + sl.where.toLowerCase() + ' works.', note: false }); }
       if (st.offCampusSent) { msgs.push({ cls: 'me', text: 'I can only meet on campus. The booked spot works for me.', note: true }); }
       dl = { head: x.seller + ' · ' + x.t.split(/[:,]/)[0], sub: 'Offer $' + d.offer + ' · listed $' + x.price, tile: x.tile, icon: ICON[x.ic], seller: x.seller.split(' ')[0], status: ({ sent: 'Waiting', counter: 'Counter', accepted: 'Accepted', booked: 'Booked', done: 'Done' } as Record<DealStage, string>)[d.stage], cls: d.stage === 'sent' || d.stage === 'counter' ? 'p-wait' : 'p-ok',
-        msgs: msgs, waiting: d.stage === 'sent', counter: d.stage === 'counter', counterPrice: '$' + d.counter, offerLabel: '$' + d.offer, fair: x.fair, storeNote: LADDER[x.course as string] ? ' and $' + (LADDER[x.course as string].store - (d.counter as number)) + ' under the bookstore' : '',
+        msgs: msgs, waiting: d.stage === 'sent', counter: d.stage === 'counter', counterPrice: '$' + d.counter, offerLabel: '$' + d.offer, fair: x.fair, storeNote: demoOn && LADDER[x.course as string] ? ' and $' + (LADDER[x.course as string].store - (d.counter as number)) + ' under the bookstore' : '',
         accepted: d.stage === 'accepted', slotWhen: sl.when, slotWhere: sl.where, scam: demoOn && (d.stage === 'accepted' || d.stage === 'booked') && st.item === 'bio', offCampus: demoOn && d.stage === 'accepted' && st.item === 'bio' && !st.offCampusSent };
     }
   }

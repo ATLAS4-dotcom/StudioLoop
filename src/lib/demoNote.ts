@@ -99,14 +99,14 @@ const SIMULATED_WITH_DEMO = [
   'Safety review: no moderator approves held listings yet, so they stay in review.',
 ];
 
-// Real-only mode: no sample students, no simulated replies, no photos-online claim. Instead it says what
+// Real-only mode: no sample students, no simulated replies, no photos-online claim, and no bookstore or
+// library line (those unverified prices are demo data and no longer show). Instead it says what
 // a real student meets that isn't finished yet (sellers can't answer, meetup times aren't the seller's).
 const SIMULATED_REAL_ONLY = [
   SIMULATED_WITH_DEMO[0],
   'Seller replies: sellers can’t answer offers in the app yet, so your offer waits for them.',
   'Meetup times in the buy sheet: they don’t use the seller’s real free hours yet.',
   'Questions to sellers, reports and blocks: nobody receives them yet.',
-  'Bookstore prices and library reserves.',
   'Share links, notifications and “Loopy is watching” alerts.',
   'Your profile photo: it stays on this device.',
   'Views and saves on your listings: nothing counts them yet, so they show 0.',
