@@ -108,6 +108,25 @@ describe('publishListing (/api/listings and the review hold)', () => {
     expect(toast).not.toHaveBeenCalled();
   });
 
+  it('holds at once when the review screen already has a non-allow verdict, toasts once, and lets the server reverse it', async () => {
+    byUrl({
+      '/api/safety': async () => reply({ verdict: 'review', category: 'off_campus', phrase: 'my dorm' }),
+      '/api/listings': async () => reply({ id: 'l5', in_review: true }),
+    });
+    withDraft('Shelf', 'Grab it from my dorm');
+    listingFlag('Shelf', 'Grab it from my dorm');
+    await vi.advanceTimersByTimeAsync(800);
+    publishListing(post('p5', 'Shelf'));
+    expect(listingHeld('p5')).toBe(true); // before the route answers
+    await vi.advanceTimersByTimeAsync(0);
+    expect(toast).toHaveBeenCalledTimes(1);
+    byUrl({ '/api/listings': async () => reply({ id: 'l6', in_review: false }) });
+    publishListing(post('p6', 'Shelf'));
+    expect(listingHeld('p6')).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(listingHeld('p6')).toBe(false); // the server's verdict wins
+  });
+
   it('falls back to the review screen’s own Safety verdict when the route can’t be reached', async () => {
     byUrl({
       '/api/safety': async () => reply({ verdict: 'block', category: 'scam', phrase: 'deposit' }),

@@ -123,7 +123,12 @@ export function dealOutcome(listingId: string): Promise<boolean> {
  */
 export function publishListing(listing: Posted): Posted {
   const st = listener ? listener.get() : null;
-  if (st && typeof window !== 'undefined' && browserSupabase()) void publishInBackground(listing, st.dDesc);
+  if (!st || typeof window === 'undefined' || !browserSupabase()) return listing;
+  // The review screen usually has Safety's verdict already: hold at once, so the Posted screen is right
+  // from its first frame. The server's answer below confirms or reverses it.
+  const cached = flagCache.get(listing.t + ' ' + st.dDesc);
+  if (cached && cached.held) holdListing(listing.id);
+  void publishInBackground(listing, st.dDesc);
   return listing;
 }
 
@@ -149,11 +154,8 @@ async function publishInBackground(listing: Posted, descr: string): Promise<void
   const body = (await r.json().catch(() => null)) as { id: string; in_review: boolean } | null;
   if (!body) return;
   publishedIds[listing.id] = body.id;
-  if (body.in_review) {
-    heldListings.add(listing.id);
-    listener?.toast(REVIEW_TOAST);
-    listener?.rerender();
-  }
+  if (body.in_review) holdListing(listing.id);
+  else if (heldListings.delete(listing.id)) listener?.rerender();
 }
 
 /**
@@ -320,7 +322,12 @@ async function holdIfReviewed(id: string, title: string, desc: string): Promise<
   const text = title + ' ' + desc;
   if (typeof window === 'undefined' || !browserSupabase() || text.match(BANNED)) return;
   const verdict = flagCache.get(text) || await checkListing(text, title);
-  if (!verdict.held) return;
+  if (verdict.held) holdListing(id);
+}
+
+// Keeps a listing out of Discover and tells the seller, once per listing.
+function holdListing(id: string): void {
+  if (heldListings.has(id)) return;
   heldListings.add(id);
   listener?.toast(REVIEW_TOAST);
   listener?.rerender();
