@@ -20,3 +20,10 @@ body {
   border-radius: 0;
   box-shadow: none;
 }
+
+/* Backend phase (approved exception): PostPhotos puts an invisible file input over each photo slot,
+   copied from the profile photo input. Its inset:0 needs the slot to be its containing block.
+   No visual change: .slot has no offsets. */
+.sl.p0 .slot {
+  position: relative;
+}

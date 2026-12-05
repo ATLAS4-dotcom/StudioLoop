@@ -37,6 +37,7 @@ export function fakeDb(tables: Record<string, Row[]>, opts: { defaults?: Record<
       eq(c: string, v: unknown) { filters.push([c, v]); return b; },
       gte() { return b; },
       order() { return b; },
+      limit() { return b; },
       insert(data: Row | Row[]) { pending = { op: 'insert', data }; return b; },
       upsert(data: Row, o?: { onConflict?: string }) { pending = { op: 'upsert', data, on: o?.onConflict }; return b; },
       async maybeSingle() { const r = run(); return { data: r.data?.[0] ?? null, error: r.error }; },

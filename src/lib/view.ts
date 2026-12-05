@@ -7,8 +7,8 @@
 // Slice 3: loopy (inbox, deals, ticket) and the report and rate sheets.
 // Slice 4: studio (studio, post flow, posted, manage, settings, sign out) and the profile photo sheet.
 
-import { BANNED, DAYS, DEMO_CODE, DRAFTS, HOURS, ICON, INTERESTS, KB, KL, LADDER, LOGIN_RE, MAJORS, SAMPLE_PHOTO, SCHOOLS, SPOTS, WHY, type IconKey, type Item, type Kind } from './mock';
-import { getListings, listingFlag, publishListing, sendOffer } from './api';
+import { BANNED, DAYS, DEMO_CODE, HOURS, ICON, INTERESTS, KB, KL, LADDER, LOGIN_RE, MAJORS, SAMPLE_PHOTO, SCHOOLS, SPOTS, WHY, type IconKey, type Item, type Kind } from './mock';
+import { getDraft, getListings, listingFlag, publishListing, sendOffer } from './api';
 import { simKeepOffer, simLeoAccepts, simOfferReply } from './sim';
 import type { Actions } from './actions';
 import { initialState, type Deal, type DealStage, type Mg, type Screen, type State } from './state';
@@ -123,7 +123,7 @@ export function view(st: State, a: Actions) {
   const mgOf = function (id: string): Mg { return st.mg[id] || { price: 20, mto: false, paused: false, sold: false }; };
   const works = mine.filter(function (w) { const m = mgOf(w.id); return st.stTab === 'sold' ? m.sold : (st.stTab === 'lent' ? false : !m.sold); }).map(function (w) { const m = mgOf(w.id); return { title: w.t, meta: m.sold ? 'Sold' : (m.paused ? 'Paused' : (w.isNew ? 'New · just posted' : (m.mto ? 'Made to order' : 'In stock'))), price: '$' + m.price, tile: w.tile, icon: ICON[w.ic], kind: KL[w.k], kindBg: KB[w.k], aria: w.t + ', manage listing', open: function () { set({ screen: 'manage', mgId: w.id }); } }; });
   const mw = mine.filter(function (w) { return w.id === st.mgId; })[0] || BASE[0], mm = mgOf(mw.id);
-  const dType = DRAFTS[st.ptype] || DRAFTS.diy;
+  const dType = getDraft(st.ptype);
   const bannedHit = listingFlag(st.dTitle, st.dDesc);
   const photoFlag = ds === 'error' && sc === 'post3';
   const star =function (n: number) { const on = st.rating >= n; return { on: tf(st.rating === n), aria: n + (n === 1 ? ' star' : ' stars'), fg: on ? 'var(--star-on-ink)' : 'var(--muted-2)', bg: on ? 'var(--star-on)' : 'var(--surface)', pick: function () { set({ rating: n }); } }; };

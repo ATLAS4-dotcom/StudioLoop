@@ -4,7 +4,7 @@
 // Kept synchronous so view() stays pure, like the prototype's renderVals(). Async work (Supabase,
 // the AI routes) runs in the background and never blocks a render; on failure the demo data stays.
 
-import { BANNED, ITEMS, type Item } from './mock';
+import { BANNED, DRAFTS, ITEMS, type Draft, type Item, type Kind } from './mock';
 import type { Deal, Posted, State } from './state';
 import type { DealRequest } from './ai/schemas';
 import { browserSupabase } from './supabase/client';
@@ -137,4 +137,86 @@ async function checkListing(text: string): Promise<void> {
 
 function asMatch(words: string, text: string): RegExpMatchArray {
   return Object.assign([words], { index: Math.max(0, text.indexOf(words)), input: text }) as RegExpMatchArray;
+}
+
+// ---------- post photos and Loopy's draft (T7) ----------
+// Photos picked in PostPhotos (invisible file input, approved exception) are shrunk in the browser,
+// uploaded to your own Storage folder at once, and kept here, not in State. runDraft (actions.ts)
+// asks /api/draft for a draft; getDraft() is what view.ts shows, and is the prototype's sample
+// draft until a real one arrives or whenever the request fails.
+const MAX_EDGE = 1092; // px on the long edge: about 1,500 image tokens per photo
+type DraftReply = { source: string; kind: Kind; draft: Draft };
+
+let postPhotos: (Promise<string | null> | undefined)[] = [];
+let drafted: { kind: Kind; draft: Draft } | null = null;
+
+/** Forgets the photos and draft of the previous post. App.tsx calls it when Add photos opens empty. */
+export function resetPost(): void {
+  postPhotos = [];
+  drafted = null;
+}
+
+/**
+ * Takes the file chosen in a photo slot and starts uploading it at once, so it is usually ready
+ * by the time the seller taps "Let Loopy draft it".
+ * @param slot The slot index, 0–2.
+ * @param file The chosen file; anything that is not an image is ignored.
+ */
+export function pickPostPhoto(slot: number, file: File): void {
+  if (!/^image\//.test(file.type) || slot < 0 || slot > 2) return;
+  postPhotos[slot] = uploadPhoto(slot, file);
+}
+
+async function uploadPhoto(slot: number, file: File): Promise<string | null> {
+  const sb = browserSupabase();
+  if (!sb) return null;
+  try {
+    const uid = await ensureSession(sb);
+    const blob = await shrink(file);
+    const path = uid + '/' + crypto.randomUUID() + '.jpg';
+    const up = await sb.storage.from('listing-photos').upload(path, blob, { contentType: 'image/jpeg' });
+    if (up.error) throw new Error(up.error.message);
+    await sb.from('listing_photos').insert({ path, position: slot }); // linked to the listing at publish
+    return path;
+  } catch (e) {
+    console.warn('StudioLoop: photo upload failed; Loopy will use the sample draft.', e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
+// Shrinks a photo before upload: smaller uploads, fewer image tokens, and Vercel's request size
+// limit never matters because the route reads photos from Storage, not from the request.
+async function shrink(file: File): Promise<Blob> {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, MAX_EDGE / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close();
+  return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('encode'))), 'image/jpeg', 0.85));
+}
+
+/**
+ * Asks /api/draft for a draft of the current post's photos. Called by runDraft (actions.ts).
+ * @param kind The kind the seller picked.
+ * @returns Claude's draft (and the kind it read from the photos), or null when there are no uploaded
+ *   photos or anything fails; then the prototype's sample draft shows, as before.
+ */
+export async function requestDraft(kind: Kind): Promise<{ kind: Kind; draft: Draft } | null> {
+  drafted = null;
+  const paths = (await Promise.all(postPhotos.map((p) => p ?? Promise.resolve(null)))).filter((p): p is string => !!p);
+  if (!paths.length) return null;
+  const r = await postJson<DraftReply>('/api/draft', { kind, paths: paths.slice(0, 3) }, 16000);
+  if (!r || r.source !== 'claude') return null;
+  drafted = { kind: r.kind, draft: r.draft };
+  return drafted;
+}
+
+/**
+ * The draft the review screen shows (view.ts: dType = getDraft(st.ptype), an approved exception).
+ * @param kind The listing kind in state.
+ * @returns Claude's draft for this post when it exists for this kind, otherwise the prototype's sample.
+ */
+export function getDraft(kind: Kind): Draft {
+  return drafted && drafted.kind === kind ? drafted.draft : DRAFTS[kind] || DRAFTS.diy;
 }

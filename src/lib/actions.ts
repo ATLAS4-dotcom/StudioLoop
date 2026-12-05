@@ -3,7 +3,7 @@
 
 import { DRAFTS, SELLER_FREE, type Item } from './mock';
 import { overlapSlots } from './algo/slots';
-import { getListing } from './api';
+import { getDraft, getListing, requestDraft } from './api';
 import { initialState, type Deal, type Mg, type Screen, type Slot, type State } from './state';
 import type { Store } from './store';
 
@@ -24,9 +24,13 @@ export function makeActions(store: Pick<Store, 'get' | 'set' | 'later' | 'clearT
   const go = (screen: Screen) => { set({ screen: screen, sheet: '' }); };
   const setDeal = (id: string, patch: Partial<Deal>) => { set(function (p) { const d = Object.assign({}, p.deals); d[id] = Object.assign({}, d[id] || {}, patch) as Deal; return { deals: d }; }); };
   const signIn = (home: Screen) => { set({ signed: true, screen: home, ds: 'populated', freeMode: 'edit' }); mark('signup'); };
+  // Backend: the same steps and timing; at 2.6 s the review opens with Claude's draft if it is ready,
+  // otherwise as soon as it arrives (all four steps show done meanwhile). No photos, or any failure:
+  // the prototype's sample draft, exactly as before. Claude may correct the kind (“Loopy guesses from the photos”).
   const runDraft = () => {
+    const pending = requestDraft(get().ptype);
     [1, 2, 3, 4].forEach(function (n) { later(550 * n, function () { if (get().screen === 'post2') { set({ dstep: n }); } }); });
-    later(2600, function () { if (get().screen === 'post2') { const d = DRAFTS[get().ptype]; set({ screen: 'post3', dTitle: d.t, dDesc: d.d, dPrice: d.p }); } });
+    later(2600, function () { void pending.then(function (r) { if (get().screen === 'post2') { const k = r ? r.kind : get().ptype; const d = r ? r.draft : getDraft(k); set({ screen: 'post3', ptype: k, dTitle: d.t, dDesc: d.d, dPrice: d.p }); } }); });
   };
   const patchMg = (p: Partial<Mg>) => { set(function (s) { const m = Object.assign({}, s.mg); m[s.mgId] = Object.assign({}, m[s.mgId] || { price: 20, mto: false, paused: false, sold: false }, p); return { mg: m }; }); };
   const jump = (k: string) => {

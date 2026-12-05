@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { StoreProvider, useStore } from '@/lib/store';
 import { makeActions } from '@/lib/actions';
 import { view } from '@/lib/view';
-import { setApiListener, syncAccount } from '@/lib/api';
+import { resetPost, setApiListener, syncAccount } from '@/lib/api';
 import type { State } from '@/lib/state';
 import { TabBar } from '@/components/TabBar';
 import { Toast } from '@/components/Toast';
@@ -56,6 +56,12 @@ function Phone() {
     setApiListener({ get, rerender: () => set({}), toast: a.say });
     return () => setApiListener(null);
   }, [get, set, a]);
+
+  // Backend: a new post (Add photos with none yet) starts with no photo files and no draft.
+  const { screen, photos } = state;
+  useEffect(() => {
+    if (screen === 'post1' && photos === 0) resetPost();
+  }, [screen, photos]);
 
   // Backend: once signed in, save the profile and free times (debounced). Onboarding answers and
   // later edits (Settings → free times) all land here; nothing in the screens changes.

@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./supabase/client', () => ({ browserSupabase: () => ({}) }));
 
-import { dealOutcome, HELD_TOAST, listingFlag, sendOffer, setApiListener } from './api';
+import { dealOutcome, getDraft, HELD_TOAST, listingFlag, requestDraft, resetPost, sendOffer, setApiListener } from './api';
+import { DRAFTS } from './mock';
 import { initialState } from './state';
 
 const reply = (body: unknown, ok = true) => new Response(JSON.stringify(body), { status: ok ? 200 : 500 });
@@ -68,5 +69,20 @@ describe('sendOffer (/api/deals)', () => {
     expect(await dealOutcome('bio')).toBe(false);
     expect(toast).not.toHaveBeenCalled();
     expect(await dealOutcome('tote')).toBe(false);
+  });
+});
+
+describe('getDraft / requestDraft (view.ts dType)', () => {
+  it('is the prototype’s sample draft until Claude’s arrives', () => {
+    resetPost();
+    expect(getDraft('book')).toBe(DRAFTS.book);
+    expect(getDraft('used')).toBe(DRAFTS.used);
+  });
+
+  it('with no uploaded photos it asks nothing and the sample draft stays', async () => {
+    resetPost();
+    expect(await requestDraft('diy')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(getDraft('diy')).toBe(DRAFTS.diy);
   });
 });
