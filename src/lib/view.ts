@@ -8,7 +8,7 @@
 // Slice 4: studio (studio, post flow, posted, manage, settings, sign out) and the profile photo sheet.
 
 import { BANNED, DAYS, DEMO_CODE, HOURS, ICON, INTERESTS, KB, KL, LADDER, LOGIN_RE, MAJORS, SAMPLE_PHOTO, SCHOOLS, SPOTS, WHY, type IconKey, type Item, type Kind } from './mock';
-import { codeFrom, demoSellersOn, fallbackListing, followedMakers, getDealMessages, getDealsStatus, getSellerDeal, getSellerDeals, getSlots, listingsFailed, loadMessages, sellerReply, cancelDeal, retryDeals, retryListings, getDraft, getListings, getStudio, hasPostPhoto, hasVerifiedEmail, heldUntilVerified, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, NO_PHOTO_TOAST, photoFor, postPhotoUrl, publishListing, removePostPhoto, retryStudio, saveFollow, sendOffer, studioMg } from './api';
+import { codeFrom, demoSellersOn, fallbackListing, followedMakers, getDealMessages, getDealsStatus, getSellerDeal, getSellerDeals, getSlots, listingsFailed, loadMessages, sellerReply, cancelDeal, retryDeals, retryListings, getDraft, getListings, getStudio, hasPostPhoto, hasVerifiedEmail, heldUntilVerified, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, NO_PHOTO_TOAST, shownLoopyDraft, photoFor, postPhotoUrl, publishListing, removePostPhoto, retryStudio, saveFollow, sendOffer, studioMg } from './api';
 import { demoSellers } from './algo/seed';
 import { collegeProvedBy } from './algo/cunyEmail';
 import { backendConfigured } from './supabase/configured';
@@ -131,9 +131,9 @@ export function view(st: State, a: Actions) {
   };
   sellerDeals.forEach(function (sd) {
     if (sd.deal.stage !== 'sent' || !sd.listing) { return; }
-    okList.push({ title: firstName(sd.buyerName) + ' offered $' + sd.deal.offer + ' for your ' + inSentence(shortTitle(sd.listing.t)), body: 'Loopy drafted: “' + replyDraft(sd) + '”', btn: 'Review reply', go: function () { openSellerDeal(sd as SellerDeal); } });
+    okList.push({ title: firstName(sd.buyerName) + ' offered $' + sd.deal.offer + ' for your ' + inSentence(shortTitle(sd.listing.t)), body: 'Suggested: “' + replyDraft(sd) + '”', btn: 'Review reply', go: function () { openSellerDeal(sd as SellerDeal); } });
   });
-  if (demoOn && st.leo === 'offer') { okList.push({ title: 'Leo offered $20 for your bucket hat', body: 'Loopy drafted: “Yes, navy works! I can do $22 since navy yarn costs more.”', btn: 'Review reply', go: function () { set({ screen: 'deal', item: 'leo' }); } }); }
+  if (demoOn && st.leo === 'offer') { okList.push({ title: 'Leo offered $20 for your bucket hat', body: 'Suggested: “Yes, navy works! I can do $22 since navy yarn costs more.”', btn: 'Review reply', go: function () { set({ screen: 'deal', item: 'leo' }); } }); }
   if (demoOn && st.kim === 'request') { okList.push({ title: 'Maya sent a quote for your custom pair', body: '$' + Math.min(st.cBudget, 19) + ', ready ' + st.cBy + '. Accept to book a meetup.', btn: 'Review quote', go: function () { set({ screen: 'deal', item: 'kim' }); } }); }
   const ok = okList[0];
   const rows: { title: string; who: string; tile: string; icon: string; status: string; cls: string; open: () => void }[] = [];
@@ -174,13 +174,13 @@ export function view(st: State, a: Actions) {
       dl = { head: sd.buyerName + ' · ' + shortTitle(x.t), sub: 'You’re selling · listed $' + x.price, tile: x.tile, icon: ICON[x.ic], seller: buyer, status: stt[0], cls: stt[1],
         msgs: said ? said.map(function (m) { return { cls: m.mine ? 'me' : 'them', text: m.body, note: m.mine }; }) : (d.msg ? [{ cls: 'them', text: d.msg, note: false }] : []),
         waiting: d.stage === 'counter' || d.stage === 'accepted',
-        sellerDraft: open, sellerPick: open, draftLabel: 'Loopy drafted a reply', draftText: text, draftNote: note, draftBtn: 'Approve & send',
+        sellerDraft: open, sellerPick: open, draftLabel: 'Suggested reply', draftText: text, draftNote: note, draftBtn: 'Approve & send',
         sellerCounter: open && pick === 'counter', counterLabel: 'Your counter · offer $' + d.offer + ' · listed $' + x.price, counterErr: counterErr,
         closed: closedLine(d.stage, d.ended, 'seller', buyer), booked: d.stage === 'booked' && sl.when ? sl.when + ' · ' + sl.where : '', canCancel: canCancel(d.stage) };
     } else if (st.item === 'leo') {
       dl = { head: 'Leo T. · Bucket hat', sub: 'You’re selling · listed $24', tile: '#E0EAD8', icon: ICON.hat, seller: 'Leo', status: st.leo === 'offer' ? 'Offer' : (st.leo === 'replied' ? 'Replied' : 'Meetup'), cls: st.leo === 'offer' ? 'p-wait' : 'p-ok',
         msgs: [{ cls: 'them', text: 'Hey! Would you do $20? Can you make it in navy?', note: false }].concat(st.leo !== 'offer' ? [{ cls: 'me', text: 'Yes, navy works! I can do $22 since navy yarn costs more. Ready Friday.', note: true }] : []).concat(st.leo === 'booked' ? [{ cls: 'them', text: 'Deal, $22! See you Thu 2:30 at Fiterman.', note: false }] : []),
-        sellerDraft: st.leo === 'offer', draftLabel: 'Loopy drafted a reply', draftText: '“Yes, navy works! I can do $22 since navy yarn costs more. Ready Friday.”', draftNote: 'Your floor is $20 (yarn + 3 hours). Loopy suggests $22.', draftBtn: 'Approve & send' };
+        sellerDraft: st.leo === 'offer', draftLabel: 'Suggested reply', draftText: '“Yes, navy works! I can do $22 since navy yarn costs more. Ready Friday.”', draftNote: 'Your floor is $20 (yarn + 3 hours). Loopy suggests $22.', draftBtn: 'Approve & send' };
     } else if (st.item === 'kim') {
       const quote = Math.min(st.cBudget, 19);
       dl = { head: 'Maya L. · Custom earrings', sub: 'Silver pearl pair · by ' + st.cBy, tile: '#EADCF2', icon: ICON.gem, seller: 'Maya', status: st.kim === 'request' ? 'Quote' : 'Booked', cls: st.kim === 'request' ? 'p-info' : 'p-ok',
@@ -235,6 +235,11 @@ export function view(st: State, a: Actions) {
   const tabScreens: Partial<Record<Screen, number>> = { feed: 1, loopy: 1, studio: 1 };
   const buyItem = it0, bd = dealFor(buyItem.id);
   const defaultMsg = 'Hi ' + buyItem.seller.split(' ')[0] + '! ' + (buyItem.k === 'book' ? 'I need this for ' + buyItem.course + ' this spring. ' : 'I love this! ') + 'Would you take $' + st.offer + '? I’m free ' + ((slots[st.slot] || slots[0] || { when: '' }).when.replace(' · ', ' at ')) + '.';
+  // Honesty: the buy sheet says "Loopy drafted" only while Claude's draft is in the box (loopyDraft keeps
+  // only source 'claude'); the app's own template is a starter message, and the sparkle marks Claude only.
+  const claudeDraft = st.buyEdited ? shownLoopyDraft(buyItem.id) : null;
+  const drafted = !claudeDraft ? { label: 'Starter message — edit it', ai: false }
+    : { label: st.buyMsg === claudeDraft.message && claudeDraft.offer === st.offer ? 'Loopy drafted this' : 'Loopy drafted · you edited', ai: true };
   const QS = buyItem.k === 'book' ? ['Includes lab manual?', 'Which edition?', 'Any writing inside?', 'Still available?'] : ['Still available?', 'Other colors?', 'How long to make?', 'Materials?'];
   const ASK: Record<string, string> = { 'Includes lab manual?': 'does it include the lab manual?', 'Which edition?': 'which edition is it exactly?', 'Any writing inside?': 'is there writing or highlighting inside?', 'Still available?': 'is it still available?', 'Other colors?': 'could you make it in other colors?', 'How long to make?': 'how long does one take to make?', 'Materials?': 'what materials do you use?' };
   return {
@@ -296,6 +301,7 @@ export function view(st: State, a: Actions) {
     // sheets
     shBuy: st.sheet === 'buy', shAsk: st.sheet === 'ask', shCustom: st.sheet === 'custom', shReport: st.sheet === 'report', shRate: st.sheet === 'rate',
     loopyNote: st.buyEdited ? loopyNote(buyItem.id, st.offer) : '',
+    draftedLabel: drafted.label, draftedAi: drafted.ai,
     buyMsg: st.buyEdited ? st.buyMsg : defaultMsg, setBuyMsg: function (e: ValEvent) { set({ buyMsg: e.target.value, buyEdited: true }); },
     offerLabel: '$' + st.offer, offerDown: function () { set({ offer: Math.max(buyItem.lo - 2, st.offer - 1) }); }, offerUp: function () { set({ offer: Math.min(buyItem.price, st.offer + 1) }); },
     noSlots: slots.length === 0 && !slotsLoading, slots: slots.map(function (s, n) { return { when: s.when, where: s.where, on: tf(st.slot === n), pick: function () { set({ slot: n }); } }; }),

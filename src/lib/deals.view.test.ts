@@ -70,7 +70,7 @@ describe('the seller’s inbox', () => {
   it('an offer on your listing is a row and a “Needs your OK” card, and counts in the badge', async () => {
     const { v } = await app([deal({})]);
     expect(v().dealRows).toMatchObject([{ title: 'Desk lamp · $20 offer', who: 'Ana P. · you’re selling', status: 'Offer', cls: 'p-wait' }]);
-    expect(v()).toMatchObject({ hasOk: true, okTitle: 'Ana offered $20 for your desk lamp', okBody: 'Loopy drafted: “Hi Ana! Could you do $22?”', okBtn: 'Review reply' });
+    expect(v()).toMatchObject({ hasOk: true, okTitle: 'Ana offered $20 for your desk lamp', okBody: 'Suggested: “Hi Ana! Could you do $22?”', okBtn: 'Review reply' });
     expect(v().tabLoopy).toMatchObject({ hasBadge: true, badge: '1' });
   });
 
