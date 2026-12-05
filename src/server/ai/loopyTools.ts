@@ -7,7 +7,7 @@ import 'server-only';
 
 import * as z from 'zod';
 import { BANNED } from '@/lib/mock';
-import { cheapestPath, type BookInfo, type PathListing } from '@/lib/algo/cheapestPath';
+import { cheapestPath, type BookInfo, type CheapestPath, type PathListing } from '@/lib/algo/cheapestPath';
 import type { Slot } from '@/lib/state';
 
 /** One Discover card as the tools see it (from the listing_cards view, read with the buyer's own RLS). */
@@ -44,13 +44,20 @@ export const DraftInput = z.object({
 });
 
 const MAX_RESULTS = 8;
+// The prompt asks for under 150 characters (about 3 lines in the buy sheet's frozen message box at
+// 390 px); the check allows a little slack so a near miss is not sent back for another round.
+const MAX_MESSAGE = 160;
+const DOLLARS = /\$(\d+)/g;
 const LINK_OR_PHONE = /https?:\/\/|www\.|\b\d{3}[-. ]?\d{3}[-. ]?\d{4}\b/i;
+
+/** One search_listings row: compact, with no description and no seller id. */
+export type SearchResult = { id: string; title: string; kind: string; course: string | null; price: number; fair: string; seller: string };
 
 /**
  * search_listings: Discover listings matching some words, cheapest first.
  * @returns At most 8 compact rows (no descriptions, no seller ids), so results stay small in the context.
  */
-export function searchListings(ctx: LoopyContext, input: z.infer<typeof SearchInput>): object {
+export function searchListings(ctx: LoopyContext, input: z.infer<typeof SearchInput>): { results: SearchResult[] } {
   const words = input.query.toLowerCase().split(/\s+/).filter(Boolean);
   const rows = ctx.catalog
     .filter((r) => !input.kind || r.kind === input.kind)
@@ -72,6 +79,31 @@ export function cheapestPathTool(ctx: LoopyContext, input: z.infer<typeof Cheape
 }
 
 /**
+ * How many real ways to get the book a cheapest_path result found: the library reserve (when the
+ * book is on reserve), a classmate's copy (when there is one) and the bookstore (always).
+ * @param result What cheapestPathTool returned.
+ * @returns The count, or null when the course was unknown.
+ */
+export function pathOptions(result: object): number | null {
+  if ('error' in result) return null;
+  const path = result as CheapestPath;
+  return (path.library.onReserve ? 1 : 0) + (path.classmate ? 1 : 0) + 1;
+}
+
+/**
+ * The saving a textbook offer makes against the bookstore's new price: the one concrete fact Loopy's
+ * message must carry for a textbook, so the buyer sees what the agent found.
+ * @returns store price minus the offer, or null when the listing is not a textbook, the course has no
+ *   bookstore price, or the offer does not save anything.
+ */
+export function bookSaving(ctx: LoopyContext): number | null {
+  const l = ctx.listing;
+  const book = l.kind === 'book' && l.course ? ctx.books[l.course] : undefined;
+  if (!book || book.store <= ctx.offer) return null;
+  return book.store - ctx.offer;
+}
+
+/**
  * find_meetup_slots: the times both people are free, at campus spots only.
  * Computed on the server from both private calendars; the model sees only the overlap.
  */
@@ -83,8 +115,10 @@ export function findMeetupSlots(ctx: LoopyContext): object {
  * draft_message: checks a draft against the rules the buyer relies on.
  * @returns {ok: true, draft} or {ok: false, problems} so Claude can fix the draft on its next turn.
  * Safety: the offer must sit in the buy sheet's own range and match the buyer's chosen offer, the
- * slot must be one find_meetup_slots returned, and the text may not carry BANNED words, links or
- * phone numbers (common scam vectors). /api/deals still runs the full Safety check when it is sent.
+ * slot must be one find_meetup_slots returned, every dollar amount must come from the listing or the
+ * tools, and the text may not carry BANNED words, links or phone numbers (common scam vectors). For a
+ * textbook it must state the saving against the bookstore, so the buyer sees what Loopy found.
+ * /api/deals still runs the full Safety check when the message is sent.
  */
 export function checkDraft(ctx: LoopyContext, input: z.infer<typeof DraftInput>): { ok: true; draft: LoopyDraft } | { ok: false; problems: string[] } {
   const problems: string[] = [];
@@ -93,11 +127,53 @@ export function checkDraft(ctx: LoopyContext, input: z.infer<typeof DraftInput>)
   if (input.offer !== ctx.offer) problems.push('Use the buyer’s offer, $' + ctx.offer + '.');
   if (input.offer < low || input.offer > ctx.listing.price) problems.push('The offer must be between $' + low + ' and $' + ctx.listing.price + '.');
   if (!text.includes('$' + input.offer)) problems.push('Say the offer in the text as $' + input.offer + '.');
-  if (text.length < 20 || text.length > 500) problems.push('Keep the message between 20 and 500 characters.');
+  if (text.length < 20 || text.length > MAX_MESSAGE) problems.push('Keep the message between 20 and 150 characters (it has ' + text.length + ').');
+  const saving = bookSaving(ctx);
+  if (saving !== null && !text.includes('$' + saving)) problems.push('Mention the saving: $' + saving + ' less than the bookstore’s new price.');
+  // Every dollar amount must come from the listing or the tools, so the message never states a price
+  // Claude made up (or one a seller's description tried to plant).
+  const allowed = groundedDollars(ctx, saving);
+  for (const m of text.matchAll(DOLLARS)) {
+    if (!allowed.has(Number(m[1]))) problems.push('$' + m[1] + ' is not a price from the listing or the tools: leave it out.');
+  }
   if (BANNED.test(text)) problems.push('Remove words that break the Safety rules.');
   if (LINK_OR_PHONE.test(text)) problems.push('No links or phone numbers: deals stay in StudioLoop.');
   const keys = ctx.slots.map((s) => s.key);
   if (input.slot_key === null ? keys.length > 0 : !keys.includes(input.slot_key)) problems.push('Pick a slot key from find_meetup_slots.');
   if (problems.length) return { ok: false, problems };
   return { ok: true, draft: { text, offer: input.offer, slot_key: input.slot_key } };
+}
+
+// The dollar amounts a draft may state: the offer, the listing's price and fair range, and for a
+// textbook the bookstore price and the saving against it.
+function groundedDollars(ctx: LoopyContext, saving: number | null): Set<number> {
+  const l = ctx.listing;
+  const allowed = new Set([ctx.offer, l.price, l.lo, l.hi]);
+  const book = l.course ? ctx.books[l.course] : undefined;
+  if (book) allowed.add(book.store);
+  if (saving !== null) allowed.add(saving);
+  return allowed;
+}
+
+/** What the tools found during one Loopy run; null for a tool Loopy did not call. */
+export type ToolFindings = { options: number | null; listings: number | null; slots: number | null };
+
+/**
+ * The one-line summary under "Loopy drafted this" in the buy sheet, e.g. "Checked 3 options · found
+ * 2 shared times". Built from the tools' results, not from Claude's text, so it can't overstate.
+ * @param found What the tools returned during the run.
+ * @returns The line, or null when no tool reported anything.
+ */
+export function toolNote(found: ToolFindings): string | null {
+  const parts: string[] = [];
+  if (found.options !== null) parts.push('checked ' + countOf(found.options, 'option'));
+  if (found.listings !== null) parts.push('compared ' + countOf(found.listings, 'listing'));
+  if (found.slots !== null) parts.push(found.slots > 0 ? 'found ' + countOf(found.slots, 'shared time') : 'no shared free time yet');
+  if (parts.length === 0) return null;
+  const line = parts.join(' · ');
+  return line.charAt(0).toUpperCase() + line.slice(1);
+}
+
+function countOf(n: number, noun: string): string {
+  return n + ' ' + noun + (n === 1 ? '' : 's');
 }

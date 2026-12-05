@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./supabase/client', () => ({ browserSupabase: () => ({}) }));
 
-import { dealOutcome, getDraft, HELD_TOAST, listingFlag, loopyDraft, requestDraft, resetPost, sendOffer, setApiListener } from './api';
+import { dealOutcome, getDraft, HELD_TOAST, listingFlag, loopyDraft, loopyNote, requestDraft, resetPost, sendOffer, setApiListener, showLoopyDraft } from './api';
 import { DRAFTS } from './mock';
 import { initialState } from './state';
 
@@ -92,9 +92,9 @@ describe('getDraft / requestDraft (view.ts dType)', () => {
 
 describe('loopyDraft (buy sheet)', () => {
   it('asks once per listing and offer, and returns Claude’s message', async () => {
-    fetchMock.mockResolvedValue(reply({ source: 'claude', message: 'Hi Kiara! Would you take $27?', offer: 27, slot_key: '1-12' }));
+    fetchMock.mockResolvedValue(reply({ source: 'claude', message: 'Hi Kiara! Would you take $27?', note: 'Found 2 shared times', offer: 27, slot_key: '1-12' }));
     const a = loopyDraft('tote', 27), b = loopyDraft('tote', 27);
-    expect(await a).toStrictEqual({ message: 'Hi Kiara! Would you take $27?', offer: 27, slot_key: '1-12' });
+    expect(await a).toStrictEqual({ message: 'Hi Kiara! Would you take $27?', note: 'Found 2 shared times', offer: 27, slot_key: '1-12' });
     expect(await b).toStrictEqual(await a);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -103,5 +103,25 @@ describe('loopyDraft (buy sheet)', () => {
     fetchMock.mockResolvedValueOnce(reply({ source: 'fallback', message: null, offer: 14, slot_key: null })).mockRejectedValueOnce(new Error('offline'));
     expect(await loopyDraft('eng', 14)).toBeNull();
     expect(await loopyDraft('ear', 15)).toBeNull();
+  });
+});
+
+describe('loopyNote (the line under “Loopy drafted this”)', () => {
+  const draft = { message: 'Hi Andre! Would you take $33?', note: 'Checked 3 options · found 2 shared times', offer: 33, slot_key: '1-12' };
+  afterEach(() => showLoopyDraft('bio', null));
+
+  it('shows only while Claude’s draft for this listing and offer is in the box', () => {
+    expect(loopyNote('bio', 33)).toBe('');
+    showLoopyDraft('bio', draft);
+    expect(loopyNote('bio', 33)).toBe('Checked 3 options · found 2 shared times');
+    expect(loopyNote('bio', 32)).toBe('');
+    expect(loopyNote('tote', 33)).toBe('');
+    showLoopyDraft('bio', null);
+    expect(loopyNote('bio', 33)).toBe('');
+  });
+
+  it('is empty when the tools reported nothing', () => {
+    showLoopyDraft('bio', { ...draft, note: null });
+    expect(loopyNote('bio', 33)).toBe('');
   });
 });

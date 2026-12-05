@@ -261,11 +261,16 @@ export function getDraft(kind: Kind): Draft {
 }
 
 // ---------- Loopy's message draft (T8) ----------
-/** A message Loopy drafted for the buy sheet, already checked on the server (offer, slot, Safety words). */
-export type LoopyMessage = { message: string; offer: number; slot_key: string | null };
-type LoopyReply = { source: string; message: string | null; offer: number; slot_key: string | null };
+/**
+ * A message Loopy drafted for the buy sheet, already checked on the server (offer, slot, Safety words),
+ * with the line that goes under "Loopy drafted this" (what the tools found).
+ */
+export type LoopyMessage = { message: string; note: string | null; offer: number; slot_key: string | null };
+type LoopyReply = { source: string; message: string | null; note?: string | null; offer: number; slot_key: string | null };
 
 const loopyDrafts = new Map<string, Promise<LoopyMessage | null>>();
+// The Loopy draft the open buy sheet is showing, so the sheet can show Loopy's note next to it.
+let shownLoopy: { listingId: string; draft: LoopyMessage } | null = null;
 
 /**
  * Asks /api/loopy to draft the buyer's first message. App.tsx calls it when the buy sheet opens with
@@ -283,9 +288,41 @@ export function loopyDraft(listingId: string, offer: number): Promise<LoopyMessa
   if (!pending) {
     pending = postJson<LoopyReply>('/api/loopy', { listing_id: listingId, offer }, 25000).then(function (r) {
       if (!r || r.source !== 'claude' || !r.message) return null;
-      return { message: r.message, offer: r.offer, slot_key: r.slot_key };
+      return { message: r.message, note: r.note || null, offer: r.offer, slot_key: r.slot_key };
     });
     loopyDrafts.set(key, pending);
   }
   return pending;
+}
+
+/**
+ * Records which Loopy draft the buy sheet now shows (App.tsx calls it when it puts the draft in the
+ * message box), or that it shows none (null: the sheet closed or went back to the template).
+ * @param listingId The listing in the buy sheet.
+ * @param draft The draft now in the message box, or null.
+ */
+export function showLoopyDraft(listingId: string, draft: LoopyMessage | null): void {
+  shownLoopy = draft ? { listingId, draft } : null;
+}
+
+/**
+ * The Loopy draft the buy sheet shows for a listing, if any.
+ * @param listingId The listing in the buy sheet.
+ * @returns The draft, or null when the sheet shows the prototype's template.
+ */
+export function shownLoopyDraft(listingId: string): LoopyMessage | null {
+  return shownLoopy && shownLoopy.listingId === listingId ? shownLoopy.draft : null;
+}
+
+/**
+ * The line under "Loopy drafted this" (the buy sheet's one approved addition), e.g. "Checked 3 options ·
+ * found 2 shared times". Empty unless Claude's draft is in the box for this listing and offer, so the
+ * line never sits over the prototype's template or a message about another price.
+ * @param listingId The listing in the buy sheet.
+ * @param offer The offer the sheet shows.
+ * @returns The line, or "".
+ */
+export function loopyNote(listingId: string, offer: number): string {
+  const shown = shownLoopyDraft(listingId);
+  return shown && shown.offer === offer && shown.note ? shown.note : '';
 }

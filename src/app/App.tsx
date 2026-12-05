@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { StoreProvider, useStore } from '@/lib/store';
 import { makeActions } from '@/lib/actions';
 import { view } from '@/lib/view';
-import { getListings, loopyDraft, resetPost, setApiListener, syncAccount } from '@/lib/api';
+import { getListings, loopyDraft, resetPost, setApiListener, showLoopyDraft, shownLoopyDraft, syncAccount } from '@/lib/api';
 import type { State } from '@/lib/state';
 import { TabBar } from '@/components/TabBar';
 import { Toast } from '@/components/Toast';
@@ -77,10 +77,25 @@ function Phone() {
       if (!current || !draft || now.sheet !== 'buy' || now.buyEdited || now.offer !== draft.offer) return;
       const slotIndex = draft.slot_key === null ? now.slot : a.slotsFor(now.free).findIndex((s) => s.key === draft.slot_key);
       if (slotIndex < 0) return;
+      showLoopyDraft(listing.id, draft);
       set({ buyMsg: draft.message, buyEdited: true, slot: slotIndex });
     });
     return () => { current = false; };
   }, [sheet, item, get, set, a]);
+
+  // Backend: Loopy's message states one offer (and, for a textbook, the saving at that offer). When the
+  // buyer changes the offer, an untouched Loopy message goes back to the prototype's template, which
+  // follows the offer, so the sheet never sends a message about another price.
+  // Reads the rendered state, not get(): the store updates get() in its own effect, which runs after this one.
+  const { offer, buyEdited, buyMsg } = state;
+  useEffect(() => {
+    if (sheet !== 'buy') return;
+    const listing = a.item(item) || getListings()[0];
+    const shown = shownLoopyDraft(listing.id);
+    if (!shown || shown.offer === offer) return;
+    showLoopyDraft(listing.id, null);
+    if (buyEdited && buyMsg === shown.message) set({ buyEdited: false });
+  }, [sheet, item, offer, buyEdited, buyMsg, set, a]);
 
   // Backend: once signed in, save the profile and free times (debounced). Onboarding answers and
   // later edits (Settings → free times) all land here; nothing in the screens changes.

@@ -17,7 +17,7 @@ import { POST } from './route';
 import { setClaudeForTests } from '@/server/ai/claude';
 import { DEADLINE_MS } from '@/server/ai/guard';
 
-const GOOD = 'Hi Andre! I need this for BIO 210 this spring. Would you take $33? I’m free Tue, Dec 8 at 12:30 PM.';
+const GOOD = 'Hi Andre! Would you take $33? That’s $109 less than the bookstore. I’m free Tue, Dec 8 at 12:30 PM.';
 const toolUse = (calls: [string, unknown][]) => message(calls.map(([name, input], i) => ({ type: 'tool_use', id: 'toolu_' + name + i, name, input })), 'tool_use');
 const done = message([{ type: 'text', text: 'Drafted.' }]);
 let db: ReturnType<typeof fakeDb>;
@@ -56,7 +56,10 @@ describe('POST /api/loopy', () => {
     ]);
     setClaudeForTests(c.client);
     const r = await call({ listing_id: 'bio', offer: 33 });
-    expect(r.body).toStrictEqual({ source: 'claude', message: GOOD, offer: 33, slot_key: '1-12', tools: ['find_meetup_slots', 'cheapest_path', 'draft_message', 'draft_message'] });
+    expect(r.body).toStrictEqual({
+      source: 'claude', message: GOOD, note: 'Checked 3 options · found 1 shared time', offer: 33, slot_key: '1-12',
+      tools: ['find_meetup_slots', 'cheapest_path', 'draft_message', 'draft_message'],
+    });
     expect(c.requests).toHaveLength(4);
 
     const first = c.requests[0] as { model: string; system: string; messages: { content: string }[]; tools: { name: string }[] };
@@ -72,11 +75,25 @@ describe('POST /api/loopy', () => {
     expect(writesOutsideUsage()).toHaveLength(0);
   });
 
+  it('sends a draft without the bookstore saving back, and counts searched listings in the note', async () => {
+    const plain = 'Hi Andre! Would you take $33? I’m free Tue, Dec 8 at 12:30 PM.';
+    const c = scriptedClaude([
+      toolUse([['find_meetup_slots', {}], ['search_listings', { query: 'biology' }]]),
+      toolUse([['draft_message', { text: plain, offer: 33, slot_key: '1-12' }]]),
+      toolUse([['draft_message', { text: GOOD, offer: 33, slot_key: '1-12' }]]),
+      done,
+    ]);
+    setClaudeForTests(c.client);
+    const r = await call({ listing_id: 'bio', offer: 33 });
+    expect(JSON.stringify(c.requests[2])).toContain('Mention the saving: $109 less than the bookstore’s new price.');
+    expect(r.body).toMatchObject({ source: 'claude', message: GOOD, note: 'Compared 1 listing · found 1 shared time' });
+  });
+
   it('stops after 5 rounds and falls back when no draft was accepted', async () => {
     const c = scriptedClaude(Array.from({ length: 6 }, () => toolUse([['search_listings', { query: 'biology' }]])));
     setClaudeForTests(c.client);
     const r = await call({ listing_id: 'bio', offer: 33 });
-    expect(r.body).toMatchObject({ source: 'fallback', reason: 'invalid', message: null });
+    expect(r.body).toMatchObject({ source: 'fallback', reason: 'invalid', message: null, note: null });
     expect(c.requests).toHaveLength(5);
     expect(writesOutsideUsage()).toHaveLength(0);
   });

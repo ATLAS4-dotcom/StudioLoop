@@ -8,7 +8,7 @@
 // Slice 4: studio (studio, post flow, posted, manage, settings, sign out) and the profile photo sheet.
 
 import { BANNED, DAYS, DEMO_CODE, HOURS, ICON, INTERESTS, KB, KL, LADDER, LOGIN_RE, MAJORS, SAMPLE_PHOTO, SCHOOLS, SPOTS, WHY, type IconKey, type Item, type Kind } from './mock';
-import { getDraft, getListings, listingFlag, publishListing, sendOffer } from './api';
+import { getDraft, getListings, listingFlag, loopyNote, publishListing, sendOffer } from './api';
 import { simKeepOffer, simLeoAccepts, simOfferReply } from './sim';
 import type { Actions } from './actions';
 import { initialState, type Deal, type DealStage, type Mg, type Screen, type State } from './state';
@@ -194,6 +194,7 @@ export function view(st: State, a: Actions) {
     makerWorks: [{ t: 'Pearl earrings', m: 'In stock', p: '$15', tile: '#EADCF2' }, { t: 'Beaded bracelet', m: 'Made to order', p: '$12', tile: '#F2E4EA' }, { t: 'Charm necklace', m: 'Sold out', p: '$22', tile: '#E6E0F4' }, { t: 'Ring set', m: '2 left', p: '$10', tile: '#EFE2F2' }],
     // sheets
     shBuy: st.sheet === 'buy', shAsk: st.sheet === 'ask', shCustom: st.sheet === 'custom', shReport: st.sheet === 'report', shRate: st.sheet === 'rate',
+    loopyNote: st.buyEdited ? loopyNote(buyItem.id, st.offer) : '',
     buyMsg: st.buyEdited ? st.buyMsg : defaultMsg, setBuyMsg: function (e: ValEvent) { set({ buyMsg: e.target.value, buyEdited: true }); },
     offerLabel: '$' + st.offer, offerDown: function () { set({ offer: Math.max(buyItem.lo - 2, st.offer - 1) }); }, offerUp: function () { set({ offer: Math.min(buyItem.price, st.offer + 1) }); },
     noSlots: slots.length === 0, slots: slots.map(function (s, n) { return { when: s.when, where: s.where, on: tf(st.slot === n), pick: function () { set({ slot: n }); } }; }),

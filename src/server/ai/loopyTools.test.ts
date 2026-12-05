@@ -2,7 +2,7 @@
 // validate its final draft, so these tests are where Loopy's safety guarantees are pinned down.
 
 import { describe, expect, it } from 'vitest';
-import { checkDraft, cheapestPathTool, findMeetupSlots, searchListings, type CatalogRow, type LoopyContext } from './loopyTools';
+import { bookSaving, checkDraft, cheapestPathTool, findMeetupSlots, pathOptions, searchListings, toolNote, type CatalogRow, type LoopyContext } from './loopyTools';
 
 const row = (id: string, over: Partial<CatalogRow>): CatalogRow => ({
   id, kind: 'used', title: id, cat: 'Dorm', course: null, price: 10, lo: 8, hi: 12, seller_name: 'Sam T.', seller_id: 's-' + id, ...over,
@@ -19,7 +19,7 @@ const ctx: LoopyContext = {
   ],
   books: { 'BIO 210': { lib: false, store: 142 } },
 };
-const good = { text: 'Hi Andre! I need this for BIO 210. Would you take $33? I’m free Tue, Dec 8 at 12:30 PM.', offer: 33, slot_key: '1-12' };
+const good = { text: 'Hi Andre! Would you take $33? That’s $109 less than the bookstore. I’m free Tue, Dec 8 at 12:30 PM.', offer: 33, slot_key: '1-12' };
 
 describe('search_listings', () => {
   it('matches every word, filters by kind, returns at most 8 rows cheapest first, without seller ids', () => {
@@ -37,6 +37,29 @@ describe('cheapest_path', () => {
   });
   it('says so for an unknown course', () => {
     expect(cheapestPathTool(ctx, { course: 'ART 101' })).toStrictEqual({ error: 'No bookstore data for that course.' });
+  });
+  it('counts the real ways to get the book: reserve (if any), a classmate copy (if any), the bookstore', () => {
+    expect(pathOptions(cheapestPathTool(ctx, { course: 'BIO 210' }))).toBe(2);
+    const onReserve = { ...ctx, books: { 'BIO 210': { lib: true, store: 142 } } };
+    expect(pathOptions(cheapestPathTool(onReserve, { course: 'BIO 210' }))).toBe(3);
+    expect(pathOptions(cheapestPathTool(ctx, { course: 'ART 101' }))).toBeNull();
+  });
+});
+
+describe('bookSaving', () => {
+  it('is the bookstore price minus the offer, for a textbook only', () => {
+    expect(bookSaving(ctx)).toBe(109);
+    expect(bookSaving({ ...ctx, listing: { ...bio, kind: 'used', course: null } })).toBeNull();
+    expect(bookSaving({ ...ctx, books: { 'BIO 210': { lib: false, store: 30 } } })).toBeNull();
+  });
+});
+
+describe('toolNote', () => {
+  it('summarises what the tools found, in one line', () => {
+    expect(toolNote({ options: 3, listings: null, slots: 2 })).toBe('Checked 3 options · found 2 shared times');
+    expect(toolNote({ options: null, listings: 1, slots: 1 })).toBe('Compared 1 listing · found 1 shared time');
+    expect(toolNote({ options: null, listings: null, slots: 0 })).toBe('No shared free time yet');
+    expect(toolNote({ options: null, listings: null, slots: null })).toBeNull();
   });
 });
 
@@ -60,7 +83,9 @@ describe('draft_message', () => {
     ['a BANNED word', { text: good.text + ' Can you throw in a vape?' }],
     ['a payment link', { text: good.text + ' Pay at https://pay.example.com' }],
     ['a phone number', { text: good.text + ' Text me at 212-555-0187.' }],
-    ['a message that is too long', { text: good.text + ' x'.repeat(260) }],
+    ['a message that is too long for the message box', { text: good.text + ' Could we meet by the lobby doors? I can bring exact cash and check the pages first.' }],
+    ['a textbook message without the bookstore saving', { text: 'Hi Andre! Would you take $33? I’m free Tue, Dec 8 at 12:30 PM.' }],
+    ['a dollar amount no tool returned', { text: good.text.replace('$109', '$120') }],
   ])('rejects %s', (_name, change) => {
     const r = checkDraft(ctx, { ...good, ...change });
     expect(r.ok).toBe(false);
