@@ -55,6 +55,16 @@ Approved exceptions to the frozen UI (nothing else): an invisible file input ove
 - User text reaches Claude only as data inside a tagged block in the user turn, never in the system prompt.
 - Every AI route checks the session, then the per-user rate limit (`ai_usage`), before calling Claude.
 
+## Readability
+
+This repository is open source, written for professors and students to read and learn from.
+- Every new file starts with a 2–4 line header comment: what it is for and how it fits the architecture.
+- Every exported function gets a JSDoc comment: purpose, params, return value, and any safety or security reason behind it.
+- Comments explain WHY (design choices, security reasons, tradeoffs), not what a line does.
+- Plain, descriptive names. No clever one-liners when a clear 3-line version exists.
+- Don't add comments to the ported screens in `src/screens` and `src/sheets` (the UI is frozen).
+- Applies to backend code: `src/server/**`, `src/app/api/**`, the logic files in `src/lib/`, `supabase/migrations/**`, `scripts/**`, `test/**`.
+
 ## Known issues & fixes
 
 Append an entry whenever you solve a problem that came up twice or would cost the next session time. Format: **Symptom** → cause → fix.
