@@ -8,12 +8,13 @@ import 'server-only';
 import * as z from 'zod';
 import { BANNED } from '@/lib/mock';
 import { cheapestPath, type BookInfo, type CheapestPath, type PathListing } from '@/lib/algo/cheapestPath';
+import { realCheapestPath, type NoCopies, type RealPath, type Sale } from '@/lib/algo/bookMatch';
 import type { Slot } from '@/lib/state';
 
 /** One Discover card as the tools see it (from the listing_cards view, read with the buyer's own RLS). */
 export type CatalogRow = {
   id: string; kind: string; title: string; cat: string; course: string | null; price: number; lo: number; hi: number;
-  seller_name: string; seller_id: string;
+  seller_name: string; seller_id: string; descr?: string;
 };
 
 /** Everything the tools may use. Loaded by the route before the loop starts; the tools never query. */
@@ -24,8 +25,12 @@ export type LoopyContext = {
   slots: Slot[];
   catalog: CatalogRow[];
   books: Record<string, BookInfo>;
-  /** Whether the demo sellers are on; off, the route leaves out books data and the cheapest_path tool. */
+  /** Whether the demo sellers are on; off, the route leaves out books data and cheapest_path uses real data only. */
   demoOn: boolean;
+  /** Past sales of real students' textbooks (real-only mode; empty while the demo sellers are on). */
+  sales: Sale[];
+  /** The demo sellers' profile ids: their listings never count as a real copy. */
+  demoSellers: string[];
 };
 
 /** The message draft Loopy hands back, after draft_message accepted it. */
@@ -81,13 +86,29 @@ export function cheapestPathTool(ctx: LoopyContext, input: z.infer<typeof Cheape
 }
 
 /**
- * How many real ways to get the book a cheapest_path result found: the library reserve (when the
- * book is on reserve), a classmate's copy (when there is one) and the bookstore (always).
- * @param result What cheapestPathTool returned.
- * @returns The count, or null when the course was unknown.
+ * cheapest_path in real-only mode: other students' live copies of the book, cheapest first, and a
+ * fair range from past StudioLoop sales. No bookstore or library numbers (unverified prototype data).
+ * The buyer's own listings and the demo sellers' never count as a copy.
+ */
+export function realCheapestPathTool(ctx: LoopyContext, input: z.infer<typeof CheapestInput>): RealPath | NoCopies | { error: string } {
+  const demo = new Set(ctx.demoSellers);
+  const copies = ctx.catalog.map((r) => ({
+    id: r.id, kind: r.kind, course: r.course, title: r.title, descr: r.descr ?? '', price: r.price, lo: r.lo, hi: r.hi,
+    seller: r.seller_name, mine: r.seller_id === ctx.buyerId, demo: demo.has(r.seller_id),
+  }));
+  return realCheapestPath(input.course, ctx.listing, copies, ctx.sales) ?? { error: 'Not a course code.' };
+}
+
+/**
+ * How many real ways to get the book a cheapest_path result found. With the demo on: the library
+ * reserve (when the book is on reserve), a classmate's copy (when there is one) and the bookstore
+ * (always). In real-only mode: the students' copies it found.
+ * @param result What cheapestPathTool or realCheapestPathTool returned.
+ * @returns The count, or null when the course was unknown or nobody sells the book.
  */
 export function pathOptions(result: object): number | null {
   if ('error' in result) return null;
+  if ('copies' in result) return (result as RealPath | NoCopies).copies.length || null;
   const path = result as CheapestPath;
   return (path.library.onReserve ? 1 : 0) + (path.classmate ? 1 : 0) + 1;
 }
@@ -119,7 +140,8 @@ export function findMeetupSlots(ctx: LoopyContext): object {
  * Safety: the offer must sit in the buy sheet's own range and match the buyer's chosen offer, the
  * slot must be one find_meetup_slots returned, every dollar amount must come from the listing or the
  * tools, and the text may not carry BANNED words, links or phone numbers (common scam vectors). For a
- * textbook it must state the saving against the bookstore, so the buyer sees what Loopy found.
+ * textbook it must state the saving against the bookstore, so the buyer sees what Loopy found (demo
+ * on); in real-only mode a "cheapest copy" claim must match what cheapest_path found.
  * /api/deals still runs the full Safety check when the message is sent.
  */
 export function checkDraft(ctx: LoopyContext, input: z.infer<typeof DraftInput>): { ok: true; draft: LoopyDraft } | { ok: false; problems: string[] } {
@@ -135,6 +157,9 @@ export function checkDraft(ctx: LoopyContext, input: z.infer<typeof DraftInput>)
   // Every dollar amount must come from the listing or the tools, so the message never states a price
   // Claude made up (or one a seller's description tried to plant).
   const allowed = groundedDollars(ctx, saving);
+  const real = listingPath(ctx);
+  // Real-only mode: "cheapest copy" is a claim the tools must back (the demo prompt never makes it).
+  if (!ctx.demoOn && /cheapest/i.test(text) && (!real || real.cheapest.id !== ctx.listing.id)) problems.push('This listing is not the cheapest copy on StudioLoop: leave that out.');
   for (const m of text.matchAll(DOLLARS)) {
     if (!allowed.has(Number(m[1]))) problems.push('$' + m[1] + ' is not a price from the listing or the tools: leave it out.');
   }
@@ -146,15 +171,30 @@ export function checkDraft(ctx: LoopyContext, input: z.infer<typeof DraftInput>)
   return { ok: true, draft: { text, offer: input.offer, slot_key: input.slot_key } };
 }
 
-// The dollar amounts a draft may state: the offer, the listing's price and fair range, and for a
-// textbook the bookstore price and the saving against it.
+// The dollar amounts a draft may state: the offer, the listing's price and fair range, for a textbook
+// the bookstore price and the saving against it (demo on), or the copies and fair range cheapest_path
+// finds for the listing's own book (real-only mode).
 function groundedDollars(ctx: LoopyContext, saving: number | null): Set<number> {
   const l = ctx.listing;
   const allowed = new Set([ctx.offer, l.price, l.lo, l.hi]);
   const book = l.course ? ctx.books[l.course] : undefined;
   if (book) allowed.add(book.store);
   if (saving !== null) allowed.add(saving);
+  const real = listingPath(ctx);
+  if (real) {
+    for (const c of real.copies) allowed.add(c.price);
+    for (const n of (real.fair + ' ' + real.copies.map((c) => c.fair).join(' ')).match(/\d+/g) ?? []) allowed.add(Number(n));
+  }
   return allowed;
+}
+
+// What real-only cheapest_path says about the opened textbook's own course; null with the demo on, for
+// anything that is not a textbook with a course, or when nobody else sells it.
+function listingPath(ctx: LoopyContext): RealPath | null {
+  const l = ctx.listing;
+  if (ctx.demoOn || l.kind !== 'book' || !l.course) return null;
+  const result = realCheapestPathTool(ctx, { course: l.course });
+  return 'cheapest' in result ? result : null;
 }
 
 /** What the tools found during one Loopy run; null for a tool Loopy did not call. */

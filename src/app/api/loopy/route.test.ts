@@ -147,9 +147,9 @@ describe('POST /api/loopy', () => {
   });
 
   // Real-only mode: bookstore and library numbers are unverified prototype data, so with the demo
-  // sellers switched off Loopy never sees them, never offers cheapest_path, and its prompt asks for no
-  // bookstore saving.
-  it('with the demo sellers off, gives Claude no bookstore or library data and no cheapest_path', async () => {
+  // sellers switched off Loopy never sees them and its prompt asks for no bookstore saving;
+  // cheapest_path works on real StudioLoop copies and sales only.
+  it('with the demo sellers off, gives Claude no bookstore or library data', async () => {
     db.tables.app_settings = [{ id: 1, show_demo_sellers: false }];
     const REAL = 'Hi Andre! Would you take $33? We’re both free Tue, Dec 8 at 12:30 PM.';
     const c = scriptedClaude([
@@ -164,7 +164,33 @@ describe('POST /api/loopy', () => {
     // "Library entrance, 2nd floor" is a real campus meetup spot; reserves and store prices must not appear.
     expect(all).not.toMatch(/bookstore|reserve|store_price|142|109/i);
     const first = c.requests[0] as { system: string; tools: { name: string }[] };
-    expect(first.tools.map((t) => t.name).sort()).toStrictEqual(['draft_message', 'find_meetup_slots', 'search_listings']);
+    expect(first.tools.map((t) => t.name).sort()).toStrictEqual(['cheapest_path', 'draft_message', 'find_meetup_slots', 'search_listings']);
+    expect(first.system).toContain('call cheapest_path for its course');
+  });
+
+  it('with the demo sellers off, cheapest_path finds real copies and past sales, never a demo seller’s', async () => {
+    db.tables.app_settings = [{ id: 1, show_demo_sellers: false }];
+    db.tables.profiles.push({ id: 'lee', user_id: 'u-lee', is_demo: false }, { id: 'maya', user_id: null, is_demo: true });
+    const copy = (id: string, price: number, seller_id: string, seller_name: string) => ({ ...db.tables.listing_cards[0], id, price, seller_id, seller_name, title: 'Biology Concepts and Connections 6th edition', descr: '' });
+    db.tables.listing_cards.push(copy('lee-copy', 31, 'lee', 'Lee P.'), copy('maya-copy', 20, 'maya', 'Maya L.'));
+    const sold = (id: string, seller_id: string) => ({ id, kind: 'book', course: 'BIO 210', title: 'Biology: Concepts and Connections 6e', descr: '', seller_id, status: 'sold' });
+    db.tables.listings = [sold('s1', 'lee'), sold('s2', 'lee'), sold('s3', 'maya')];
+    db.tables.deals = [{ listing_id: 's1', stage: 'done', price: 28 }, { listing_id: 's2', stage: 'done', price: 32 }, { listing_id: 's3', stage: 'done', price: 5 }];
+    const REAL = 'Hi Andre! Would you take $33? Others sold for $28. We’re both free Tue, Dec 8 at 12:30 PM.';
+    const c = scriptedClaude([
+      toolUse([['find_meetup_slots', {}], ['cheapest_path', { course: 'BIO 210' }]]),
+      toolUse([['draft_message', { text: REAL, offer: 33, slot_key: '1-12' }]]),
+      done,
+    ]);
+    setClaudeForTests(c.client);
+    const r = await call({ listing_id: 'bio', offer: 33 });
+    expect(r.body).toMatchObject({ source: 'claude', message: REAL, note: 'Checked 2 options · found 1 shared time' });
+    const result = JSON.stringify(c.requests[1]);
+    expect(result).toContain('Lee P.');
+    expect(result).toContain('2 past StudioLoop sales');
+    expect(result).not.toContain('Maya');
+    expect(result).not.toMatch(/bookstore|reserve|142/i);
+    expect(writesOutsideUsage()).toStrictEqual([]);
   });
 
   it('with the demo sellers off, a draft that cites the bookstore is sent back', async () => {

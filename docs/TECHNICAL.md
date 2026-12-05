@@ -211,7 +211,7 @@ The seeded demo sellers (`profiles.is_demo`) keep Discover lively for the demo, 
 update public.app_settings set show_demo_sellers = false where id = 1;  -- true brings them back
 ```
 
-The switch is a database row, not an env var, because RLS can read it: the `listings` read policy (migration `20261205220000_follows_demo_switch.sql`) hides demo sellers' listings from every API read, so Discover, `listing_cards` and Loopy's tools agree. Server code that reads with the admin key bypasses RLS, so it applies the switch itself: price comparisons leave out demo listings (`src/server/pricing.ts`, `src/server/demo.ts`), and `/api/deals` checks that the buyer can see the listing. With no listings at all, Discover says “Nothing here yet.” Both projects keep the switch on for now.
+The switch is a database row, not an env var, because RLS can read it: the `listings` read policy (migration `20261205220000_follows_demo_switch.sql`) hides demo sellers' listings from every API read, so Discover, `listing_cards` and Loopy's tools agree. Server code that reads with the admin key bypasses RLS, so it applies the switch itself: price comparisons leave out demo listings (`src/server/pricing.ts`, `src/server/demo.ts`), Loopy's real-only `cheapest_path` leaves out demo sellers' copies and sales (`realBookData()` in `src/server/ai/loopy.ts`), and `/api/deals` checks that the buyer can see the listing. With no listings at all, Discover says “Nothing here yet.” Both projects keep the switch on for now.
 
 **Follows.** “New from makers you follow” lists only makers you follow (`public.follows`), with their live listings, and is hidden when you follow nobody.
 
@@ -264,7 +264,7 @@ The loop runs in the Anthropic SDK's tool runner with `max_iterations: 5` and a 
 | Tool | Returns | Why it is code, not model |
 |---|---|---|
 | `find_meetup_slots` | Times both people are free, each at a campus spot, with a key | Free times are private (RLS); only the overlap leaves the server (`src/server/meetup.ts`) |
-| `cheapest_path` | Library reserve, the cheapest classmate copy, the bookstore's new price | Prices come from the database (`src/lib/algo/cheapestPath.ts`) |
+| `cheapest_path` | Demo on: library reserve, the cheapest classmate copy, the bookstore's new price. Demo off: other students' live copies of the same book (ISBN, else course + title + edition) and a fair range from past StudioLoop sales | Prices come from the database (`src/lib/algo/cheapestPath.ts`, `src/lib/algo/bookMatch.ts`); with the demo off, no bookstore or library number is ever used |
 | `search_listings` | Up to 8 matching live listings, cheapest first, without descriptions | Keeps results small and free of seller-written paragraphs |
 | `draft_message` | `ok`, or a list of problems to fix | The final check (`checkDraft`) |
 
@@ -273,7 +273,7 @@ The loop runs in the Anthropic SDK's tool runner with `max_iterations: 5` and a 
 - its offer equals the buyer's chosen offer and lies in the buy sheet's range;
 - the text says that offer as `$N`;
 - every dollar amount in it comes from the listing or the tools;
-- a textbook message states the saving against the bookstore;
+- a textbook message states the saving against the bookstore (demo on); with the demo off, it says “It’s the cheapest copy on StudioLoop.” only when `cheapest_path` found no cheaper copy;
 - its meetup slot is one `find_meetup_slots` returned;
 - it is 20 to 160 characters (the frozen message box shows about three lines);
 - it contains no banned words, links or phone numbers.

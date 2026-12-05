@@ -7,6 +7,7 @@ import 'server-only';
 
 import { betaZodTool } from '@anthropic-ai/sdk/helpers/beta/zod';
 import type { BookInfo } from '@/lib/algo/cheapestPath';
+import type { Sale } from '@/lib/algo/bookMatch';
 import type { LoopyRequest, Source } from '@/lib/ai/schemas';
 import { KL } from '@/lib/mock';
 import { adminSupabase } from '../supabase';
@@ -17,7 +18,7 @@ import { AiFallback, json, runClaude, type FallbackReason, type Session } from '
 import { EFFORT, MODELS } from './models';
 import { tagged } from './output';
 import {
-  checkDraft, cheapestPathTool, CheapestInput, DraftInput, findMeetupSlots, pathOptions, searchListings, SearchInput, SlotsInput,
+  checkDraft, cheapestPathTool, CheapestInput, DraftInput, findMeetupSlots, pathOptions, realCheapestPathTool, searchListings, SearchInput, SlotsInput,
   toolNote, type CatalogRow, type LoopyContext, type LoopyDraft, type ToolFindings,
 } from './loopyTools';
 
@@ -57,20 +58,21 @@ ${UNTRUSTED}`;
 
 /**
  * Loopy's instructions in real-only mode (the demo sellers switched off). The bookstore prices and
- * library reserves are the prototype's unverified numbers, so Loopy gets no cheapest_path tool, no
- * books data, and no bookstore saving to state: its one fact is the shared free time.
+ * library reserves are the prototype's unverified numbers, so Loopy gets no books data and no saving
+ * to state. cheapest_path works on real StudioLoop data only (other students' copies, past sales); its
+ * one fact is the shared free time, or for a textbook that is the cheapest copy, that it is.
  */
 export const LOOPY_SYSTEM_REAL_ONLY = `You are Loopy, the deal helper in StudioLoop, a campus marketplace for CUNY students. A buyer has opened a listing and chosen an offer. Draft their first message to the seller. You only draft: the buyer reviews it and sends it themselves.
 
 How to work:
-1. Call find_meetup_slots.
+1. Call find_meetup_slots. For a textbook, also call cheapest_path for its course, in the same turn.
 2. Call draft_message once with the message. If it returns problems, fix them and call it again.
 3. Then stop. Use search_listings only when comparing prices would really help.
 
 The message:
 - Written as the buyer, in the first person, friendly and short: two or three sentences, under 150 characters so it fits the message box on a phone.
 - Greet the seller by first name. State the buyer's offer exactly as $N. Propose the first meetup slot's time, written like "Tue, Dec 8 at 12:30 PM", and pass its key. Leave out the spot: the sheet shows it.
-- Include exactly one concrete fact from the tool results: that you're both free then, as "We’re both free Tue, Dec 8 at 12:30 PM."
+- Include exactly one concrete fact from the tool results: that you're both free then, as "We’re both free Tue, Dec 8 at 12:30 PM." For a textbook that cheapest_path lists as the cheapest copy (thisListing on the cheapest one), you may say that instead: "It’s the cheapest copy on StudioLoop."
 - Use typographic apostrophes (I’m, don’t), like the example.
 - Only state dollar amounts that come from the listing or the tools. Never invent facts about the item or its price elsewhere. Meetups stay at campus spots. No links, phone numbers or payment requests.
 
@@ -85,7 +87,8 @@ ${UNTRUSTED}`;
  * @returns LoopyResponse (200), or 404 / 409 / 400 for an unknown listing, a missing profile or an
  *   offer outside the buy sheet's range.
  * Security: listings, catalog and books are read with the buyer's own client (RLS applies); only the
- * meetup overlap uses the admin client, and returns the overlap, never the seller's calendar.
+ * meetup overlap uses the admin client, and returns the overlap, never the seller's calendar; and in
+ * real-only mode the past textbook sales, of which cheapest_path returns only a price range.
  */
 export async function askLoopy(session: Session, req: LoopyRequest): Promise<Response> {
   const loaded = await loadContext(session, req);
@@ -106,12 +109,21 @@ export async function askLoopy(session: Session, req: LoopyRequest): Promise<Res
         return JSON.stringify(findMeetupSlots(ctx));
       },
     }),
-    betaZodTool({
+    ctx.demoOn ? betaZodTool({
       name: 'cheapest_path', inputSchema: CheapestInput,
       description: 'For a course code: whether the library has the book on reserve (free), the cheapest classmate copy on StudioLoop, and the bookstore’s new price.',
       run: (input) => {
         used.push('cheapest_path');
         const result = cheapestPathTool(ctx, input);
+        found.options = pathOptions(result) ?? found.options;
+        return JSON.stringify(result);
+      },
+    }) : betaZodTool({
+      name: 'cheapest_path', inputSchema: CheapestInput,
+      description: 'For a course code: other CUNY students’ live copies of the same book on StudioLoop, cheapest first, and its fair range from past StudioLoop sales.',
+      run: (input) => {
+        used.push('cheapest_path');
+        const result = realCheapestPathTool(ctx, input);
         found.options = pathOptions(result) ?? found.options;
         return JSON.stringify(result);
       },
@@ -138,8 +150,6 @@ export async function askLoopy(session: Session, req: LoopyRequest): Promise<Res
       },
     }),
   ];
-  // Real-only mode: cheapest_path rests on the bookstore and library numbers, which are demo data.
-  const tools = ctx.demoOn ? allTools : allTools.filter((t) => t.name !== 'cheapest_path');
 
   const r = await runClaude<LoopyDraft | null>({
     route: 'loopy',
@@ -151,7 +161,7 @@ export async function askLoopy(session: Session, req: LoopyRequest): Promise<Res
         max_iterations: MAX_ROUNDS,
         output_config: { effort: EFFORT.loopy },
         system: ctx.demoOn ? LOOPY_SYSTEM : LOOPY_SYSTEM_REAL_ONLY,
-        tools,
+        tools: allTools,
         messages: [{ role: 'user', content: briefing(ctx) }],
       }, { signal });
       if (final.stop_reason === 'refusal') throw new AiFallback('refusal');
@@ -201,10 +211,38 @@ async function loadContext({ sb, uid }: Session, req: LoopyRequest): Promise<Loa
   if (l.seller_id === buyerId) return { error: 'own_listing', status: 409 };
   if (req.offer < Math.max(1, l.lo - 2) || req.offer > l.price) return { error: 'offer_out_of_range', status: 400 };
 
-  const slots = await meetupSlots(adminSupabase(), buyerId, l.seller_id).catch(() => []);
+  const admin = adminSupabase();
+  const [slots, real] = await Promise.all([
+    meetupSlots(admin, buyerId, l.seller_id).catch(() => []),
+    demoOn ? { sales: [], demoSellers: [] } : realBookData(admin, l.kind === 'book'),
+  ]);
   // The bookstore and library numbers are the prototype's, unverified: demo data, used only while the
   // demo sellers are on. Without them no tool result, saving or allowed dollar amount can cite them.
   const bookMap: Record<string, BookInfo> = {};
   if (demoOn) for (const b of books.data ?? []) bookMap[b.course as string] = { lib: !!b.on_reserve, store: Number(b.store_price) };
-  return { ctx: { listing: l, offer: req.offer, buyerId, slots, catalog: (catalog.data ?? []) as unknown as CatalogRow[], books: bookMap, demoOn } };
+  return { ctx: { listing: l, offer: req.offer, buyerId, slots, catalog: (catalog.data ?? []) as unknown as CatalogRow[], books: bookMap, demoOn, ...real } };
+}
+
+type Admin = ReturnType<typeof adminSupabase>;
+
+// Real-only cheapest_path data: the demo sellers' ids (their listings are never a real copy) and, for a
+// textbook, past sales of real students' textbooks (the listing that sold and the price its deal closed
+// at). Read with the admin client because deals are private to their two people; the tool returns only
+// the price range, never who bought or sold. A failed read leaves the data out rather than failing the draft.
+async function realBookData(admin: Admin, isBook: boolean): Promise<{ sales: Sale[]; demoSellers: string[] }> {
+  const demo = await admin.from('profiles').select('id').eq('is_demo', true);
+  const demoSellers = (demo.data ?? []).map((p) => p.id as string);
+  if (!isBook || demo.error) return { sales: [], demoSellers };
+  const sold = await admin.from('listings').select('id, kind, course, title, descr, seller_id').eq('kind', 'book').eq('status', 'sold').limit(500);
+  const books = (sold.data ?? []).filter((b) => !demoSellers.includes(b.seller_id as string));
+  if (sold.error || books.length === 0) return { sales: [], demoSellers };
+  const deals = await admin.from('deals').select('listing_id, price').eq('stage', 'done').in('listing_id', books.map((b) => b.id));
+  if (deals.error) return { sales: [], demoSellers };
+  const byId = new Map(books.map((b) => [b.id as string, b]));
+  const sales: Sale[] = [];
+  for (const d of deals.data ?? []) {
+    const b = byId.get(d.listing_id as string);
+    if (b && d.price) sales.push({ id: b.id as string, kind: 'book', course: b.course as string | null, title: b.title as string, descr: b.descr as string, price: Number(d.price) });
+  }
+  return { sales, demoSellers };
 }
