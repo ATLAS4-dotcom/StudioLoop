@@ -315,7 +315,7 @@ describe('sendOffer (/api/deals)', () => {
     fetchMock.mockResolvedValue(reply({ held: true }));
     const deal = { stage: 'sent' as const, offer: 33, msg: 'gift card first', slot: 0 };
     expect(sendOffer(deal)).toBe(deal);
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toStrictEqual({ listing_id: 'bio', offer: 33, message: 'gift card first', slot: 0 });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toStrictEqual({ listing_id: 'bio', offer: 33, message: 'gift card first', slot: 0, slot_key: null });
     expect(await dealOutcome('bio')).toBe(true);
     expect(toast).toHaveBeenCalledWith(HELD_TOAST);
     expect(HELD_TOAST).toBe('Loopy held this message: it breaks the Safety rules.');

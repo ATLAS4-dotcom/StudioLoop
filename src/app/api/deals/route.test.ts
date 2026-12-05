@@ -42,8 +42,8 @@ const call = async (body: unknown) => {
 };
 const rows = (t: string) => db.writes.filter((w) => w.table === t).map((w) => w.row);
 
-beforeEach(() => { db = seed(); ctx.db = db.client; ctx.uid = 'u1'; ctx.email = 'ana.perez@login.cuny.edu'; vi.spyOn(console, 'warn').mockImplementation(() => {}); });
-afterEach(() => { setClaudeForTests(null); vi.restoreAllMocks(); });
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-05T15:00:00Z')); db = seed(); ctx.db = db.client; ctx.uid = 'u1'; ctx.email = 'ana.perez@login.cuny.edu'; vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+afterEach(() => { setClaudeForTests(null); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe('POST /api/deals', () => {
   it('401 without a session; nothing written', async () => {
@@ -74,6 +74,17 @@ describe('POST /api/deals', () => {
     ]);
     expect(rows('deals')[0]).toMatchObject({ listing_id: 'bio', buyer_id: 'buyer', seller_id: 'andre', stage: 'sent', offer: 33, msg: MSG });
     expect(rows('messages')[0]).toMatchObject({ sender_id: 'buyer', body: MSG, verdict: 'allow', source: 'claude', held: false });
+  });
+
+  it('stores the chosen slot by key with its real date, and refuses a slot the calendars don’t share', async () => {
+    setClaudeForTests(scriptedClaude([ALLOW, ALLOW]).client);
+    const r = await call({ listing_id: 'bio', offer: 33, message: MSG, slot: 0, slot_key: '2-13' });
+    expect(r.status).toBe(200);
+    expect(rows('deals')[0]).toMatchObject({ slot: 1, slot_key: '2-13', meet_on: '2026-12-09' });
+    db.tables.deals = [];
+    const bad = await call({ listing_id: 'bio', offer: 33, message: MSG, slot_key: '4-15' });
+    expect(bad.status).toBe(409);
+    expect(bad.body.error).toBe('slot_unavailable');
   });
 
   it('a scam message is held: the seller gets the offer without it', async () => {

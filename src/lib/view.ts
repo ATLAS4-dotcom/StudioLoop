@@ -8,7 +8,7 @@
 // Slice 4: studio (studio, post flow, posted, manage, settings, sign out) and the profile photo sheet.
 
 import { BANNED, DAYS, DEMO_CODE, HOURS, ICON, INTERESTS, KB, KL, LADDER, LOGIN_RE, MAJORS, SAMPLE_PHOTO, SCHOOLS, SPOTS, WHY, type IconKey, type Item, type Kind } from './mock';
-import { codeFrom, demoSellersOn, fallbackListing, followedMakers, getDealsStatus, listingsFailed, retryDeals, retryListings, getDraft, getListings, getStudio, hasPostPhoto, hasVerifiedEmail, heldUntilVerified, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, NO_PHOTO_TOAST, photoFor, postPhotoUrl, publishListing, removePostPhoto, retryStudio, saveFollow, sendOffer, studioMg } from './api';
+import { codeFrom, demoSellersOn, fallbackListing, followedMakers, getDealsStatus, getSlots, listingsFailed, retryDeals, retryListings, getDraft, getListings, getStudio, hasPostPhoto, hasVerifiedEmail, heldUntilVerified, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, NO_PHOTO_TOAST, photoFor, postPhotoUrl, publishListing, removePostPhoto, retryStudio, saveFollow, sendOffer, studioMg } from './api';
 import { demoSellers } from './algo/seed';
 import { collegeProvedBy } from './algo/cunyEmail';
 import { backendConfigured } from './supabase/configured';
@@ -95,8 +95,11 @@ export function view(st: State, a: Actions) {
   const it0 = a.item(st.item) || fallbackListing();
   const dealFor = function (id: string) { return st.deals[id] || null; };
   // ---------- deals ----------
-  const slots = a.slotsFor(st.free);
-  const slotOf = function (d: Deal | null) { return (d && d.slots && d.slots[d.slot || 0]) || slots[0] || { when: 'Wed, Dec 9 · 12:30 PM', where: SPOTS[0] }; };
+  // With a backend the buy sheet's slots come from the server (real calendars, real dates), and a deal
+  // shows the slot stored with it; never the prototype's sample time.
+  const slots = a.slotsFor(st.free, st.item);
+  const slotsLoading = backendConfigured() && getSlots(st.item) === null;
+  const slotOf = function (d: Deal | null) { return (d && d.slots && d.slots[d.slot || 0]) || (backendConfigured() ? { when: '', where: '' } : slots[0] || { when: 'Wed, Dec 9 · 12:30 PM', where: SPOTS[0] }); };
   // Real-only mode: Leo's offer, Nia's deal and Maya's custom order are the prototype's sample people, so
   // they show only while the demo sellers are switched on (always without a backend). Every other row is
   // one of your real deals; one whose listing isn't loaded (hidden or gone) is left out rather than crash.
@@ -244,9 +247,10 @@ export function view(st: State, a: Actions) {
     loopyNote: st.buyEdited ? loopyNote(buyItem.id, st.offer) : '',
     buyMsg: st.buyEdited ? st.buyMsg : defaultMsg, setBuyMsg: function (e: ValEvent) { set({ buyMsg: e.target.value, buyEdited: true }); },
     offerLabel: '$' + st.offer, offerDown: function () { set({ offer: Math.max(buyItem.lo - 2, st.offer - 1) }); }, offerUp: function () { set({ offer: Math.min(buyItem.price, st.offer + 1) }); },
-    noSlots: slots.length === 0, slots: slots.map(function (s, n) { return { when: s.when, where: s.where, on: tf(st.slot === n), pick: function () { set({ slot: n }); } }; }),
+    noSlots: slots.length === 0 && !slotsLoading, slots: slots.map(function (s, n) { return { when: s.when, where: s.where, on: tf(st.slot === n), pick: function () { set({ slot: n }); } }; }),
     sendBuy: function () {
       if (!hasVerifiedEmail()) { a.requireEmail('offer'); return; }
+      if (slots.length === 0) { return; }
       const id = buyItem.id, off = st.offer, msg = st.buyEdited ? st.buyMsg : defaultMsg;
       a.setDeal(id, sendOffer({ stage: 'sent', offer: off, msg: msg, slots: slots, slot: st.slot }));
       set({ sheet: '', screen: 'loopy', ds: 'populated' }); a.mark('send'); a.say('Sent to ' + buyItem.seller.split(' ')[0] + '. Approved by you.');

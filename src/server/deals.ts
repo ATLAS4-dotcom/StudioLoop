@@ -10,6 +10,7 @@ import { adminSupabase } from './supabase';
 import { classify } from './ai/safety';
 import { json, type Session } from './ai/guard';
 import { meetupSlots } from './meetup';
+import { weekDates } from '@/lib/algo/slots';
 
 /** What /api/deals returns. held: Safety blocked the message, so the seller got the offer without it. */
 export type DealResponse = {
@@ -46,11 +47,19 @@ export async function createDeal({ sb, uid, aiOff }: Session, req: DealRequest):
   // The buy sheet's own bounds: $2 under the fair low, up to the asking price.
   if (req.offer < Math.max(1, l.data.lo - 2) || req.offer > l.data.price) return json({ error: 'offer_out_of_range' }, 400);
 
+  const week = weekDates(new Date());
   const [v, slots] = await Promise.all([
     classify(req.message, 'message', 'deals', { skipClaude: aiOff }),
-    meetupSlots(admin, buyerId, l.data.seller_id).catch(() => [] as Slot[]),
+    meetupSlots(admin, buyerId, l.data.seller_id, week).catch(() => [] as Slot[]),
   ]);
   const held = v.verdict === 'block';
+  // The slot by key (F4): it must be one both calendars still share; a stale or made-up key is refused.
+  let slot = Math.min(req.slot, Math.max(0, slots.length - 1));
+  if (req.slot_key) {
+    slot = slots.findIndex((s) => s.key === req.slot_key);
+    if (slot < 0) return json({ error: 'slot_unavailable' }, 409);
+  }
+  const slotKey = slots[slot]?.key ?? null;
 
   // An offer that waited past 72 h no longer counts as open, so it must not block this one.
   await admin.rpc('expire_deals');
@@ -58,7 +67,8 @@ export async function createDeal({ sb, uid, aiOff }: Session, req: DealRequest):
   // and its guard (private.deal_guard) sets the seller, the stage and the 72-hour expiry itself.
   const deal = await admin.from('deals').insert({
     listing_id: req.listing_id, buyer_id: buyerId, seller_id: l.data.seller_id, stage: 'sent', offer: req.offer,
-    msg: held ? null : req.message, slots, slot: Math.min(req.slot, Math.max(0, slots.length - 1)),
+    msg: held ? null : req.message, slots, slot,
+    slot_key: slotKey, meet_on: slotKey ? week.iso[Number(slotKey.split('-')[0])] : null,
   }).select('id').single();
   if (deal.error?.code === '23505') return json({ error: 'deal_open' }, 409);
   if (deal.error?.message?.startsWith('deal_')) return json({ error: 'sold' }, 409);

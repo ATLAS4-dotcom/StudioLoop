@@ -72,8 +72,11 @@ export const DealRequest = z.object({
   listing_id: z.string().min(1).max(64),
   offer: dollars,
   message: z.string().trim().min(1).max(1000),
-  // Index into the meetup slots the buy sheet showed (st.slot).
+  // Index into the meetup slots the buy sheet showed (st.slot); the pure demo's only way to say which.
   slot: z.number().int().min(0).max(9).default(0),
+  // The chosen slot's free-grid key ("day-hour"), from /api/slots (B2, F4): the server stores the slot by
+  // key and date, so a different list on the server can never swap the meetup for another one.
+  slot_key: z.string().regex(/^[0-4]-1[0-5]$/).nullable().optional(),
 });
 export type DealRequest = z.infer<typeof DealRequest>;
 

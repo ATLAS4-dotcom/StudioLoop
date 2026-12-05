@@ -4,9 +4,10 @@
 import { DRAFTS, SELLER_FREE, type Item } from './mock';
 import { overlapSlots } from './algo/slots';
 import {
-  canResend, getDraft, getListing, holdUntilVerified, requestCode, requestDraft, resendCode as resendCodeNow, restoreAccount, RESEND_MS, saveDeal, saveListing, SEND_FAILED_TOAST, signOutAccount, studioMg, takeAfterVerify, verifyCode,
+  canResend, getDraft, getSlots, getListing, holdUntilVerified, requestCode, requestDraft, resendCode as resendCodeNow, restoreAccount, RESEND_MS, saveDeal, saveListing, SEND_FAILED_TOAST, signOutAccount, studioMg, takeAfterVerify, verifyCode,
 } from './api';
 import { view } from './view';
+import { backendConfigured } from './supabase/configured';
 import { collegeProvedBy } from './algo/cunyEmail';
 import { initialState, type Deal, type Mg, type Screen, type Slot, type State } from './state';
 import type { Store } from './store';
@@ -17,11 +18,14 @@ export function item(id: string): Item | undefined {
 }
 
 /**
- * The prototype's slotsFor(): the demo seller's free hours that you share, for the buy sheet.
- * @param free Your free grid.
- * @returns At most two slots; the logic lives in algo/slots.ts so the server computes the same ones.
+ * The prototype's slotsFor(): the meetup slots you share with a listing's seller, for the buy sheet.
+ * @param free Your free grid (used only without a backend).
+ * @param listingId The listing; with a backend its slots come from the server (loadSlots), because the
+ *   seller's free hours are private. Without one, the prototype's sample seller hours (SELLER_FREE).
+ * @returns At most two slots; none while the server has not answered yet.
  */
-export function slotsFor(free: State['free']): Slot[] {
+export function slotsFor(free: State['free'], listingId?: string): Slot[] {
+  if (backendConfigured()) return (listingId && getSlots(listingId)) || [];
   return overlapSlots(free, SELLER_FREE);
 }
 

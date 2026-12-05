@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { DATES, HOURS, SELLER_FREE, SPOTS } from '../mock';
 import { initialState } from '../state';
 import { slotsFor } from '../actions';
-import { isSlotKey, overlapSlots, slotWhen, type FreeMap } from './slots';
+import { byDate, isSlotKey, overlapSlots, slotWhen, weekDates, type FreeMap } from './slots';
 
 // Verbatim copy of slotsFor() from design/Final-P0.dc.html (before the refactor), as the reference.
 function prototypeSlotsFor(free: FreeMap) {
@@ -74,5 +74,43 @@ describe('slotWhen', () => {
     expect(isSlotKey('5-15')).toBe(false);
     expect(isSlotKey('1-24')).toBe(false);
     expect(isSlotKey('1-')).toBe(false);
+  });
+});
+
+describe('weekDates (real meetup dates, New York time)', () => {
+  it('from a Saturday: next Monday to Friday, in order', () => {
+    const w = weekDates(new Date('2026-12-05T15:00:00Z'));
+    expect(w.labels).toStrictEqual(['Mon, Dec 7', 'Tue, Dec 8', 'Wed, Dec 9', 'Thu, Dec 10', 'Fri, Dec 11']);
+    expect(w.iso[0]).toBe('2026-12-07');
+    expect(w.order).toStrictEqual([0, 1, 2, 3, 4]);
+  });
+
+  it('never today: on a Wednesday, Wednesday is next week’s', () => {
+    const w = weekDates(new Date('2026-12-09T15:00:00Z'));
+    expect(w.labels[2]).toBe('Wed, Dec 16');
+    expect(w.order).toStrictEqual([3, 4, 0, 1, 2]);
+  });
+
+  it('uses New York’s date, not UTC’s: Friday 9 PM in New York is already Saturday in UTC', () => {
+    const w = weekDates(new Date('2026-12-12T02:00:00Z')); // Fri, Dec 11, 9 PM EST
+    expect(w.labels[0]).toBe('Mon, Dec 14');
+    expect(w.labels[4]).toBe('Fri, Dec 18'); // not tonight's Friday
+  });
+
+  it('crosses a month, a year and the end of daylight time cleanly', () => {
+    expect(weekDates(new Date('2026-12-30T15:00:00Z')).labels).toStrictEqual(['Mon, Jan 4', 'Tue, Jan 5', 'Wed, Jan 6', 'Thu, Dec 31', 'Fri, Jan 1']);
+    expect(weekDates(new Date('2026-10-31T15:00:00Z')).iso).toStrictEqual(['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06']);
+  });
+
+  it('byDate puts the soonest shared hour first and drops bad keys', () => {
+    const w = weekDates(new Date('2026-12-09T15:00:00Z'));
+    expect(byDate(['0-12', '3-14', '3-10', '2-11', 'x'], w)).toStrictEqual(['3-10', '3-14', '0-12', '2-11']);
+  });
+
+  it('overlapSlots labels with the dates it is given', () => {
+    const w = weekDates(new Date('2026-12-09T15:00:00Z'));
+    expect(overlapSlots({ '3-10': 1 }, ['3-10'], ['Library entrance, 2nd floor'], 2, w.labels)).toStrictEqual([
+      { key: '3-10', when: 'Thu, Dec 10 · 10:30 AM', where: 'Library entrance, 2nd floor' },
+    ]);
   });
 });

@@ -5,7 +5,7 @@
 // has, or shows its own error state (never sample data posing as real data).
 
 import { BANNED, DRAFTS, ITEMS, type Draft, type Item, type Kind } from './mock';
-import type { Deal, Mg, Posted, State } from './state';
+import type { Deal, Mg, Posted, Slot, State } from './state';
 import type { DealRequest, ListingRequest } from './ai/schemas';
 import { dealPatchToRow, mgToListingRow, rowToDeal, rowToItem, withReputation, type DealPatchRow, type DealRow, type ListingCardRow, type Reputation } from './algo/rows';
 import { averageRating, dealCounts, rowToStudioWork, type StudioRow, type StudioWork } from './algo/studio';
@@ -287,6 +287,41 @@ export function followedMakers(following: string[]): { makerId: string; name: st
   return out;
 }
 
+// ---------- meetup slots (B2) ----------
+// The slots you share with each listing's seller, from /api/slots (both calendars are private, so only
+// the server can compute the overlap). Real dates, soonest first, each with its key.
+const slotCache = new Map<string, Slot[]>();
+
+/**
+ * The buy sheet's meetup slots for a listing, as last loaded.
+ * @param listingId The listing.
+ * @returns The slots (possibly none), or null until loadSlots() has answered for this listing.
+ */
+export function getSlots(listingId: string): Slot[] | null {
+  return slotCache.get(listingId) ?? null;
+}
+
+/**
+ * Loads the slots you share with a listing's seller (App.tsx calls it when an item page or the buy
+ * sheet opens, so a change to your free times shows the next time). A failed request counts as no
+ * shared slot: the buy sheet then shows its own "share no free hours yet" card and cannot send.
+ * @param listingId The listing.
+ * @returns A promise that settles once the cache is updated.
+ */
+export async function loadSlots(listingId: string): Promise<void> {
+  if (!browserSupabase() || !listingId) return;
+  let slots: Slot[] = [];
+  try {
+    const r = await fetch('/api/slots?listing_id=' + encodeURIComponent(listingId), { signal: AbortSignal.timeout(8000) });
+    const body = r.ok ? ((await r.json()) as { slots?: Slot[] }) : null;
+    slots = Array.isArray(body?.slots) ? body.slots : [];
+  } catch {
+    slots = [];
+  }
+  slotCache.set(listingId, slots);
+  listener?.rerender();
+}
+
 // ---------- your deals (T9) ----------
 // Listings on Discover whose seller is a real student (not a demo seller), from the last loadListings().
 let realSellerListings = new Set<string>();
@@ -384,7 +419,8 @@ export function sendOffer(deal: Deal): Deal {
   const st = listener?.get();
   const it = st && (getListing(st.item) || fallbackListing());
   if (it && deal.msg && browserSupabase()) {
-    const req: DealRequest = { listing_id: it.id, offer: deal.offer, message: deal.msg, slot: deal.slot ?? 0 };
+    // The slot by key (F4): the server checks it is still one both calendars share.
+    const req: DealRequest = { listing_id: it.id, offer: deal.offer, message: deal.msg, slot: deal.slot ?? 0, slot_key: deal.slots?.[deal.slot ?? 0]?.key ?? null };
     const id = it.id;
     dealOutcomes[id] = postJson<{ held: boolean }>('/api/deals', req, 8000, true).then(function (r) {
       const held = !!r && r.held === true;

@@ -64,7 +64,9 @@ beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', 'pk');
   user = null;
   accountReply = { profile: null, free: [] };
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(accountReply), { status: 200 })));
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(String(url).startsWith('/api/slots')
+    ? { slots: [{ key: '1-12', when: 'Tue, Dec 8 · 12:30 PM', where: 'Library entrance, 2nd floor' }] } // B2: the buy sheet's slots come from the server
+    : accountReply), { status: 200 })));
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   scriptAuth();
 });
@@ -275,6 +277,7 @@ describe('verified email first: publishing and offering (T5)', () => {
   it('Send on the buy sheet waits for Verify too, then sends the same offer', async () => {
     user = { id: 'anon-2', is_anonymous: true };
     const { v, get, set, flush, runTimers } = await app({ signed: true, screen: 'item', item: 'bio', sheet: 'buy', offer: 31, slot: 0 });
+    await (await import('./api')).loadSlots('bio');
     v().sendBuy();
     expect(get()).toMatchObject({ screen: 'create', sheet: '', offer: 31 });
     expect(v().detourNote).toBe('Verify your CUNY email to continue. Your offer is saved.');

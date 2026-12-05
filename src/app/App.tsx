@@ -8,7 +8,7 @@ import { StoreProvider, useStore } from '@/lib/store';
 import { makeActions } from '@/lib/actions';
 import { view } from '@/lib/view';
 import {
-  currentProfileId, fallbackListing, loadDeals, loadFollows, loadListings, loadStudio, loopyDraft, pendingFollows, resetPost, setApiListener, showLoopyDraft, shownLoopyDraft, syncAccount,
+  currentProfileId, fallbackListing, loadDeals, loadSlots, loadFollows, loadListings, loadStudio, loopyDraft, pendingFollows, resetPost, setApiListener, showLoopyDraft, shownLoopyDraft, syncAccount,
 } from '@/lib/api';
 import { mergeFollows } from '@/lib/followQueue';
 import type { State } from '@/lib/state';
@@ -46,6 +46,12 @@ import { PhotoSheet } from '@/sheets/PhotoSheet';
 import { RateSheet } from '@/sheets/RateSheet';
 
 // preview: the app was opened from a development start URL, so the account sync only reads (see syncAccount).
+/** The listing whose meetup slots the screen needs (item page or buy sheet, signed in), or ''. */
+function signedItemFor(s: State): string {
+  if (!backendConfigured() || !s.signed) return '';
+  return s.screen === 'item' || s.sheet === 'buy' ? s.item : '';
+}
+
 function Phone({ preview }: { preview: boolean }) {
   const { state, get, set, later, clearTimers } = useStore();
   const a = useMemo(() => makeActions({ get, set, later, clearTimers }), [get, set, later, clearTimers]);
@@ -97,13 +103,21 @@ function Phone({ preview }: { preview: boolean }) {
     void loopyDraft(listing.id, start.offer).then((draft) => {
       const now = get();
       if (!current || !draft || now.sheet !== 'buy' || now.buyEdited || now.offer !== draft.offer) return;
-      const slotIndex = draft.slot_key === null ? now.slot : a.slotsFor(now.free).findIndex((s) => s.key === draft.slot_key);
+      const slotIndex = draft.slot_key === null ? now.slot : a.slotsFor(now.free, start.item).findIndex((s) => s.key === draft.slot_key);
       if (slotIndex < 0) return;
       showLoopyDraft(listing.id, draft);
       set({ buyMsg: draft.message, buyEdited: true, slot: slotIndex });
     });
     return () => { current = false; };
   }, [sheet, item, get, set, a]);
+
+  // Backend B2: the meetup slots you share with the seller come from the server (both calendars are
+  // private), loaded when an item page or the buy sheet opens and again after you edit your free times.
+  const slotsFor = signedItemFor(state);
+  const { free: freeGrid } = state;
+  useEffect(() => {
+    if (slotsFor) void loadSlots(slotsFor);
+  }, [slotsFor, freeGrid]);
 
   // Backend: Loopy's message states one offer (and, for a textbook, the saving at that offer). When the
   // buyer changes the offer, an untouched Loopy message goes back to the prototype's template, which
