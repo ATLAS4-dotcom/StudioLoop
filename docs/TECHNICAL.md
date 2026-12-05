@@ -30,7 +30,7 @@ flowchart LR
   end
 
   subgraph Server["Next.js server on Vercel"]
-    PX["proxy.ts<br/>refreshes the session for /api"] --> RT["Route handlers<br/>/api/draft, /api/safety, /api/loopy<br/>/api/deals, /api/deals/action, /api/slots, /api/listings"]
+    PX["proxy.ts<br/>refreshes the session for /api"] --> RT["Route handlers<br/>/api/draft, /api/safety, /api/loopy<br/>/api/deals, /api/deals/action, /api/slots, /api/listings, /api/questions"]
     RT --> GD["guard.ts<br/>session, then rate limit"]
     GD --> RC["runClaude<br/>deadline, zod check, fallback"]
     RC --> CL["Claude API<br/>Haiku 5.5: Safety<br/>Opus 5.5: drafts, Loopy"]
@@ -186,6 +186,8 @@ RLS (row-level security) is a Postgres feature: every query a browser makes thro
 | `listings` | read live, not-in-review listings (a demo seller's only while `show_demo_sellers` is on) and your own; update `price`, `status`, `mto` of your own; delete your own | `/api/listings` inserts, after Safety |
 | `deals` | read deals you are in; no insert, update or delete | `/api/deals` inserts, after Safety; every later step goes through `/api/deals/action` → `public.deal_step()` (service role only) |
 | `messages` | read messages in your deals; held ones only if you sent them | `/api/deals`, after Safety |
+| `questions` | read threads you asked; the seller reads them unless Safety held the first question | `/api/questions`, after Safety |
+| `question_messages` | read messages in your threads; held ones only if you sent them | `/api/questions`, after Safety |
 | `free_times` | read, add and remove your own only | — (overlap computed on the server) |
 | `ratings` | read | `public.deal_step()`, when the buyer rates a finished deal |
 | `ai_usage` | read your own | server only (`guard.ts`) |
@@ -203,7 +205,7 @@ There are no passwords. A student types a CUNY address, Supabase Auth emails a 6
 - **The email is written by the database, not the browser.** The browser has no right to write `profiles.cuny_email`. A trigger (`profiles_verified_email`, migration `20261205210000_email_signin.sql`) fills it in on every profile save from the `email` claim of the user's JWT. Supabase signs that token, so a user can't edit the claim the way they can edit `user_metadata`. The trigger runs with the caller's rights (no `security definer`), in a `private` schema the Data API doesn't expose.
 - **What an address proves.** Only the BMCC student domains prove a college, so only they set `college_verified` (and only while the profile says BMCC). `@login.cuny.edu` and `@cuny.edu` prove someone is at CUNY, not which college, so the About you screen says "CUNY verified" instead of "Verified" (`collegeProvedBy` in `src/lib/algo/cunyEmail.ts`).
 - **Restoring an account.** Private profile columns can't be read through the API, not even your own, so after a code (or a reload) `GET /api/account` returns the caller's own onboarding answers and free times. It checks the session with `getClaims()` and filters by that user id (`src/server/account.ts`).
-- **Publishing and offering need the verified email.** `/api/listings` and `/api/deals` answer `401 email_required` to an anonymous session, or to one whose token has no CUNY email, before the rate limit and before any Claude call (`guard(…, { savesData: true })`, `verifiedCunyEmail()` in `src/lib/algo/cunyEmail.ts`). The app checks first (`hasVerifiedEmail()`): Publish or Send takes such a student to Create, keeps the draft or offer in state, and finishes it after Verify. An anonymous session can still browse and get Loopy's drafts.
+- **Publishing, offering and asking need the verified email.** `/api/listings`, `/api/deals` and `/api/questions` answer `401 email_required` to an anonymous session, or to one whose token has no CUNY email, before the rate limit and before any Claude call (`guard(…, { savesData: true })`, `verifiedCunyEmail()` in `src/lib/algo/cunyEmail.ts`). The app checks first (`hasVerifiedEmail()`): Publish or Send takes such a student to Create, keeps the draft or offer in state, and finishes it after Verify. An anonymous session can still browse and get Loopy's drafts.
 - **The public badge.** `profiles.email_verified` is a generated column (`cuny_email is not null`), so nobody can write it and the address itself stays private. The item page shows “CUNY verified” only for a seller whose flag is set (`listing_cards.seller_verified`).
 - **Email delivery.** Codes go out through custom SMTP set in the Supabase dashboard. The templates hold only the code (`{{ .Token }}`), no link, because Microsoft 365 link scanners open links in email and would use up a one-time link.
 
@@ -222,6 +224,7 @@ The switch is a database row, not an env var, because RLS can read it: the `list
 A deal moves through `sent → counter → accepted → booked → done`, or ends as `declined` or `cancelled`. Migration `20261208000000_deal_flow.sql` makes the database the referee, so neither a buggy browser nor a hand-written API call can skip a step:
 
 - **The browser can't write deals.** `update` is revoked from `authenticated`. Each step is a `POST /api/deals/action` (`src/server/dealActions.ts`): session, verified email and rate limit (the guard), then the deal is read with the user's own client (RLS proves they are in it), Safety checks the reply, and the admin client calls `public.deal_step(deal, actor, action, …)`, which only `service_role` may execute.
+- **The browser can't write questions either.** `questions` and `question_messages` grant only `select`. `POST /api/questions` (`src/server/questions.ts`) reads the listing or the thread with the student's own client first (RLS proves they may see it), refuses your own listing and a sample student's (nobody would read it), classifies the message, and only then stores it with the admin client. A blocked question is stored as held: only its sender reads it, and the seller sees no thread until the asker sends a message Safety lets through.
 - **A trigger checks each transition** (`private.deal_guard()`): who may take it (the seller counters, accepts or declines; the buyer accepts a counter, keeps their offer, confirms the meetup and rates; either side cancels before booking), the price rules (a counter sits above the offer and at most the asking price), and fields that never change (offer, buyer, seller, listing). An offer or counter left 72 hours expires; `public.expire_deals()` closes stale ones before every step, and the browser shows them expired on read.
 - **First booking wins.** `deal_step` locks the listing row before the step, and a partial unique index allows one booked or done deal per single item (`used` and `book`), so two buyers confirming at once can't both book it. The winner's listing becomes `reserved`; every other open deal on it is cancelled with “Sold to another student”. A finished deal marks the listing `sold`. A `diy` listing is never reserved: makers sell more than one.
 - **Offers.** One open deal per buyer per listing, never on your own listing, and never on a reserved or sold one.
@@ -241,13 +244,14 @@ The other side's moves arrive by polling, not Realtime, with the rules in `src/l
 | `/api/deals` | Haiku 5.5 (Safety) | Stores an offer and its message after Safety | 5 s | Word list only (private 1:1 message) |
 | `/api/deals/action` | Haiku 5.5 (Safety) | Takes one deal step (counter, accept, decline, cancel, confirm, rate) and stores its message after Safety | 5 s | Word list only (private 1:1 message) |
 | `/api/listings` | Haiku 5.5 (Safety) | Publishes a listing after Safety | 5 s | Saved but held for review (public content fails closed) |
+| `/api/questions` | Haiku 5.5 (Safety) | Stores a question to a seller, or a message in its thread, after Safety | 5 s | Word list only (private 1:1 message) |
 
 Model IDs live in one place, `src/server/ai/models.ts`. Haiku handles Safety because it runs on every edit and message and must be fast and cheap. Opus handles the two tasks where quality decides money: what a listing says, and what the buyer offers.
 
 Every route runs the same steps (`src/server/ai/guard.ts`):
 
-1. **Session.** `getClaims()` verifies the token's signature (`getSession()` would trust the cookie). No session: 401, before anything costs money. `/api/deals` and `/api/listings` also need a verified CUNY email in that token (401 `email_required`), because what they save is shown to other students.
-2. **Rate limit.** The server logs the call in `ai_usage` and only then counts, so a burst of parallel requests can't all slip under the limit. Limits are per user, per route, per minute and per day, plus a global cap of 5,000 calls a day that bounds spending if someone farms anonymous accounts. If usage can't be read, the route fails closed (503) and Claude is not called. Over the global cap, `/api/deals` and `/api/listings` still save without calling Claude, so nothing a student sends is refused because of other people's traffic. When AI review can't run, listings are held for review instead of published. Messages fall back to the word list, a deliberate tradeoff for private 1:1 messages.
+1. **Session.** `getClaims()` verifies the token's signature (`getSession()` would trust the cookie). No session: 401, before anything costs money. `/api/deals`, `/api/deals/action`, `/api/listings` and `/api/questions` also need a verified CUNY email in that token (401 `email_required`), because what they save is shown to other students.
+2. **Rate limit.** The server logs the call in `ai_usage` and only then counts, so a burst of parallel requests can't all slip under the limit. Limits are per user, per route, per minute and per day, plus a global cap of 5,000 calls a day that bounds spending if someone farms anonymous accounts. If usage can't be read, the route fails closed (503) and Claude is not called. Over the global cap, `/api/deals`, `/api/listings` and `/api/questions` still save without calling Claude, so nothing a student sends is refused because of other people's traffic. When AI review can't run, listings are held for review instead of published. Messages fall back to the word list, a deliberate tradeoff for private 1:1 messages.
 3. **The call, under a deadline** (`runClaude`). An `AbortController` cancels the request at the deadline, so a late call is not left running and billed.
 4. **The output check** (`parseStructured` in `src/server/ai/output.ts`): first `stop_reason` (a refusal or a cut-off reply is never parsed), then JSON, then the full zod schema. The zod schema matters even with structured outputs, because the JSON schema the API enforces drops numeric and length limits.
 5. **Fallback.** Any failure becomes the prototype's behaviour with `source: 'fallback'` and a reason, except that a listing Safety couldn't check is held for review rather than published (`src/server/listings.ts`). The log line holds only the route, the reason and the HTTP status, never user text (tested in `guard.test.ts`).
@@ -348,14 +352,14 @@ This is a hackathon build. "About this demo" (`src/app/AboutDemo.tsx`; Studio �
 | Safety checks on listings and messages (Haiku 5.5) | The "photos found online" check |
 | Loopy's message drafts with its tools (Opus 5.5) | |
 | Listings you publish, and your Studio (your listings, sales, ratings) | Bookstore prices and library reserves (seeded reference data) |
-| Your deals and messages, with meetup slots computed from both calendars | Share, notifications, "Loopy is watching" alerts |
+| Your deals and messages, with meetup slots computed from both calendars; questions to real sellers and their replies | Share, notifications, "Loopy is watching" alerts |
 | Real students' replies (accept, counter, decline, cancel), meetups, the handoff code and ratings, each step checked by the database | |
 
 One rule connects the two columns: a simulated seller reply never reaches a real student's deal. `sim.ts` answers only a demo seller's Sample listing, and the database lets the buyer's browser take a seller's step only on such a deal (`deal_step`, actor checks in `private.deal_guard()`).
 
 ## 8. Tests
 
-`npm test` runs 500 tests in 49 files with Vitest, in a few seconds. Claude and Supabase are faked, so no keys or network are needed. Two kinds of fakes do most of the work:
+`npm test` runs 530 tests in 51 files with Vitest, in a few seconds. Claude and Supabase are faked, so no keys or network are needed. Two kinds of fakes do most of the work:
 
 - `test/helpers/fakes.ts` scripts Claude's HTTP replies through the real Anthropic SDK (its `fetch` option), so the SDK's own code path, including the tool runner, runs in tests.
 - `test/helpers/fakeDb.ts` is a small in-memory stand-in for the Supabase query builder. It has no RLS; RLS is tested live.

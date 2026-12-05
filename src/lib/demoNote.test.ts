@@ -71,6 +71,7 @@ describe('demoNoteItems (real-only mode)', () => {
     expect(items).toContain('The “photos found online” check.');
     // v0.5: the seller enters the buyer's real handoff code, so neither list calls it simulated.
     expect(items.join(' ')).not.toContain('Handoff code');
+    expect(items).toContain('Questions to the sample students: nobody answers them.');
   });
 
   it('with them off, names no sample person and says what a real student will meet instead', () => {
@@ -80,6 +81,8 @@ describe('demoNoteItems (real-only mode)', () => {
     }
     // B2: sellers answer real offers and meetup times are real; v0.5: the handoff code is real too.
     expect(items.join(' ')).not.toMatch(/Seller replies|Meetup times|Handoff code/);
-    expect(items).toContain('Questions to sellers, reports and blocks: nobody receives them yet.');
+    // v0.5: questions reach real sellers; only reports and blocks still go nowhere.
+    expect(items).toContain('Reports and blocks: nobody receives them yet.');
+    expect(items.join(' ')).not.toContain('Questions');
   });
 });

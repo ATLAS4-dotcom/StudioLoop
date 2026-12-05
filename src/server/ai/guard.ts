@@ -10,7 +10,7 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { adminSupabase, currentUser, serverSupabase } from '../supabase';
 
-export type AiRoute = 'draft' | 'safety' | 'loopy' | 'deals' | 'listings';
+export type AiRoute = 'draft' | 'safety' | 'loopy' | 'deals' | 'listings' | 'questions';
 
 export const LIMITS: Record<AiRoute, { perMin: number; perDay: number }> = {
   draft: { perMin: 6, perDay: 30 },
@@ -20,6 +20,8 @@ export const LIMITS: Record<AiRoute, { perMin: number; perDay: number }> = {
   // Publishing has its own budget: sharing Safety's let the review screen's typing checks use it up,
   // and the Publish that followed was refused (review finding 3).
   listings: { perMin: 10, perDay: 60 },
+  // Questions to sellers and their replies (v0.5): a conversation, so close to the deals budget.
+  questions: { perMin: 10, perDay: 100 },
 };
 
 // All users, all routes, per rolling 24 h. Caps spend if anonymous accounts are farmed.
@@ -28,7 +30,7 @@ export const GLOBAL_DAILY_CAP = 5000;
 // Per route. Safety and deals are short because a person is waiting on them; the draft runs behind
 // the drafting animation; Loopy runs a few model rounds while the buy sheet already shows the
 // prototype's message, so it can take longer without making anyone wait.
-export const DEADLINE_MS: Record<AiRoute, number> = { draft: 12_000, safety: 4_000, loopy: 20_000, deals: 5_000, listings: 5_000 };
+export const DEADLINE_MS: Record<AiRoute, number> = { draft: 12_000, safety: 4_000, loopy: 20_000, deals: 5_000, listings: 5_000, questions: 5_000 };
 
 export type FallbackReason = 'timeout' | 'refusal' | 'stopped' | 'invalid' | 'error' | 'unavailable';
 

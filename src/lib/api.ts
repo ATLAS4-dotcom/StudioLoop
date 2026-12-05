@@ -418,10 +418,15 @@ export async function loadDeals(): Promise<Record<string, Deal> | null> {
   // Oldest first, so a later offer on the same listing (after a declined or cancelled one) wins.
   for (const row of rows) if (row.buyer_id === me) deals[row.listing_id] = rowToDealB2(row, now);
   const selling = rows.filter((row) => row.seller_id === me);
+  // Your questions to sellers, and theirs to you (v0.5). A failed load keeps the last ones: questions
+  // must not take Loopy's deals down with them.
+  const qr = await sb.from('questions').select(QUESTION_COLS).order('updated_at', { ascending: false });
+  if (qr.error) console.warn('StudioLoop: could not load your questions (' + qr.error.code + ').');
+  const qRows = qr.error ? null : ((qr.data ?? []) as unknown as QuestionRow[]);
 
-  dealListingIds = new Set(rows.map((row) => row.listing_id));
+  dealListingIds = new Set(rows.map((row) => row.listing_id).concat((qRows ?? []).map((q) => q.listing_id)));
   const missing = [...dealListingIds].filter((id) => !listingCache.some((x) => x.id === id));
-  const buyerIds = [...new Set(selling.map((row) => row.buyer_id))];
+  const buyerIds = [...new Set(selling.map((row) => row.buyer_id).concat((qRows ?? []).filter((q) => q.seller_id === me).map((q) => q.asker_id)))];
   // Handoff codes of your booked meetups as a buyer (RLS shows a code to its buyer only).
   const bookedIds = rows.filter((row) => row.buyer_id === me && row.stage === 'booked').map((row) => row.id);
   const [cards, people, codes] = await Promise.all([
@@ -439,6 +444,7 @@ export async function loadDeals(): Promise<Record<string, Deal> | null> {
   const codeOf = new Map(((codes.data ?? []) as { deal_id: string; code: string }[]).map((c) => [c.deal_id, c.code]));
   for (const d of Object.values(deals)) { const code = d.id ? codeOf.get(d.id) : undefined; if (code) d.code = code; }
   const names = new Map(((people.data ?? []) as { id: string; display_name: string }[]).map((p) => [p.id, p.display_name]));
+  if (qRows) await setQuestions(sb, qRows, me, names);
   sellerDeals = selling.reverse().map((row) => ({
     id: row.id, listingId: row.listing_id, buyerName: names.get(row.buyer_id) ?? '',
     listing: getListing(row.listing_id) ?? null, deal: rowToDealB2(row, now),
@@ -513,6 +519,7 @@ export async function refreshDeals(): Promise<void> {
     const open = getSellerDeal(st.item)?.id ?? merged[st.item]?.id;
     if (open) await loadMessages(open);
   }
+  // A question thread's messages arrive with loadDeals (setQuestions), so nothing more to load here.
 }
 
 /**
@@ -609,6 +616,126 @@ export async function sendHandoffCode(dealId: string, code: string): Promise<'ok
     handoffsSending.delete(dealId);
     await refreshDeals();
   }
+  if (result === 'failed') listener?.toast(FOLLOW_FAILED_TOAST);
+  return result;
+}
+
+// ---------- questions to sellers (v0.5) ----------
+// The item page's Ask sheet starts a thread with the seller; both sides keep writing on the Deal
+// screen (st.item = 'q:' + id). Threads and their messages load with your deals (loadDeals), so the
+// deals poll brings a new question or reply. Every message goes through /api/questions and Safety.
+
+const QUESTION_COLS = 'id, listing_id, asker_id, seller_id, held, answered_at, updated_at';
+type QuestionRow = { id: string; listing_id: string; asker_id: string; seller_id: string; held: boolean; answered_at: string | null; updated_at: string };
+
+/**
+ * One question thread as Loopy shows it.
+ * role: whether you asked it or are the seller it was asked of. otherName: the asker's display name
+ * (empty when you asked: the listing card names the seller). lastAsked: the asker's latest message
+ * you can read, for the seller's "Needs your OK" card.
+ */
+export type Question = {
+  id: string; listingId: string; role: 'asker' | 'seller'; otherName: string; answered: boolean; lastAsked: string; listing: Item | null;
+};
+
+let questions: Question[] = [];
+const questionMessages = new Map<string, DealMessage[]>();
+
+// Fills the questions and their messages from one load (RLS returns only your threads, a held thread
+// only to its asker, and a held message only to its sender).
+async function setQuestions(sb: NonNullable<ReturnType<typeof browserSupabase>>, rows: QuestionRow[], me: string, names: Map<string, string>): Promise<void> {
+  const ids = rows.map((q) => q.id);
+  const m = ids.length ? await sb.from('question_messages').select('question_id, sender_id, body, created_at').in('question_id', ids).order('created_at') : { data: [], error: null };
+  if (m.error) { console.warn('StudioLoop: could not load your questions (' + m.error.code + ').'); return; }
+  const byThread = new Map<string, { sender_id: string; body: string }[]>();
+  for (const row of (m.data ?? []) as { question_id: string; sender_id: string; body: string }[]) {
+    byThread.set(row.question_id, [...(byThread.get(row.question_id) ?? []), row]);
+  }
+  questionMessages.clear();
+  questions = rows.map((q) => {
+    const msgs = byThread.get(q.id) ?? [];
+    questionMessages.set(q.id, msgs.map((x) => ({ mine: x.sender_id === me, body: x.body })));
+    const asked = msgs.filter((x) => x.sender_id === q.asker_id);
+    return {
+      id: q.id, listingId: q.listing_id, role: q.asker_id === me ? 'asker' : 'seller', otherName: q.asker_id === me ? '' : names.get(q.asker_id) ?? '',
+      answered: !!q.answered_at, lastAsked: asked.length ? asked[asked.length - 1].body : '', listing: getListing(q.listing_id) ?? null,
+    };
+  });
+}
+
+/** Your question threads, newest activity first (empty until loadDeals() has run, and without a backend). */
+export function getQuestions(): Question[] {
+  return questions;
+}
+
+/**
+ * One of your question threads.
+ * @param id The thread's id (st.item holds 'q:' + id on its screen).
+ */
+export function getQuestion(id: string): Question | undefined {
+  return questions.find((q) => q.id === id);
+}
+
+/**
+ * The messages of one question thread, oldest first, as last loaded.
+ * @param id The thread.
+ */
+export function getQuestionMessages(id: string): DealMessage[] {
+  return questionMessages.get(id) ?? [];
+}
+
+/**
+ * Sends a question from the Ask sheet (a new thread with the seller, or one more message in yours).
+ * Safety checks it on the server first; a held question shows HELD_TOAST, a failure FOLLOW_FAILED_TOAST.
+ * @param listingId The listing asked about.
+ * @param message The question as approved in the sheet.
+ * @returns 'sent', 'held', 'sample' (a sample student's listing: nobody would read it, so nothing was
+ *   stored) or 'failed'.
+ */
+export async function askSeller(listingId: string, message: string): Promise<'sent' | 'held' | 'sample' | 'failed'> {
+  const r = await postWithRetry('/api/questions', { listing_id: listingId, message }, 8000);
+  const body = r ? ((await r.json().catch(() => null)) as { held?: boolean; error?: string } | null) : null;
+  let result: 'sent' | 'held' | 'sample' | 'failed' = 'failed';
+  if (r && r.ok) result = body?.held ? 'held' : 'sent';
+  else if (body?.error === 'sample') result = 'sample';
+  if (result === 'held') listener?.toast(HELD_TOAST);
+  if (result === 'failed') listener?.toast(FOLLOW_FAILED_TOAST);
+  if (result === 'sent' || result === 'held') await refreshDeals();
+  return result;
+}
+
+// Threads with a message on its way, so Send can't go twice.
+const questionsSending = new Set<string>();
+
+/**
+ * Whether a message in this thread is on its way.
+ * @param id The thread.
+ */
+export function questionSending(id: string): boolean {
+  return questionsSending.has(id);
+}
+
+/**
+ * One more message in a question thread (Send on its screen): shown at once, then stored after Safety.
+ * @param id The thread.
+ * @param message What you wrote.
+ * @returns 'sent', 'held' (HELD_TOAST shows; only you can read it) or 'failed' (FOLLOW_FAILED_TOAST;
+ *   the reload takes it off the screen).
+ */
+export async function sendQuestionMessage(id: string, message: string): Promise<'sent' | 'held' | 'failed'> {
+  questionsSending.add(id);
+  questionMessages.set(id, [...getQuestionMessages(id), { mine: true, body: message }]);
+  listener?.rerender();
+  let result: 'sent' | 'held' | 'failed' = 'failed';
+  try {
+    const r = await postWithRetry('/api/questions', { question_id: id, message }, 8000);
+    const body = r ? ((await r.json().catch(() => null)) as { held?: boolean } | null) : null;
+    if (r && r.ok) result = body?.held ? 'held' : 'sent';
+  } finally {
+    questionsSending.delete(id);
+    await refreshDeals();
+  }
+  if (result === 'held') listener?.toast(HELD_TOAST);
   if (result === 'failed') listener?.toast(FOLLOW_FAILED_TOAST);
   return result;
 }
@@ -1018,7 +1145,7 @@ export const SEND_FAILED_TOAST = 'We couldn’t send the code. Try again in a mi
 // Publishing and offering need it (the server answers 401 email_required otherwise), so the app sends
 // an unverified student to Create first and finishes what they started after Verify.
 let emailSession: boolean | null = null;
-type AfterVerify = 'publish' | 'offer';
+type AfterVerify = 'publish' | 'offer' | 'question';
 let afterVerify: { kind: AfterVerify; screen: State['screen']; sheet: State['sheet'] } | null = null;
 
 /** Whether this session has a verified CUNY email (always true without a backend: the pure demo). */
@@ -1029,7 +1156,8 @@ export function hasVerifiedEmail(): boolean {
 /**
  * Remembers what a student was doing when they had to verify their email first, so checkCode can
  * take them back and finish it. The draft or offer itself stays in State, which the detour keeps.
- * @param kind 'publish' (the review screen's Publish) or 'offer' (the buy sheet's Send).
+ * @param kind 'publish' (the review screen's Publish), 'offer' (the buy sheet's Send) or 'question'
+ *   (the Ask sheet's Approve & send, v0.5).
  * @param screen The screen to come back to.
  * @param sheet The sheet to come back to ('' for none).
  */
@@ -1039,7 +1167,7 @@ export function holdUntilVerified(kind: AfterVerify, screen: State['screen'], sh
 
 /**
  * The action waiting for a verified email, without taking it (the Create screen's note reads it).
- * @returns 'publish', 'offer', or null when nothing is waiting.
+ * @returns 'publish', 'offer', 'question', or null when nothing is waiting.
  */
 export function heldUntilVerified(): AfterVerify | null {
   return afterVerify ? afterVerify.kind : null;
@@ -1174,6 +1302,8 @@ function forgetAccount(): void {
   dealListings.clear();
   dealListingIds = new Set();
   dealMessages.clear();
+  questions = [];
+  questionMessages.clear();
 }
 
 // ---------- app events (T6) ----------
