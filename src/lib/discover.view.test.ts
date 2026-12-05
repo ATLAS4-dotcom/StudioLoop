@@ -125,6 +125,74 @@ describe('Discover with a backend', () => {
   });
 });
 
+// The Follow button with no cached profile id (a fresh or hot-reloaded api.ts), and with writes that fail.
+describe('Follow taps are never dropped', () => {
+  const signedInAs = (userId: string) => ({ getUser: async () => ({ data: { user: { id: userId } }, error: null }) });
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://dev.example');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', 'pk');
+  });
+  afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); sbCtx.client = null; });
+
+  it('reads the profile id from the session when api.ts has none cached, then writes the follow', async () => {
+    const db = seeded({ profiles: [{ id: 'me', user_id: 'u1', is_demo: false }] });
+    sbCtx.client = { ...(db.client as object), auth: signedInAs('u1') };
+    const { api, v, get } = await app({ screen: 'item', item: 'ear' });
+    await api.loadListings();
+    expect(api.currentProfileId()).toBeNull(); // no sync in this api.ts: the module state a reload resets
+    v().toggleFollow();
+    expect(get().following).toStrictEqual([MAYA]);
+    await vi.waitFor(() => expect(db.tables.follows).toMatchObject([{ follower_id: 'me', maker_id: MAYA }]));
+  });
+
+  it('holds a tap made before the profile exists and writes it when the first sync ends', async () => {
+    const db = seeded();
+    sbCtx.client = { ...(db.client as object), auth: signedInAs('u1') };
+    const { api, v, get } = await app({ screen: 'item', item: 'ear' });
+    await api.loadListings();
+    v().toggleFollow();
+    await Promise.resolve();
+    expect(db.tables.follows).toStrictEqual([]);
+    expect(api.pendingFollows()).toStrictEqual([[MAYA, true]]);
+    await api.syncAccount(get()); // the mocked sync returns profile 'me'
+    expect(db.tables.follows).toMatchObject([{ follower_id: 'me', maker_id: MAYA }]);
+    expect(api.pendingFollows()).toStrictEqual([]);
+  });
+
+  it('retries a failed write once, then flips the button back and shows the toast', async () => {
+    vi.useFakeTimers();
+    const db = seeded();
+    sbCtx.client = fakeDb({ ...db.tables }, { fail: ['follows'] }).client;
+    const { api, v, get, set } = await app({ screen: 'item', item: 'ear' });
+    const toasts: string[] = [];
+    api.setApiListener({ get, set, rerender: () => {}, toast: (t) => { toasts.push(t); } });
+    await api.syncAccount(get());
+    await api.loadListings();
+    v().toggleFollow();
+    expect(v().it.followLabel).toBe('✓ Following');
+    await vi.runAllTimersAsync();
+    expect(toasts).toStrictEqual([api.FOLLOW_FAILED_TOAST]);
+    expect(get().following).toStrictEqual([]);
+    expect(v().it.followLabel).toBe('+ Follow');
+  });
+
+  it('flips a failed Unfollow back to Following, with the same toast', async () => {
+    vi.useFakeTimers();
+    const db = seeded();
+    sbCtx.client = fakeDb({ ...db.tables }, { fail: ['follows'] }).client;
+    const { api, v, get, set } = await app({ screen: 'item', item: 'ear', following: [MAYA] });
+    const toasts: string[] = [];
+    api.setApiListener({ get, set, rerender: () => {}, toast: (t) => { toasts.push(t); } });
+    await api.syncAccount(get());
+    await api.loadListings();
+    v().toggleFollow();
+    expect(get().following).toStrictEqual([]);
+    await vi.runAllTimersAsync();
+    expect(toasts).toStrictEqual(['Couldn’t save. Try again.']);
+    expect(get().following).toStrictEqual([MAYA]);
+  });
+});
+
 describe('Discover without a backend (the prototype)', () => {
   afterEach(() => { sbCtx.client = null; });
 
