@@ -1,6 +1,6 @@
 // Route tests for POST /api/listings with Claude scripted through the SDK's fetch and an in-memory
 // Supabase. Checks the guard, that Safety runs before anything is stored, the review hold, that the
-// seller comes from the session, and that only your own photos are linked.
+// seller comes from the session, that a listing needs a photo, and that only your own photos are linked.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeDb } from '../../../../test/helpers/fakeDb';
@@ -35,7 +35,9 @@ beforeEach(() => {
 });
 afterEach(() => { setClaudeForTests(null); vi.restoreAllMocks(); });
 
-const call = async (body: unknown) => {
+// Each post comes with its own fresh upload: u1/a.jpg is unclaimed again before every call.
+const call = async (body: unknown, opts: { freshPhoto?: boolean } = { freshPhoto: true }) => {
+  if (opts.freshPhoto) for (const p of db.tables.listing_photos) if (p.path === 'u1/a.jpg') p.listing_id = null;
   const r = await POST(new Request('http://test/api/listings', { method: 'POST', body: JSON.stringify(body) }));
   return { status: r.status, body: await r.json() };
 };
@@ -57,6 +59,21 @@ describe('POST /api/listings', () => {
     expect(r.body).toStrictEqual({ error: 'email_required' });
     expect(db.writes).toHaveLength(0);
     expect(claude.requests).toHaveLength(0);
+  });
+
+  it('400 bad_price with the rule as its message for a price that isn’t whole dollars from $1 to $500; nothing written', async () => {
+    for (const price of [0, 501, 12.5, -1]) {
+      expect(await call({ ...LISTING, price })).toStrictEqual({ status: 400, body: { error: 'bad_price', message: 'Enter a whole-dollar price from $1 to $500.' } });
+    }
+    expect((await call({ ...LISTING, price: '20' })).body.error).toBe('bad_price');
+    expect(listings()).toHaveLength(0);
+  });
+
+  it('accepts any whole-dollar price from $1 to $500, inside the fair range or not', async () => {
+    setClaudeForTests(scriptedClaude([verdict('allow', 'none'), verdict('allow', 'none')]).client);
+    expect((await call({ ...LISTING, price: 1 })).status).toBe(200);
+    expect((await call({ ...LISTING, price: 500 })).status).toBe(200);
+    expect(listings().map((l) => l.price)).toStrictEqual([1, 500]);
   });
 
   it('400 for a malformed body (bad range, unknown icon)', async () => {
@@ -91,6 +108,26 @@ describe('POST /api/listings', () => {
     const regex = await call({ ...LISTING, title: 'Crochet hat + vape pen case' });
     expect(regex.status).toBe(422);
     expect(listings()).toHaveLength(0);
+  });
+
+  it('422 no_photo without an uploaded photo of yours, before any Claude call; nothing written', async () => {
+    const claude = scriptedClaude([]);
+    setClaudeForTests(claude.client);
+    // No paths at all; only someone else's photo or a path escaping your folder; your photo already used by another listing.
+    expect(await call({ ...LISTING, paths: [] })).toStrictEqual({ status: 422, body: { error: 'no_photo' } });
+    expect(await call({ ...LISTING, paths: ['u2/b.jpg', 'u1/../u2/b.jpg'] })).toStrictEqual({ status: 422, body: { error: 'no_photo' } });
+    db.tables.listing_photos[0].listing_id = 'older-listing';
+    expect(await call({ ...LISTING, paths: ['u1/a.jpg'] }, { freshPhoto: false })).toStrictEqual({ status: 422, body: { error: 'no_photo' } });
+    expect(db.writes.filter((w) => w.table !== 'ai_usage')).toHaveLength(0);
+    expect(claude.requests).toHaveLength(0);
+  });
+
+  it('one photo is enough, and only the photos sent are linked', async () => {
+    setClaudeForTests(scriptedClaude([verdict('allow', 'none')]).client);
+    db.tables.listing_photos.push({ path: 'u1/old.jpg', owner: 'u1', listing_id: null });
+    const r = await call({ ...LISTING, paths: ['u1/a.jpg'] });
+    expect(r.status).toBe(200);
+    expect(db.tables.listing_photos.map((p) => [p.path, p.listing_id])).toStrictEqual([['u1/a.jpg', r.body.id], ['u2/b.jpg', null], ['u1/old.jpg', null]]);
   });
 
   it('409 before onboarding has created a profile', async () => {

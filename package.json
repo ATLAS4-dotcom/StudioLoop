@@ -11,7 +11,8 @@
     "test:watch": "vitest",
     "gen:seed": "WRITE_SEED=1 vitest run test/seed.test.ts",
     "test:live": "RUN_LIVE=1 vitest run test/live --no-file-parallelism",
-    "eval:safety": "RUN_EVAL=1 vitest run test/eval/safety.eval.test.ts"
+    "eval:safety": "RUN_EVAL=1 vitest run test/eval/safety.eval.test.ts",
+    "cleanup:photos": "node scripts/cleanup-photos.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

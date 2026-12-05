@@ -1,5 +1,6 @@
 import type { View } from '@/lib/view';
 import { BackIcon, CheckIcon, PinIcon, ShieldIcon, SparkleIcon } from '@/components/icons';
+import { tileStyle } from '@/lib/algo/photos';
 
 // Port of <sc-if value="{{ sItem }}"> in design/Final-P0.dc.html. References: 16-item-diy.png, 20-item-textbook.png.
 export function ItemDetail({ v }: { v: View }) {
@@ -7,7 +8,7 @@ export function ItemDetail({ v }: { v: View }) {
   return (
     <div style={{ minHeight: '100%', display: 'flex', flexDirection: 'column' }}><div className="screen" style={{ flex: 1, paddingBottom: 16 }}>
       <button type="button" className="link" onClick={v.toFeed} style={{ color: 'var(--ink)' }}><BackIcon size={20} /> Discover</button>
-      <div className="tile" style={{ borderRadius: 24, backgroundColor: it.tile, backgroundImage: it.icon, backgroundRepeat: 'no-repeat', backgroundPosition: 'center', backgroundSize: 72 }}><span className="kind" style={{ background: it.kindBg }}>{it.kind}</span></div>
+      <div className="tile" style={{ borderRadius: 24, ...tileStyle(it.photo, it.tile, it.icon, 72) }}><span className="kind" style={{ background: it.kindBg }}>{it.kind}</span></div>
       <div><h1 className="h2">{it.title}</h1><div className="row" style={{ marginTop: 8 }}><span className="price" style={{ fontSize: 24 }}>{it.price}</span><span className="pill p-ok"><CheckIcon size={16} /> Fair: {it.fair}</span></div></div>
       <div className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 16 }}><div className="row" style={{ gap: 16 }}><div className="avatar" style={{ width: 48, height: 48, fontSize: 17, background: it.sellerBg }}>{it.initials}</div><div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}><div className="row" style={{ fontWeight: 700 }}>{it.seller} {it.sample ? (<span className="pill p-wait">Sample</span>) : it.verified && (<span className="pill p-info"><ShieldIcon size={16} /> CUNY verified</span>)}</div><div className="meta">{it.sellerMeta}</div></div></div>
         {it.isDiy && (<div className="row"><button type="button" className="ghost" style={{ flex: 1 }} onClick={v.toggleFollow} aria-pressed={it.following === 'true'}>{it.followLabel}</button><button type="button" className="ghost" style={{ flex: 1 }} onClick={v.openMaker}>See {it.sellerFirst}’s Studio</button></div>)}</div>

@@ -16,7 +16,7 @@ Students overpay for textbooks they use for one semester, and campus buy-and-sel
 
 The live demo is at https://studioloop-rouge.vercel.app. Open it on a phone, or in your browser's device mode at 390 px wide (iPhone 14 Pro).
 
-This is a hackathon build. Some parts are simulated: sellers' replies are scripted, and the other students on Discover are sample data. Tap the **Demo mode** pill at the top of the app to see the full list of what is simulated and what is real.
+This is a hackathon build. Some parts are simulated: sellers' replies are scripted, and the other students on Discover are sample data. The app shows the full list of what is simulated and what is real once after sign-up, and any time under **Studio → Settings → About this demo**.
 
 ## Run it locally
 

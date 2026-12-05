@@ -3,6 +3,7 @@
 
 import * as z from 'zod';
 import { INTERESTS } from '../mock';
+import { PRICE_MAX, PRICE_MIN } from '../algo/price';
 
 export const KINDS = ['diy', 'used', 'book'] as const;
 
@@ -33,7 +34,8 @@ export type SafetyRequest = z.infer<typeof SafetyRequest>;
 // ---------- Draft (listing from photos) ----------
 
 const tag = z.enum(INTERESTS as [string, ...string[]]);
-const dollars = z.number().int().min(1).max(500);
+// Whole dollars within the same limits as the database CHECK (src/lib/algo/price.ts).
+const dollars = z.number().int().min(PRICE_MIN).max(PRICE_MAX);
 
 export const DraftOutput = z.object({
   kind: z.enum(KINDS),

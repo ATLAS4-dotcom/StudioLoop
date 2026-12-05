@@ -36,7 +36,8 @@ import { Posted } from '@/screens/Posted';
 import { ManageListing } from '@/screens/ManageListing';
 import { Settings } from '@/screens/Settings';
 import { BuySheet } from '@/sheets/BuySheet';
-import { DemoMode } from './DemoMode';
+import { AboutDemo } from './AboutDemo';
+import { backendConfigured } from '@/lib/supabase/configured';
 import { AskSheet } from '@/sheets/AskSheet';
 import { CustomOrderSheet } from '@/sheets/CustomOrderSheet';
 import { ReportSheet } from '@/sheets/ReportSheet';
@@ -56,7 +57,7 @@ function Phone() {
 
   // Backend: async results (a Safety verdict, a held message) reach the screen through api.ts's listener.
   useEffect(() => {
-    setApiListener({ get, rerender: () => set({}), toast: a.say });
+    setApiListener({ get, set, rerender: () => set({}), toast: a.say });
     return () => setApiListener(null);
   }, [get, set, a]);
 
@@ -151,7 +152,7 @@ function Phone() {
   return (
     <div className="sl p0 app-root">
       <div className="phone app-phone" id="p0-phone">
-        <DemoMode />
+        <AboutDemo signed={state.signed} screen={state.screen} sheet={state.sheet} accountId={backendConfigured() ? currentProfileId() : 'demo'} />
         <div className="scroll" ref={scrollRef}>
           {/* ===== ONBOARDING ===== */}
           {v.sWelcome && <Welcome v={v} />}

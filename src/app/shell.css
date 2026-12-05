@@ -28,36 +28,44 @@ body {
   position: relative;
 }
 
-/* Backend phase (approved exception): the shell's "Demo mode" pill (src/app/DemoMode.tsx).
-   It sits in the empty 44px strip above .scroll, where the prototype drew its 9:41 status bar,
-   so it covers no screen content. z-index 5 keeps it under the sheet scrim (6) and sheets (7). */
-.sl.p0 .demo-pill {
-  position: absolute;
-  top: 10px;
-  right: var(--s2);
-  z-index: 5;
-  display: inline-flex;
+/* Approved exception (T2): the ✕ that removes a chosen photo on Add photos. A button can't sit inside
+   the slot's button, so it shares the slot's grid cell (gridRow/gridColumn from view.ts) and sits in
+   its top-right corner, above the file input. The tap target is 44px; the visible mark is a 28px dot. */
+.sl.p0 .slot-remove {
+  position: relative;
+  z-index: 1;
+  justify-self: end;
+  align-self: start;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--pill);
-  background: #FFFFFF;
-  color: var(--ink);
-  font: 600 12px/1 var(--font);
+  justify-content: center;
   cursor: pointer;
 }
-.sl.p0 .demo-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
+.sl.p0 .slot-remove span {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--pill);
+  background: rgba(0, 0, 0, 0.55);
+  color: #FFFFFF;
+  font: 600 14px/28px var(--font);
+  text-align: center;
 }
-/* The list it opens: a card just under the pill, above the screen but under any sheet. */
+.sl.p0 .slot-remove:focus-visible span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Approved exception (T4): "About this demo" (src/app/AboutDemo.tsx), the list of what this build
+   simulates. It replaced the Demo mode pill. A card near the top of the phone, above the screen but
+   under any sheet: z-index 5 keeps it under the sheet scrim (6) and sheets (7). */
 .sl.p0 .demo-panel {
   position: absolute;
-  top: 42px;
+  top: 12px;
   left: var(--s2);
   right: var(--s2);
   z-index: 5;
@@ -72,4 +80,24 @@ body {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+/* Approved exception (T3): the review screen's price is typed into the stepper's output. The input
+   looks like the output's text (same font, no box); a dashed underline says it can be edited, and
+   focus shows the accent outline. Its width follows the number of digits (view.ts dPriceWidth). */
+.sl.p0 .price-input {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+  border-bottom: 2px dashed var(--line);
+  border-radius: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 1ch;
+  text-align: left;
+}
+.sl.p0 .price-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
 }
