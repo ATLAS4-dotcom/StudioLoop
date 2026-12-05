@@ -9,12 +9,14 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 /**
  * Whether the seeded demo sellers are shown.
  * @param admin The admin client.
- * @returns The switch; true when the read fails or the row is missing, matching the column default,
- *   because a failed read must not change prices or hide listings by accident.
+ * @returns The switch. A missing row counts as on (the column default, like private.hidden_demo_ids()
+ *   in SQL). A failed read counts as off: production runs on real students only, and a demo seller's
+ *   seeded price must never shape a real student's fair range just because one read failed.
  */
 export async function demoSellersShown(admin: SupabaseClient): Promise<boolean> {
   const r = await admin.from('app_settings').select('show_demo_sellers').eq('id', 1).maybeSingle();
-  if (r.error || !r.data) return true;
+  if (r.error) return false;
+  if (!r.data) return true;
   return r.data.show_demo_sellers !== false;
 }
 

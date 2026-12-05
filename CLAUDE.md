@@ -134,6 +134,7 @@ Append an entry whenever you solve a problem that came up twice or would cost th
 - **`npx supabase migration new` names the file with the current time, which can sort before migrations already applied** (they were named ahead of time) → `db push` refuses an out-of-order file → rename it to a timestamp after the latest one in `supabase/migrations/`, before it is applied anywhere.
 - **Live tests need sign-in codes but must not send email** → `admin.auth.admin.generateLink({ type: 'magiclink', email })` returns `properties.email_otp`; `verifyOtp({ type: 'email' })` accepts it. No email is sent (`test/live/auth.test.ts`).
 - **A signed-out client gets 42501, not `[]`, on `free_times`** → without a session it is the `anon` role, which has no grant on the table → assert the error code.
+- **Hiding rows of one table makes another table's hidden rows reappear** → a policy's subquery runs under the caller's RLS, so `not exists (select … from profiles where is_demo)` turns true once demo profiles are hidden → share the rule through a `security definer` helper in the `private` schema (`private.hidden_demo_ids()`, migration 20261207000000), granted `usage`/`execute` to the API roles so policies can call it.
 - **A new line of text wraps in a frozen layout at 390 px** → the CSS can't change and the words are given → keep the words; join them with no-break spaces (`\u00a0`) so the line stays whole, and check it in the browser.
 
 ## Translating the prototype's template

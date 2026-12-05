@@ -27,10 +27,13 @@ describe('pricingData', () => {
     expect((await pricingData('diy', 'Crochet')).comps).toStrictEqual([30]);
   });
 
-  it('a missing or unreadable switch counts as on (the column default)', async () => {
+  it('a missing switch row counts as on (the column default, as in the SQL helper)', async () => {
     ctx.db = fakeDb({ listings, profiles }).client;
     expect((await pricingData('diy', 'Crochet')).comps).toStrictEqual([26, 30]);
+  });
+
+  it('an unreadable switch counts as off, so demo prices never reach a real-only market by accident', async () => {
     ctx.db = fakeDb({ listings, profiles }, { fail: ['app_settings'] }).client;
-    expect((await pricingData('diy', 'Crochet')).comps).toStrictEqual([26, 30]);
+    expect((await pricingData('diy', 'Crochet')).comps).toStrictEqual([30]);
   });
 });
