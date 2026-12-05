@@ -8,15 +8,15 @@ import { freeRowsFromState, profileFromState } from './account';
 describe('profileFromState', () => {
   it('maps the default onboarding answers', () => {
     expect(profileFromState(initialState())).toStrictEqual({
-      display_name: 'Jasmine R.', ini: 'JR', college: 'BMCC', cuny_email: 'jasmine.rivera31@login.cuny.edu',
+      display_name: 'Jasmine R.', ini: 'JR', college: 'BMCC',
       first_name: 'Jasmine', last_name: 'Rivera', major: 'Biology (BIO)', why: ['buy', 'sell', 'makers'], interests: ['Crochet', 'Textbooks'],
       notif: { deals: true, books: true, makers: false },
     });
   });
 
-  it('drops an email that is not a CUNY Login address (the DB would reject it)', () => {
-    expect(profileFromState({ ...initialState(), email: 'jasmine@gmail.com' }).cuny_email).toBeNull();
-    expect(profileFromState({ ...initialState(), email: ' Jasmine.Rivera31@LOGIN.cuny.edu ' }).cuny_email).toBe('jasmine.rivera31@login.cuny.edu');
+  it('never sends the email: the database takes it from the verified sign-in', () => {
+    expect(profileFromState({ ...initialState(), email: 'jasmine.rivera31@login.cuny.edu' })).not.toHaveProperty('cuny_email');
+    expect(profileFromState({ ...initialState(), email: 'jasmine@gmail.com' })).not.toHaveProperty('cuny_email');
   });
 
   it('follows the prototype’s name rules', () => {

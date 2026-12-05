@@ -1,12 +1,11 @@
 // What the app state says about the user, as database rows (profiles, free_times).
 // Pure: the browser sync (src/lib/account.ts) and the tests use it.
 
-import { LOGIN_RE } from '../mock';
 import type { State } from '../state';
 import { isSlotKey } from './slots';
 
 export type ProfileWrite = {
-  display_name: string; ini: string; college: string; cuny_email: string | null;
+  display_name: string; ini: string; college: string;
   first_name: string; last_name: string; major: string; why: string[]; interests: string[]; notif: State['notif'];
 };
 
@@ -16,16 +15,16 @@ export type AccountState = Pick<State, 'first' | 'last' | 'major' | 'college' | 
  * The profiles row for the onboarding answers in state.
  * @param st The account fields of the app state.
  * @returns The columns the browser may write. display_name and initials follow the prototype's rules
- *   ("Jasmine R.", "JR"). An email that is not a CUNY Login address is stored as null, because the
- *   database CHECK would reject it and fail the whole save.
+ *   ("Jasmine R.", "JR"). The email is not among them: since B1 the database fills cuny_email in from
+ *   the verified address in the user's signed token, so a browser can't claim an address it doesn't own.
  */
 export function profileFromState(st: AccountState): ProfileWrite {
-  const first = (st.first || '').trim(), last = (st.last || '').trim(), email = (st.email || '').trim();
+  const first = (st.first || '').trim(), last = (st.last || '').trim();
   // Same as the prototype: "Jasmine R." on cards, initials from first and last name ("J" if both are empty).
   const display = ((first || 'You') + (last ? ' ' + last.charAt(0).toUpperCase() + '.' : '')).slice(0, 60);
   const ini = ((first || 'J').charAt(0) + last.charAt(0)).toUpperCase();
   return {
-    display_name: display, ini, college: st.college, cuny_email: LOGIN_RE.test(email) ? email.toLowerCase() : null,
+    display_name: display, ini, college: st.college,
     first_name: first.slice(0, 60), last_name: last.slice(0, 60), major: st.major, why: st.why.slice(), interests: st.interests.slice(), notif: { ...st.notif },
   };
 }

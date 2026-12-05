@@ -6,6 +6,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ITEMS } from '@/lib/mock';
 import { rowToItem, type ListingCardRow } from '@/lib/algo/rows';
+import { demoSellers } from '@/lib/algo/seed';
 import { ensureSession, syncAccountWith } from '@/lib/account';
 import { initialState } from '@/lib/state';
 import { assertDevTarget } from './target';
@@ -44,6 +45,40 @@ describe.skipIf(!LIVE)('live: public data (no session)', () => {
   });
 });
 
+describe.skipIf(!LIVE)('live: the seeded demo sellers after the B1 email migration', () => {
+  let anon: SupabaseClient, admin: SupabaseClient;
+  beforeAll(() => {
+    const opts = { auth: { persistSession: false, autoRefreshToken: false } };
+    anon = createClient(env('NEXT_PUBLIC_SUPABASE_URL'), env('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY'), opts);
+    admin = createClient(env('NEXT_PUBLIC_SUPABASE_URL'), env('SUPABASE_SECRET_KEY'), opts);
+  });
+
+  it('every demo seller keeps exactly the seeded profile (the cleanup and the trigger leave them alone)', async () => {
+    const sellers = [...demoSellers().values()];
+    const got = await admin.from('profiles')
+      .select('id, user_id, is_demo, display_name, ini, avatar_bg, college, rating, sold_count, sold_noun, cuny_email, college_verified')
+      .in('id', sellers.map((x) => x.id));
+    expect(got.error).toBeNull();
+    const byId = new Map((got.data ?? []).map((r) => [r.id as string, r]));
+    for (const { id, row } of sellers) {
+      expect(byId.get(id), id).toStrictEqual({
+        id, user_id: null, is_demo: true, display_name: row.seller_name, ini: row.seller_ini, avatar_bg: row.seller_bg, college: row.seller_college,
+        rating: Number(row.seller_rating), sold_count: row.seller_sold, sold_noun: row.seller_sold_noun, cuny_email: null, college_verified: false,
+      });
+    }
+  });
+
+  it('every demo listing is still on Discover, sold by its demo seller', async () => {
+    const sellers = demoSellers();
+    const { data, error } = await anon.from('listing_cards').select('id, seller_id, seller_name').eq('status', 'live');
+    expect(error).toBeNull();
+    const cards = new Map((data ?? []).map((r) => [r.id as string, r]));
+    for (const it of ITEMS) {
+      expect(cards.get(it.id), it.id).toStrictEqual({ id: it.id, seller_id: sellers.get(it.seller)!.id, seller_name: it.seller });
+    }
+  });
+});
+
 describe.skipIf(!LIVE)('live RLS: signed-in user (anonymous sign-in)', () => {
   let anon: SupabaseClient, user: SupabaseClient, other: SupabaseClient, admin: SupabaseClient;
   let uid = '', otherUid = '', profileId = '';
@@ -62,7 +97,7 @@ describe.skipIf(!LIVE)('live RLS: signed-in user (anonymous sign-in)', () => {
     const second = await other.auth.signInAnonymously();
     expect(second.error).toBeNull();
     otherUid = second.data.user!.id;
-    const ins = await user.from('profiles').insert({ user_id: uid, display_name: 'Test U.', ini: 'TU', cuny_email: 'test.user1@login.cuny.edu' }).select('id').single();
+    const ins = await user.from('profiles').insert({ user_id: uid, display_name: 'Test U.', ini: 'TU' }).select('id').single();
     expect(ins.error).toBeNull();
     profileId = ins.data!.id;
   });
@@ -83,8 +118,10 @@ describe.skipIf(!LIVE)('live RLS: signed-in user (anonymous sign-in)', () => {
     expect((await user.from('profiles').insert({ user_id: uid, is_demo: true, display_name: 'X', ini: 'X' })).error).not.toBeNull();
   });
 
-  it('a non-CUNY email is rejected by the database', async () => {
-    expect((await user.from('profiles').update({ cuny_email: 'someone@gmail.com' }).eq('id', profileId)).error?.code).toBe('23514');
+  it('you cannot claim an email or a verified college; the database rejects a non-CUNY email', async () => {
+    expect((await user.from('profiles').update({ cuny_email: 'test.user1@login.cuny.edu' }).eq('id', profileId)).error?.code).toBe('42501');
+    expect((await user.from('profiles').update({ college_verified: true }).eq('id', profileId)).error?.code).toBe('42501');
+    expect((await admin.from('profiles').update({ cuny_email: 'someone@gmail.com' }).eq('id', profileId)).error?.code).toBe('23514');
   });
 
   it('the RLS event-trigger function is not callable by a signed-in user', async () => {
@@ -213,7 +250,8 @@ describe.skipIf(!LIVE)('live: account sync (T3)', () => {
     expect((await user.from('profiles').select('display_name, ini').eq('id', id1)).data).toStrictEqual([{ display_name: 'Jas R.', ini: 'JR' }]);
     expect((await user.from('free_times').select('day, hour')).data).toStrictEqual([{ day: 4, hour: 15 }]);
     // Private fields reached the database (checked with the secret key, since the API cannot read them back).
-    const priv = await admin.from('profiles').select('cuny_email, first_name, interests').eq('id', id1).single();
-    expect(priv.data).toStrictEqual({ cuny_email: 'jasmine.rivera31@login.cuny.edu', first_name: 'Jas', interests: ['Crochet', 'Textbooks'] });
+    // An anonymous user has no verified email, so the trigger leaves cuny_email empty.
+    const priv = await admin.from('profiles').select('cuny_email, college_verified, first_name, interests').eq('id', id1).single();
+    expect(priv.data).toStrictEqual({ cuny_email: null, college_verified: false, first_name: 'Jas', interests: ['Crochet', 'Textbooks'] });
   });
 });
