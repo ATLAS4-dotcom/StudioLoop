@@ -40,7 +40,8 @@ export async function createDeal({ sb, uid, aiOff }: Session, req: DealRequest):
   const visible = await sb.from('listings').select('id').eq('id', req.listing_id).maybeSingle();
   if (visible.error) return json({ error: 'unavailable' }, 503);
   if (!visible.data) return json({ error: 'not_found' }, 404);
-  if (l.data.status === 'sold') return json({ error: 'sold' }, 409);
+  // Sold, or reserved by another student's booking (migration 20261208000000): no new offers.
+  if (l.data.status === 'sold' || l.data.status === 'reserved') return json({ error: 'sold' }, 409);
   if (l.data.seller_id === buyerId) return json({ error: 'own_listing' }, 409);
   // The buy sheet's own bounds: $2 under the fair low, up to the asking price.
   if (req.offer < Math.max(1, l.data.lo - 2) || req.offer > l.data.price) return json({ error: 'offer_out_of_range' }, 400);
@@ -51,11 +52,16 @@ export async function createDeal({ sb, uid, aiOff }: Session, req: DealRequest):
   ]);
   const held = v.verdict === 'block';
 
-  const deal = await admin.from('deals').upsert({
+  // An offer that waited past 72 h no longer counts as open, so it must not block this one.
+  await admin.rpc('expire_deals');
+  // A new row per offer: the database allows one open deal per buyer per listing (23505 otherwise),
+  // and its guard (private.deal_guard) sets the seller, the stage and the 72-hour expiry itself.
+  const deal = await admin.from('deals').insert({
     listing_id: req.listing_id, buyer_id: buyerId, seller_id: l.data.seller_id, stage: 'sent', offer: req.offer,
     msg: held ? null : req.message, slots, slot: Math.min(req.slot, Math.max(0, slots.length - 1)),
-    counter: null, price: null, counter_seen: false, updated_at: new Date().toISOString(),
-  }, { onConflict: 'listing_id,buyer_id' }).select('id').single();
+  }).select('id').single();
+  if (deal.error?.code === '23505') return json({ error: 'deal_open' }, 409);
+  if (deal.error?.message?.startsWith('deal_')) return json({ error: 'sold' }, 409);
   if (deal.error) return json({ error: 'unavailable' }, 503);
 
   const msg = await admin.from('messages').insert({

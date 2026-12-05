@@ -30,7 +30,11 @@ function seed() {
       { profile_id: 'andre', day: 1, hour: 12 }, { profile_id: 'andre', day: 2, hour: 12 }, { profile_id: 'andre', day: 2, hour: 13 },
     ],
     campus_spots: [{ name: 'Library entrance, 2nd floor' }, { name: 'Fiterman Hall lobby' }],
-  }, { defaults: { ai_usage: { user_id: 'u1' } } });
+  }, {
+    defaults: { ai_usage: { user_id: 'u1' } },
+    // The database's one-open-deal-per-buyer index (migration 20261208000000).
+    unique: { deals: (r, x) => r.listing_id === x.listing_id && r.buyer_id === x.buyer_id && ['sent', 'counter', 'accepted', 'booked'].includes(x.stage as string) },
+  });
 }
 const call = async (body: unknown) => {
   const r = await POST(new Request('http://test/api/deals', { method: 'POST', body: JSON.stringify(body) }));
@@ -95,12 +99,21 @@ describe('POST /api/deals', () => {
     expect(rows('messages')[0]).toMatchObject({ source: 'fallback', held: false });
   });
 
-  it('a second offer on the same listing updates the one deal', async () => {
+  it('a second offer while the first is still open is refused (one open deal per buyer per listing)', async () => {
     setClaudeForTests(scriptedClaude([ALLOW, ALLOW]).client);
-    await call({ listing_id: 'bio', offer: 33, message: MSG });
-    await call({ listing_id: 'bio', offer: 34, message: MSG });
+    expect((await call({ listing_id: 'bio', offer: 33, message: MSG })).status).toBe(200);
+    const again = await call({ listing_id: 'bio', offer: 34, message: MSG });
+    expect(again.status).toBe(409);
+    expect(again.body.error).toBe('deal_open');
     expect(db.tables.deals).toHaveLength(1);
-    expect(db.tables.deals[0].offer).toBe(34);
+    expect(db.tables.deals[0].offer).toBe(33);
+    expect(db.calls.map((c) => c.name)).toContain('expire_deals'); // stale offers are closed before the check
+  });
+
+  it('no offer on a listing reserved by another student’s booking', async () => {
+    setClaudeForTests(scriptedClaude([]).client);
+    db.tables.listings.find((l) => l.id === 'bio')!.status = 'reserved';
+    expect((await call({ listing_id: 'bio', offer: 33, message: MSG })).body.error).toBe('sold');
   });
 
   it('rejects offers outside the buy sheet’s range, your own listing, and unknown or in-review listings', async () => {

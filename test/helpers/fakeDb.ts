@@ -11,7 +11,13 @@ type Row = Record<string, unknown>;
  * @param opts.fail Tables whose queries should fail.
  * @returns The client to inject, the tables, and every insert, upsert or update in order (to assert "nothing was written").
  */
-export function fakeDb(tables: Record<string, Row[]>, opts: { defaults?: Record<string, Row>; fail?: string[] } = {}) {
+export function fakeDb(tables: Record<string, Row[]>, opts: {
+  defaults?: Record<string, Row>; fail?: string[];
+  /** A unique rule per table: true when the new row clashes with an existing one (the insert then fails with 23505). */
+  unique?: Record<string, (row: Row, existing: Row) => boolean>;
+  /** Database functions: what supabase.rpc(name, args) returns. Unlisted functions return { data: null, error: null }. */
+  rpc?: Record<string, (args: Row) => { data: unknown; error: unknown }>;
+} = {}) {
   const writes: { table: string; op: 'insert' | 'upsert' | 'update' | 'delete'; row: Row }[] = [];
   let seq = 0;
   function from(table: string) {
@@ -38,6 +44,10 @@ export function fakeDb(tables: Record<string, Row[]>, opts: { defaults?: Record<
         return { data: out, count: out.length, error: null };
       }
       const p = pending;
+      const clash = opts.unique?.[table];
+      if (p.op === 'insert' && clash && (Array.isArray(p.data) ? p.data : [p.data]).some((r) => rows().some((x) => clash(r, x)))) {
+        return { data: null, count: null, error: { code: '23505' } };
+      }
       const saved = (Array.isArray(p.data) ? p.data : [p.data]).map((r) => {
         if (p.op === 'upsert' && p.on) {
           const keys = p.on.split(',');
@@ -70,5 +80,10 @@ export function fakeDb(tables: Record<string, Row[]>, opts: { defaults?: Record<
     };
     return b;
   }
-  return { client: { from } as unknown, tables, writes };
+  const calls: { name: string; args: Row }[] = [];
+  async function rpc(name: string, args: Row = {}) {
+    calls.push({ name, args });
+    return opts.rpc?.[name]?.(args) ?? { data: null, error: null };
+  }
+  return { client: { from, rpc } as unknown, tables, writes, calls };
 }
