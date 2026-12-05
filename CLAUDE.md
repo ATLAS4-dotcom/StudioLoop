@@ -50,6 +50,19 @@ Approved exceptions to the frozen UI (nothing else): an invisible file input ove
 - `test/live` refuses to run when `NEXT_PUBLIC_SUPABASE_URL` is production's (`test/live/target.ts`).
 - A migration that changes existing rows gets a read-only preview, `scripts/prod-checks/<migration>.sql` (row counts, rows a new CHECK would reject). The production dry-run prints it, so the user sees the counts before approving.
 
+### Deploying
+- A push to `main` is only a backup. `vercel.json` turns off Git deploys for `main`, so nothing goes live from a push.
+- A release goes in this order, and none of it is skipped:
+  1. Production migrations the release needs, only through `./scripts/supabase-prod.sh` (dry-run, Thet's OK, apply), before any deploy that needs them.
+  2. On dev: `npm test`, `npm run build` and `npm run test:live` pass.
+  3. `vercel deploy --prod --skip-domain`: a staged production build with the Production env vars. `studioloop-rouge.vercel.app` does not move.
+  4. The reviewer checks that deployment URL.
+  5. Thet gives the OK.
+  6. `vercel promote <url>`: that exact build goes live.
+- Never run `vercel deploy --prod` (with or without `--skip-domain`) or `vercel promote` without Thet's OK in that conversation.
+- The staged build talks to the production database: whatever the reviewer does there is real data.
+- Deployment URLs are behind Vercel SSO protection: the reviewer needs access to the Vercel team, or a share link from the dashboard.
+
 ### Email (sign-in codes)
 - Sign-in is a 6-digit code from Supabase Auth (email OTP); there are no passwords. Both projects send through custom SMTP, set in the Supabase dashboard by the user (Authentication → Emails → SMTP Settings). SMTP credentials never go in the repo, `.env.local` or Vercel.
 - The sender is currently the user's personal Gmail (sender name "StudioLoop", app password). **It must move to a dedicated account or Resend with a domain before any real launch.**
@@ -97,6 +110,7 @@ Append an entry whenever you solve a problem that came up twice or would cost th
 - **`signInAnonymously()` returns `anonymous_provider_disabled`** → the Auth setting is off for this project → Dashboard → Authentication → Sign In / Providers → Allow anonymous sign-ins → Save. `npm run test:live` checks it.
 - **Seed out of date after editing `mock.ts`** → `supabase/seed.sql` is generated → `npm run gen:seed`, then `npx supabase db push --remote --include-seed`. `npm test` fails while they differ.
 - **`next dev` exits with "Another next dev server is already running"** → Next.js 16 allows one dev server per folder → use the running one, or test a production build with `npm run build && npx next start -p 3100`.
+- **A `vercel deploy` preview runs as the demo with no backend** → the four env vars are scoped to Production only → stage with `vercel deploy --prod --skip-domain` instead (see Deploying).
 - **`vercel link` adds `VERCEL_OIDC_TOKEN` to `.env.local`** → the CLI's default → harmless and gitignored; leave it.
 - **Secrets uploaded by `vercel deploy`** → the CLI uploads the working folder → `.vercelignore` excludes `.env*`. Env values live in the Vercel project (Production); add them with `vercel env add NAME production`, piping the value in, never typing it into a command line.
 - **AI text runs past a frozen field (title, description, buy-sheet message)** → the prototype's fields show about 3 lines at 390 px and the UI can't change → give the prompt a character limit sized to the field (title < 40, description and Loopy message < 150) and check it in the browser.
@@ -152,5 +166,5 @@ The CSS assumes everything sits inside `.phone` inside `.sl.p0`. Render the app 
 - `npm run gen:seed`: regenerate `supabase/seed.sql`
 - `npm run test:live`: live RLS and sign-in checks against the dev project
 - `npm run eval:safety`: live Safety eval (one Haiku call per case in `test/eval/safetyCases.ts`); writes `test/eval/safety-report.md`
-- `vercel deploy --prod --yes`: deploy to Vercel project `studioloop` (production: https://studioloop-rouge.vercel.app)
+- `vercel deploy --prod --skip-domain`, then `vercel promote <url>`: stage a build of Vercel project `studioloop` and put it live (production: https://studioloop-rouge.vercel.app). Only as described under Deploying, never without Thet's OK.
 - Test in Chrome DevTools device mode, iPhone 14 Pro (390 × 844).
