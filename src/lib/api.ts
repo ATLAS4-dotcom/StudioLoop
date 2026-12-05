@@ -1,5 +1,5 @@
 // Backend seam. Every read or write of app data goes through here.
-// This phase: mock data from mock.ts (simulated replies will live in sim.ts).
+// This phase: mock data from mock.ts; simulated replies live in sim.ts.
 // Later: Supabase and the Claude API replace the insides; screens do not change.
 // Kept synchronous for now so view() stays pure, like the prototype's renderVals().
 
@@ -18,7 +18,7 @@ export function getDeals(): Record<string, Deal> {
   return {};
 }
 
-// Wired in slice 3 (deals). Returns the deal as the server would store it.
+// Called by sendBuy (slice 2). Returns the deal as the server would store it.
 export function sendOffer(deal: Deal): Deal {
   return deal;
 }

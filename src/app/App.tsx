@@ -19,6 +19,12 @@ import { Interests } from '@/screens/Interests';
 import { FreeTimes } from '@/screens/FreeTimes';
 import { Notifications } from '@/screens/Notifications';
 import { SignIn } from '@/screens/SignIn';
+import { Discover } from '@/screens/Discover';
+import { ItemDetail } from '@/screens/ItemDetail';
+import { MakerStudio } from '@/screens/MakerStudio';
+import { BuySheet } from '@/sheets/BuySheet';
+import { AskSheet } from '@/sheets/AskSheet';
+import { CustomOrderSheet } from '@/sheets/CustomOrderSheet';
 
 function Phone() {
   const { state, get, set, later, clearTimers } = useStore();
@@ -45,9 +51,16 @@ function Phone() {
           {v.sFree && <FreeTimes v={v} />}
           {v.sNotify && <Notifications v={v} />}
           {v.sLogin && <SignIn v={v} />}
+          {/* ===== DISCOVER ===== */}
+          {v.sFeed && <Discover v={v} />}
+          {v.sItem && <ItemDetail v={v} />}
+          {v.sMaker && <MakerStudio v={v} />}
         </div>
         {v.showTabs && <TabBar v={v} />}
         {v.toastOn && <Toast v={v} />}
+        {v.shBuy && <BuySheet v={v} />}
+        {v.shAsk && <AskSheet v={v} />}
+        {v.shCustom && <CustomOrderSheet v={v} />}
       </div>
     </div>
   );
