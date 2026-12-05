@@ -1,4 +1,4 @@
-/* StudioLoop design tokens + component styles, extracted from Final-P0.dc.html */
+/* StudioLoop styles, extracted from design/Final-P0.dc.html. Do not edit by hand. */
 .sl{--bg:#F3F1F8;--surface:#FFFFFF;--surface-2:#E9E9EF;--ink:#1D1D1F;--muted:#55555A;--line:#DCDCE3;--accent:#0071E3;--accent-ink:#0062C4;--on-accent:#FFFFFF;--accent-soft:#E3EEFC;--ok:#1F7A4D;--ok-soft:#DDF3E6;--warn-ink:#8A4B0F;--warn-soft:#FCEBD3;--danger:#B3261E;--danger-soft:#FDE7E5;--spot:#FF7A1A;--kind-diy:#1F6E4E;--kind-used:#0E2240;--kind-book:#0B4FA0;
 --glass:rgba(255,255,255,0.80);--glass-line:rgba(255,255,255,0.85);--blur:blur(24px) saturate(180%);--shadow:0 8px 24px rgba(40,40,90,0.10);
 --wall:linear-gradient(165deg,#DCE8FF 0%,#F6EEF8 45%,#FFE9D9 100%);

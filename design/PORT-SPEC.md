@@ -1,0 +1,90 @@
+# StudioLoop port spec
+
+How `design/Final-P0.dc.html` maps to the Next.js codebase. Read with `CLAUDE.md`.
+
+## 1. Architecture: keep the prototype's shape
+
+The prototype is one state machine: a single `state` object, a `screen` field that picks what is shown, and a `renderVals()` function that turns state into view values and handlers. The port keeps that shape on purpose. Fewer translation decisions means less drift.
+
+| Prototype | Port |
+|---|---|
+| `fresh()` | `initialState()` in `src/lib/state.ts`, same fields, same defaults |
+| `this.setState(...)` | `dispatch` / a `set(patch)` helper from a `useReducer` store in `src/lib/store.tsx` (React context) |
+| `renderVals()` | `view(state, actions)` in `src/lib/view.ts`: same logic, ported nearly line by line |
+| `jump()`, `runDraft()`, `later()`, `say()` | functions in `src/lib/actions.ts`; timers cleared on unmount |
+| `ITEMS`, `SCHOOLS`, `MAJORS`, `INTERESTS`, `WHY`, `DRAFTS`, `LADDER`, `SPOTS`, etc. | `src/lib/mock.ts`, copied verbatim |
+| Each `<sc-if value="{{ sX }}">` screen | one component in `src/screens/` |
+| Each `<sc-if value="{{ shX }}">` sheet | one component in `src/sheets/` |
+| Repeated pieces (tab bar, toast, listing card, deal row, stepper, switch) | `src/components/` |
+
+**One route for now.** `src/app/page.tsx` renders the shell and switches on `state.screen`, exactly like the prototype. Do not split into `/discover`, `/loopy` and `/studio` routes in this phase. Real URLs come in a later phase, once the port matches.
+
+**Backend seam.** Every read or write of app data goes through `src/lib/api.ts` (for example `getListings()`, `sendOffer()`, `publishListing()`, `getDeals()`). In this phase those functions return mock data from `mock.ts`, and the simulated replies (counter-offers, "Leo accepted" and so on) live in `src/lib/sim.ts`. Later, Supabase and the Claude API replace the insides of `api.ts`, and nothing in `screens/` changes.
+
+## 2. Things to drop or adapt
+
+- **Left demo panel (journeys, Restart, state switch):** not rendered. Keep the `done` field in state so nothing breaks.
+- **Data-state switch (`ds`):** keep the field. In development, read it from the URL so states stay testable: `?state=empty`, `?state=loading` or `?state=error`. Default is `populated`.
+- **Phone frame:** not rendered. See "Layout shell" in CLAUDE.md.
+- **`componentDidUpdate` scroll reset:** keep it. Scroll `.scroll` to the top whenever `screen` changes.
+- **Profile photo upload:** keep the `FileReader` behavior as is.
+
+## 3. Screen inventory and references
+
+| # | Screen key | Component | Reference PNGs |
+|---|---|---|---|
+| 1 | `welcome` | `Welcome` | 01 |
+| 2 | `create` | `CreateAccount` | 02, 03 |
+| 3 | `verify` | `VerifyEmail` | 04, 05, 06 |
+| 4 | `about` | `AboutYou` | 07 |
+| 5 | `why` | `WhatBringsYou` | 08 |
+| 6 | `interests` | `Interests` | 09 |
+| 7 | `free` | `FreeTimes` (onboarding + edit mode) | 10, 45 |
+| 8 | `notify` | `Notifications` | 11 |
+| 9 | `login` | `SignIn` | 46 |
+| 10 | `feed` | `Discover` (populated, empty, loading, error, course search, Academics filter) | 12, 13-*, 14, 15 |
+| 11 | `item` | `ItemDetail` (DIY and textbook) | 16, 20 |
+| 12 | `maker` | `MakerStudio` | 17 |
+| 13 | `loopy` | `LoopyInbox` (populated, empty, loading, error) | 22, 30, 31-* |
+| 14 | `deal` | `Deal` (waiting, counter, accepted, safety, seller reply) | 23–26, 32 |
+| 15 | `ticket` | `MeetupTicket` | 28 |
+| 16 | `studio` | `Studio` (populated, empty, loading, error) | 40, 41-* |
+| 17 | `post1` | `PostPhotos` | 33, 34 |
+| 18 | `post2` | `PostDrafting` | 35 |
+| 19 | `post3` | `PostReview` (clean, photo flagged, banned word) | 36, 37, 38 |
+| 20 | `posted` | `Posted` | 39 |
+| 21 | `manage` | `ManageListing` | 43 |
+| 22 | `settings` | `Settings` | 44 |
+
+| Sheet key | Component | Reference |
+|---|---|---|
+| `buy` | `BuySheet` | 19 |
+| `ask` | `AskSheet` | 21 |
+| `custom` | `CustomOrderSheet` | 18 |
+| `report` | `ReportSheet` | 27 |
+| `rate` | `RateSheet` | 29 |
+| `photo` | `PhotoSheet` | 42 |
+
+Reference PNGs include the black phone frame. The port has no frame, so compare what is inside it.
+
+## 4. Slices (one per session, commit after each)
+
+| Slice | Scope | Done when |
+|---|---|---|
+| 0 | Shell, store, `state.ts`, `mock.ts`, `api.ts` stubs, `icons.tsx`, `shell.css`, tab bar, toast, sheet container | App renders the Welcome screen inside the shell; `npm run build` passes |
+| 1 | Onboarding: welcome, create, verify, about, why, interests, free, notify, login | Full sign-up and sign-in work; matches PNGs 01–11 and 46 |
+| 2 | Discover: feed, search, course ladder, Academics filter, item, maker, buy/ask/custom sheets | Matches 12–21; all 4 data states work via `?state=` |
+| 3 | Loopy: inbox, deals (counter, accept, safety, report, seller reply, custom quote), ticket, rating | Matches 22–32; simulated replies arrive like the prototype |
+| 4 | Studio: studio, post flow, Safety flags, posted, manage, settings, photo upload, sign out | Matches 33–45 |
+| 5 | Full walkthrough | All journeys below pass with no console errors |
+
+## 5. Acceptance journeys (run after slice 5)
+
+1. Sign up: college → CUNY Login email → strong password → code via "From Mail" → about → why → interests → free times → notifications → Discover.
+2. Search "BIO 210" → cheapest-way ladder → Andre's copy.
+3. Get it with Loopy → Approve & send → Andre counters $34 → Accept.
+4. Show the hidden scam → Report → Confirm meetup → handoff → 5-star rating → Done.
+5. Reply to Leo's offer (seller) → Leo accepts.
+6. Post with Loopy → photos → type → draft → publish → appears in Studio and Discover.
+7. Type "vape" in a draft title → Safety blocks Publish.
+8. Studio → profile photo upload → Settings → free times → Sign out → Sign in.
