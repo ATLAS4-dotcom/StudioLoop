@@ -91,3 +91,23 @@ Reference PNGs include the black phone frame. The port has no frame, so compare 
 6. Post with Loopy → photos → type → draft → publish → appears in Studio and Discover.
 7. Type "vape" in a draft title → Safety blocks Publish.
 8. Studio → profile photo upload → Settings → free times → Sign out → Sign in.
+
+## 6. Backend seams (backend phase)
+
+The port is frozen. The backend plugs in only at these seams, so screens and `view()` keep their shape.
+
+| Seam | Role |
+|---|---|
+| `src/lib/api.ts` | Stays synchronous. Reads browser-only caches that start as the mock data, so the server HTML and the first client render match. Async loaders fill the caches after mount, then call `set({})` to re-render. Writes return at once and persist in the background. |
+| `src/lib/sim.ts` | Simulated counterparty replies. Unchanged; listed under "Demo mode". |
+| `src/lib/actions.ts` | `runDraft` calls `/api/draft`; `slotsFor` reads seller free times from the api cache, falling back to `SELLER_FREE`. |
+| `src/app/App.tsx` effects | Start-up loads, the Loopy call when the buy sheet opens, the debounced safety check on the review screen, the Demo mode pill. |
+| `src/lib/supabase/` | Browser Supabase client (publishable key only). |
+| `src/server/` | Server-only code (`import 'server-only'`): Supabase server and admin clients, Claude client, AI guard, tool handlers. |
+| `src/app/api/*/route.ts` | `/api/draft`, `/api/safety`, `/api/loopy`, `/api/deals`. |
+| `src/lib/algo/` | Pure, tested logic shared by browser and server: free-time overlap, price range, cheapest path, row mapping. |
+| `supabase/` | Migrations and the generated `seed.sql`. |
+
+**State shape: unchanged.** Draft results, safety verdicts, photo files and seller slots live in `api.ts` caches, not in `State`.
+
+**Approved UI exceptions:** an invisible file input over each `.slot` in `PostPhotos` (same pattern as the profile photo input); `view.ts` reads `dType` from `getDraft()` and `bannedHit` from `listingFlag()`; a shell-level Demo mode pill; the held-message toast.
