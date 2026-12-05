@@ -66,7 +66,13 @@ export async function guard(route: AiRoute): Promise<{ ok: true; session: Sessio
   }
   const uid = await currentUserId(sb);
   if (!uid) return { ok: false, response: json({ error: 'sign_in_required' }, 401) };
-  const quota = await takeQuota(sb, uid, route);
+  let admin: SupabaseClient;
+  try {
+    admin = adminSupabase();
+  } catch {
+    return { ok: false, response: json({ error: 'unavailable' }, 503) }; // the secret key is missing on this deployment
+  }
+  const quota = await takeQuota(admin, uid, route);
   if (quota !== 'ok') return { ok: false, response: json({ error: quota }, quota === 'unavailable' ? 503 : 429) };
   return { ok: true, session: { sb, uid } };
 }
@@ -74,28 +80,29 @@ export async function guard(route: AiRoute): Promise<{ ok: true; session: Sessio
 /**
  * Records one call in ai_usage and checks the user's and the global limits.
  * It logs the call first and counts afterwards, so a burst of parallel requests cannot all slip
- * under the limit. Rows are written as the user (RLS allows own rows and no delete), so a user
- * cannot reset their own count. It fails closed: if usage cannot be read, Claude is not called.
- * @param sb The user's client.
- * @param uid The user's id.
+ * under the limit. It fails closed: if usage cannot be read, Claude is not called.
+ * Security: only the server writes ai_usage (migration 20261205200000). When the browser could
+ * insert its own rows, one request with 5,001 rows tripped the global daily cap for everyone.
+ * @param admin The admin client (adminSupabase()); guard() passes it after the session check.
+ * @param uid The verified user's id, from the session (never from the request).
  * @param route The route being called.
  * @param now The current time in ms (tests pass a fixed value).
  * @returns 'ok', 'rate_limited' (this user), 'daily_cap' (everyone) or 'unavailable'.
  */
-export async function takeQuota(sb: SupabaseClient, uid: string, route: AiRoute, now = Date.now()): Promise<'ok' | 'rate_limited' | 'daily_cap' | 'unavailable'> {
+export async function takeQuota(admin: SupabaseClient, uid: string, route: AiRoute, now = Date.now()): Promise<'ok' | 'rate_limited' | 'daily_cap' | 'unavailable'> {
   const minAgo = new Date(now - 60_000).toISOString(), dayAgo = new Date(now - 86_400_000).toISOString();
-  const mine = (since: string) => sb.from('ai_usage').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('route', route).gte('at', since);
+  const mine = (since: string) => admin.from('ai_usage').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('route', route).gte('at', since);
   let perMin, perDay, global;
   try {
-    const ins = await sb.from('ai_usage').insert({ route });
+    const ins = await admin.from('ai_usage').insert({ user_id: uid, route });
     if (ins.error) return 'unavailable';
     [perMin, perDay, global] = await Promise.all([
       mine(minAgo),
       mine(dayAgo),
-      adminSupabase().from('ai_usage').select('id', { count: 'exact', head: true }).gte('at', dayAgo),
+      admin.from('ai_usage').select('id', { count: 'exact', head: true }).gte('at', dayAgo),
     ]);
   } catch {
-    return 'unavailable'; // e.g. the secret key is missing on this deployment
+    return 'unavailable';
   }
   if (perMin.error || perDay.error || global.error) return 'unavailable';
   if ((perMin.count ?? 0) > LIMITS[route].perMin || (perDay.count ?? 0) > LIMITS[route].perDay) return 'rate_limited';

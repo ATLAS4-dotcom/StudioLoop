@@ -141,10 +141,43 @@ describe.skipIf(!LIVE)('live RLS: signed-in user (anonymous sign-in)', () => {
     expect((await user.from('free_times').select('day, hour')).data).toStrictEqual([{ day: 1, hour: 12 }]);
   });
 
-  it('AI usage rows can be added and read but not deleted', async () => {
-    expect((await user.from('ai_usage').insert({ route: 'safety' })).error).toBeNull();
-    expect((await user.from('ai_usage').select('route')).data).toStrictEqual([{ route: 'safety' }]);
-    expect((await user.from('ai_usage').delete().eq('route', 'safety')).error?.code).toBe('42501');
+  it('AI usage rows are written only by the server: no one can trip the global cap from the browser', async () => {
+    // Review finding 2: one bulk insert of 5,001 rows used to switch off AI for everyone for 24 h.
+    const bulk = Array.from({ length: 50 }, () => ({ route: 'safety' }));
+    expect((await user.from('ai_usage').insert(bulk)).error?.code).toBe('42501');
+    expect((await user.from('ai_usage').insert({ route: 'safety' })).error?.code).toBe('42501');
+    // The server logs the call (guard.ts, admin client); the user can read their own rows, never delete them.
+    expect((await admin.from('ai_usage').insert({ user_id: uid, route: 'listings' })).error).toBeNull();
+    expect((await user.from('ai_usage').select('route')).data).toStrictEqual([{ route: 'listings' }]);
+    expect((await user.from('ai_usage').delete().eq('route', 'listings')).error?.code).toBe('42501');
+  });
+
+  it('ratings are written only by the server, even on a deal you pushed to done yourself', async () => {
+    // Review finding 1: a buyer could set their own deal to "done", then rate any seller.
+    const deal = await admin.from('deals').insert({ listing_id: 'bio', buyer_id: profileId, seller_id: DEMO_SELLER, offer: 33 }).select('id').single();
+    expect(deal.error).toBeNull();
+    // Stage changes from the browser are still allowed until B2 adds transition checks (known gap).
+    expect((await user.from('deals').update({ stage: 'done' }).eq('id', deal.data!.id)).error).toBeNull();
+    const forged = await user.from('ratings').insert({ deal_id: deal.data!.id, rater_id: profileId, ratee_id: DEMO_SELLER, stars: 1 });
+    expect(forged.error?.code).toBe('42501');
+    expect((await admin.from('ratings').select('id').eq('deal_id', deal.data!.id)).data).toStrictEqual([]);
+  });
+
+  it('visitors cannot read auth user ids; signed-in users can still find their own profile', async () => {
+    expect((await anon.from('profiles').select('user_id').limit(1)).error?.code).toBe('42501');
+    expect((await user.from('profiles').select('id').eq('user_id', uid)).data).toStrictEqual([{ id: profileId }]);
+  });
+
+  it('a photo row can be linked only to your own listing', async () => {
+    const own = await admin.from('listings').insert({
+      seller_id: profileId, kind: 'diy', title: 'Beaded keychain', cat: 'Jewelry', price: 8, lo: 6, hi: 10, tile: '#DCEBD8', ic: 'gem', suggested_offer: 8,
+    }).select('id').single();
+    expect(own.error).toBeNull();
+    const path = uid + '/link-test.jpg';
+    expect((await user.from('listing_photos').insert({ path, position: 0 })).error).toBeNull();
+    expect((await user.from('listing_photos').update({ listing_id: 'bio' }).eq('path', path)).error?.code).toBe('42501');
+    expect((await user.from('listing_photos').update({ listing_id: own.data!.id }).eq('path', path)).error).toBeNull();
+    expect((await user.from('listing_photos').insert({ path: uid + '/other.jpg', listing_id: 'bio' })).error?.code).toBe('42501');
   });
 
   it('photos go only into your own storage folder', async () => {

@@ -50,24 +50,28 @@ export const httpError = (status: number): Scripted => () => new Response(JSON.s
  */
 export function fakeUsageDb(counts: { perMin?: number; perDay?: number; global?: number }, fail: { insert?: boolean; count?: boolean } = {}) {
   const inserted: unknown[] = [];
-  const query = (kind: 'mine' | 'global') => {
-    let since = '';
+  // The server writes and counts usage with the admin client: a count filtered by user_id is "mine",
+  // one without it is the global count.
+  const query = () => {
+    let since = '', mine = false;
     const q = {
-      eq: () => q,
+      eq: (col: string) => { if (col === 'user_id') mine = true; return q; },
       gte: (_c: string, v: string) => { since = v; return q; },
       then: (res: (v: { count: number | null; error: unknown }) => void) => {
         const ageMs = Date.now() - Date.parse(since);
-        const n = kind === 'global' ? counts.global ?? 0 : ageMs < 3_600_000 ? counts.perMin ?? 0 : counts.perDay ?? 0;
+        const n = !mine ? counts.global ?? 0 : ageMs < 3_600_000 ? counts.perMin ?? 0 : counts.perDay ?? 0;
         res({ count: fail.count ? null : n, error: fail.count ? { code: 'x' } : null });
       },
     };
     return q;
   };
-  const make = (kind: 'mine' | 'global') => ({
+  const admin = {
     from: () => ({
       insert: async (row: unknown) => { inserted.push(row); return { error: fail.insert ? { code: '42501' } : null }; },
-      select: () => query(kind),
+      select: () => query(),
     }),
-  });
-  return { user: make('mine'), admin: make('global'), inserted };
+  };
+  // The user's own client no longer touches ai_usage; any call on it fails the test.
+  const user = { from: () => { throw new Error('ai_usage must be written by the server'); } };
+  return { user, admin, inserted };
 }

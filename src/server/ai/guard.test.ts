@@ -8,7 +8,7 @@ import { fakeUsageDb, hang, httpError, jsonReply, message, scriptedClaude } from
 const db = vi.hoisted(() => ({ user: null as unknown, admin: null as unknown, uid: null as string | null }));
 vi.mock('../supabase', () => ({
   serverSupabase: async () => db.user,
-  adminSupabase: () => db.admin,
+  adminSupabase: () => { if (!db.admin) throw new Error('Missing env var SUPABASE_SECRET_KEY'); return db.admin; },
   currentUserId: async () => db.uid,
 }));
 
@@ -35,7 +35,8 @@ describe('guard: session, then rate limit', () => {
     Object.assign(db, { user: f.user, admin: f.admin, uid: 'u1' });
     const g = await guard('draft');
     expect(g.ok).toBe(true);
-    expect(f.inserted).toStrictEqual([{ route: 'draft' }]);
+    // Written by the server with the user id from the session (the user's own client never writes it).
+    expect(f.inserted).toStrictEqual([{ user_id: 'u1', route: 'draft' }]);
   });
 
   it('429 over the per-minute or per-day limit, and over the global daily cap', async () => {
@@ -51,8 +52,16 @@ describe('guard: session, then rate limit', () => {
   it('fails closed (503, no Claude call) when the usage table cannot be read or written', async () => {
     for (const fail of [{ insert: true }, { count: true }]) {
       const f = fakeUsageDb({}, fail);
-      expect(await takeQuota(f.user as unknown as SupabaseClient, 'u1', 'safety')).toBe('unavailable');
+      expect(await takeQuota(f.admin as unknown as SupabaseClient, 'u1', 'safety')).toBe('unavailable');
     }
+  });
+
+  it('fails closed (503) when the admin client cannot be created', async () => {
+    const f = fakeUsageDb({});
+    Object.assign(db, { user: f.user, admin: null, uid: 'u1' });
+    const g = await guard('safety');
+    expect(g.ok).toBe(false);
+    if (!g.ok) expect(g.response.status).toBe(503);
   });
 });
 
