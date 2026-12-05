@@ -8,7 +8,7 @@
 // Slice 4: studio (studio, post flow, posted, manage, settings, sign out) and the profile photo sheet.
 
 import { BANNED, DAYS, DEMO_CODE, HOURS, ICON, INTERESTS, KB, KL, LADDER, LOGIN_RE, MAJORS, SAMPLE_PHOTO, SCHOOLS, SPOTS, WHY, type IconKey, type Item, type Kind } from './mock';
-import { codeFrom, demoSellersOn, fallbackListing, followedMakers, getDealMessages, getDealsStatus, getSellerDeal, getSellerDeals, getSlots, listingsFailed, loadMessages, sellerReply, cancelDeal, retryDeals, retryListings, getDraft, getListings, getStudio, hasPostPhoto, hasVerifiedEmail, heldUntilVerified, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, NO_PHOTO_TOAST, shownLoopyDraft, savedListingId, savedStatus, photoFor, postPhotoUrl, publishListing, removePostPhoto, retryStudio, saveFollow, sendOffer, studioMg } from './api';
+import { codeFrom, demoSellersOn, fallbackListing, followedMakers, getDealMessages, getDealsStatus, getSellerDeal, getSellerDeals, getSlots, handoffSending, refreshDeals, sendHandoffCode, listingsFailed, loadMessages, sellerReply, cancelDeal, retryDeals, retryListings, getDraft, getListings, getStudio, hasPostPhoto, hasVerifiedEmail, heldUntilVerified, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, NO_PHOTO_TOAST, shownLoopyDraft, savedListingId, savedStatus, photoFor, postPhotoUrl, publishListing, removePostPhoto, retryStudio, saveFollow, sendOffer, studioMg } from './api';
 import { demoSellers } from './algo/seed';
 import { collegeProvedBy } from './algo/cunyEmail';
 import { backendConfigured } from './supabase/configured';
@@ -42,6 +42,8 @@ type DealView = {
   // meetup line, and whether the deal can still be cancelled.
   sellerPick?: boolean; sellerCounter?: boolean; counterLabel?: string; counterErr?: boolean;
   closed?: string; booked?: string; canCancel?: boolean;
+  // v0.5: the seller enters the buyer's handoff code after the meetup is booked; then one line until the rating.
+  handoff?: boolean; handoffErr?: string; handoffLocked?: boolean; handoffDis?: boolean; handoffDone?: string;
 };
 
 // One of your works in Studio (BASE or a post), as built in renderVals().
@@ -126,7 +128,7 @@ export function view(st: State, a: Actions) {
   const replyDraft = function (sd: SellerDeal) { const x = sd.listing as Item; const pick = defaultPick(sd.deal.offer, x.price, !!sd.deal.counterSeen); return sellerDraft(pick, firstName(sd.buyerName), pick === 'counter' ? (suggestCounter(sd.deal.offer, x.price) as number) : sd.deal.offer, slotOf(sd.deal)); };
   const openSellerDeal = function (sd: SellerDeal) {
     const x = sd.listing as Item;
-    set({ item: sd.id, screen: 'deal', sPick: defaultPick(sd.deal.offer, x.price, !!sd.deal.counterSeen), sEdited: false, sMsg: '', sCounter: suggestCounter(sd.deal.offer, x.price) ?? sd.deal.offer });
+    set({ item: sd.id, screen: 'deal', hCode: '', sPick: defaultPick(sd.deal.offer, x.price, !!sd.deal.counterSeen), sEdited: false, sMsg: '', sCounter: suggestCounter(sd.deal.offer, x.price) ?? sd.deal.offer });
     void loadMessages(sd.id);
   };
   sellerDeals.forEach(function (sd) {
@@ -170,13 +172,18 @@ export function view(st: State, a: Actions) {
       const stt = sellerStatus(d.stage, d.ended, d.rating), open = d.stage === 'sent', pick = st.sPick;
       const suggest = suggestCounter(d.offer, x.price), counterErr = pick === 'counter' && !validCounter(st.sCounter, d.offer, x.price);
       const text = st.sEdited ? st.sMsg : sellerDraft(pick, buyer, pick === 'counter' ? st.sCounter : d.offer, sl);
+      // v0.5: after booking, the seller enters the code from the buyer's ticket (5 tries, then locked).
+      const tries = d.handoffTries ?? 0, left = 5 - tries, locked = left <= 0, needsCode = d.stage === 'booked' && !d.handedOff;
+      const handoffErr = locked ? 'Too many wrong codes. Safety locked this handoff.' : tries > 0 ? 'That code doesn’t match. ' + left + (left === 1 ? ' try left.' : ' tries left.') : '';
       const note = pick === 'counter' ? (counterErr ? 'Counter between $' + (d.offer + 1) + ' and $' + x.price + '.' : 'Fair range ' + x.fair + '. Loopy suggests $' + suggest + '.') : pick === 'accept' ? 'Accepting books a meetup in your shared free time.' : 'Declining closes this offer. ' + buyer + ' can make a new one.';
       dl = { head: sd.buyerName + ' · ' + shortTitle(x.t), sub: 'You’re selling · listed $' + x.price, tile: x.tile, icon: ICON[x.ic], seller: buyer, status: stt[0], cls: stt[1],
         msgs: said ? said.map(function (m) { return { cls: m.mine ? 'me' : 'them', text: m.body, note: m.mine }; }) : (d.msg ? [{ cls: 'them', text: d.msg, note: false }] : []),
         waiting: d.stage === 'counter' || d.stage === 'accepted',
         sellerDraft: open, sellerPick: open, draftLabel: 'Suggested reply', draftText: text, draftNote: note, draftBtn: 'Approve & send',
         sellerCounter: open && pick === 'counter', counterLabel: 'Your counter · offer $' + d.offer + ' · listed $' + x.price, counterErr: counterErr,
-        closed: closedLine(d.stage, d.ended, 'seller', buyer), booked: d.stage === 'booked' && sl.when ? sl.when + ' · ' + sl.where : '', canCancel: canCancel(d.stage) };
+        closed: closedLine(d.stage, d.ended, 'seller', buyer), booked: d.stage === 'booked' && sl.when ? sl.when + ' · ' + sl.where : '', canCancel: canCancel(d.stage),
+        handoff: needsCode, handoffErr: needsCode ? handoffErr : '', handoffLocked: locked, handoffDis: locked || st.hCode.length < 4 || handoffSending(sd.id),
+        handoffDone: d.stage === 'booked' && d.handedOff ? 'Handoff confirmed. Waiting for ' + buyer + '’s rating.' : '' };
     } else if (st.item === 'leo') {
       dl = { head: 'Leo T. · Bucket hat', sub: 'You’re selling · listed $24', tile: '#E0EAD8', icon: ICON.hat, seller: 'Leo', status: st.leo === 'offer' ? 'Offer' : (st.leo === 'replied' ? 'Replied' : 'Meetup'), cls: st.leo === 'offer' ? 'p-wait' : 'p-ok',
         msgs: [{ cls: 'them', text: 'Hey! Would you do $20? Can you make it in navy?', note: false }].concat(st.leo !== 'offer' ? [{ cls: 'me', text: 'Yes, navy works! I can do $22 since navy yarn costs more. Ready Friday.', note: true }] : []).concat(st.leo === 'booked' ? [{ cls: 'them', text: 'Deal, $22! See you Thu 2:30 at Fiterman.', note: false }] : []),
@@ -204,7 +211,10 @@ export function view(st: State, a: Actions) {
     }
   }
   const tkId = st.item, tkD = dealFor(tkId), tkX = a.item(tkId);
-  const tk = tkX && tkD ? { seller: tkX.seller.split(' ')[0], when: slotOf(tkD).when, where: slotOf(tkD).where, price: '$' + tkD.price } : { seller: 'Andre', when: '', where: '', price: '' };
+  // v0.5: the real handoff code with a backend (blank until it loads), the prototype's 4827 in the pure demo.
+  const tkCode = backendConfigured() ? (tkD && tkD.code) || '' : '4827';
+  const tkDigits = [0, 1, 2, 3].map(function (n) { return tkCode.charAt(n); });
+  const tk = tkX && tkD ? { seller: tkX.seller.split(' ')[0], when: slotOf(tkD).when, where: slotOf(tkD).where, price: '$' + tkD.price, digits: tkDigits, codeLabel: 'Handoff code ' + tkDigits.join(' ').trim() } : { seller: 'Andre', when: '', where: '', price: '', digits: tkDigits, codeLabel: 'Handoff code ' + tkDigits.join(' ').trim() };
   const pendingN = okList.length;
   // ---------- studio ----------
   const studio = getStudio(), demoStudio = studio.status === 'demo';
@@ -327,7 +337,16 @@ export function view(st: State, a: Actions) {
     lPop: !lLoad && !lErr && !lEmpty, lEmpty: lEmpty, lLoad: lLoad, lErr: lErr,
     hasOk: !!ok, okTitle: ok ? ok.title : '', okBody: ok ? ok.body : '', okBtn: ok ? ok.btn : '', okGo: ok ? ok.go : function () {}, okMore: okList.length > 1 ? '+' + (okList.length - 1) + ' more' : 'now',
     dealRows: rows, hasWatch: st.watching.length > 0, watchRows: st.watching,
-    dl: dl, dealPad: dl.counter || dl.accepted || dl.sellerDraft ? '16px' : '120px',
+    dl: dl, dealPad: dl.counter || dl.accepted || dl.sellerDraft || dl.handoff ? '16px' : '120px',
+    hCode: st.hCode, setHCode: function (e: ValEvent) { set({ hCode: String(e.target.value || '').replace(/\D/g, '').slice(0, 4) }); },
+    // Verify's code boxes (codeBoxes), 4 of them: the next box to fill is outlined in the accent colour.
+    handoffBoxes: [0, 1, 2, 3].map(function (n) { const cur = n === Math.min(st.hCode.length, 3) && st.hCode.length < 4; return { d: st.hCode.charAt(n), bc: cur ? C.ACC : C.LINE, bw: cur ? '2px' : '1px' }; }),
+    confirmHandoff: function () {
+      const s = getSellerDeal(st.item);
+      if (!s || st.hCode.length < 4) { return; }
+      const buyer = firstName(s.buyerName);
+      void sendHandoffCode(s.id, st.hCode).then(function (r) { set({ hCode: '' }); if (r === 'ok') { a.say('Handoff confirmed. ' + buyer + ' can rate it now.'); } });
+    },
     scamText: st.scamShown ? '“Send a $30 gift card first to hold the book. –new_acct_22”' : 'A message from new_acct_22 asked you to pay by gift card before meeting. That’s a common scam.',
     scamShowLabel: st.scamShown ? 'Hide' : 'Show', showScam: function () { set({ scamShown: !st.scamShown }); a.mark('safety'); },
     openReport: function () { set({ sheet: 'report' }); },
@@ -360,7 +379,16 @@ export function view(st: State, a: Actions) {
       if (st.item === 'leo') { set({ leo: 'replied' }); a.mark('reply'); a.say('Sent to Leo. Approved by you.'); simLeoAccepts(a); }
       else { set({ kim: 'booked' }); a.say('Quote accepted. Loopy booked Thu at the library entrance.'); }
     },
-    tk: tk, openRate: function () { set({ sheet: 'rate', rating: 0 }); },
+    tk: tk, openRate: function () {
+      // v0.5, with a backend: the rating waits for the seller to enter the buyer's code. On a demo seller's
+      // Sample listing the buyer's browser plays the seller and enters it (as for the simulated replies).
+      const d = dealFor(st.item);
+      if (backendConfigured() && d && d.id && !d.handedOff) {
+        if (!isSampleListing(st.item)) { a.say('Waiting for ' + tk.seller + ' to enter your code.'); void refreshDeals(); return; }
+        if (d.code) { a.setDeal(st.item, { handedOff: true }, 'handoff'); }
+      }
+      set({ sheet: 'rate', rating: 0 });
+    },
     reschedLabel: st.resched ? '✓ Loopy asked for a new time' : 'Can’t make it? Ask Loopy to reschedule', resched: function () { set({ resched: true }); },
     stars: [1, 2, 3, 4, 5].map(star), noRating: st.rating === 0,
     rateTags: ['On time', 'As described', 'Friendly'].map(function (t) { const on = st.rateTags.indexOf(t) >= 0; return { label: t, on: tf(on), pick: function () { const l = st.rateTags.slice(), n = l.indexOf(t); if (n >= 0) { l.splice(n, 1); } else { l.push(t); } set({ rateTags: l }); } }; }),

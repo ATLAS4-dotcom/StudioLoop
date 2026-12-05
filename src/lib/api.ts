@@ -357,9 +357,12 @@ export async function loadSlots(listingId: string): Promise<void> {
 // has no place in the prototype's state, which only knows Leo's sample offer.
 // The browser cannot change a deal: every step goes to /api/deals/action, and the database decides.
 
-const DEAL_COLS = 'id, listing_id, buyer_id, seller_id, stage, offer, counter, price, msg, slots, slot, counter_seen, rating, ended, expires_at, created_at';
+const DEAL_COLS = 'id, listing_id, buyer_id, seller_id, stage, offer, counter, price, msg, slots, slot, counter_seen, rating, ended, expires_at, created_at, handoff_at, handoff_tries';
 
-type DealRowB2 = DealRow & { id: string; buyer_id: string; seller_id: string; ended: DealEnded | null; expires_at: string | null; created_at: string };
+type DealRowB2 = DealRow & {
+  id: string; buyer_id: string; seller_id: string; ended: DealEnded | null; expires_at: string | null; created_at: string;
+  handoff_at: string | null; handoff_tries: number;
+};
 
 /** A deal on one of your listings (you're selling), for Loopy's inbox and the seller's deal screen. */
 export type SellerDeal = { id: string; listingId: string; buyerName: string; listing: Item | null; deal: Deal };
@@ -386,6 +389,9 @@ function rowToDealB2(row: DealRowB2, now: number): Deal {
   d.stage = shown.stage;
   d.id = row.id;
   if (shown.ended) d.ended = shown.ended;
+  // Only when set, so a deal keeps the prototype's shape until its handoff starts (v0.5).
+  if (row.handoff_at) d.handedOff = true;
+  if (row.handoff_tries) d.handoffTries = row.handoff_tries;
   return d;
 }
 
@@ -416,9 +422,12 @@ export async function loadDeals(): Promise<Record<string, Deal> | null> {
   dealListingIds = new Set(rows.map((row) => row.listing_id));
   const missing = [...dealListingIds].filter((id) => !listingCache.some((x) => x.id === id));
   const buyerIds = [...new Set(selling.map((row) => row.buyer_id))];
-  const [cards, people] = await Promise.all([
+  // Handoff codes of your booked meetups as a buyer (RLS shows a code to its buyer only).
+  const bookedIds = rows.filter((row) => row.buyer_id === me && row.stage === 'booked').map((row) => row.id);
+  const [cards, people, codes] = await Promise.all([
     missing.length ? sb.from('listing_cards').select(CARD_COLS).in('id', missing) : Promise.resolve({ data: [], error: null }),
     buyerIds.length ? sb.from('profiles').select('id, display_name').in('id', buyerIds) : Promise.resolve({ data: [], error: null }),
+    bookedIds.length ? sb.from('deal_codes').select('deal_id, code').in('deal_id', bookedIds) : Promise.resolve({ data: [], error: null }),
   ]);
   if (cards.error || people.error) {
     console.warn('StudioLoop: could not load your deals (' + (cards.error ?? people.error)?.code + ').');
@@ -426,6 +435,9 @@ export async function loadDeals(): Promise<Record<string, Deal> | null> {
     return null;
   }
   for (const row of (cards.data ?? []) as unknown as ListingCardRow[]) dealListings.set(row.id, rowToItem(row));
+  // A code that didn't load leaves the ticket's boxes blank until the next refresh (never a made-up code).
+  const codeOf = new Map(((codes.data ?? []) as { deal_id: string; code: string }[]).map((c) => [c.deal_id, c.code]));
+  for (const d of Object.values(deals)) { const code = d.id ? codeOf.get(d.id) : undefined; if (code) d.code = code; }
   const names = new Map(((people.data ?? []) as { id: string; display_name: string }[]).map((p) => [p.id, p.display_name]));
   sellerDeals = selling.reverse().map((row) => ({
     id: row.id, listingId: row.listing_id, buyerName: names.get(row.buyer_id) ?? '',
@@ -513,7 +525,7 @@ export async function refreshDeals(): Promise<void> {
  * @param extra The counter price, the message, or the rating it needs.
  * @returns true when the step went through.
  */
-export async function dealAction(key: string, dealId: string, action: DealAction, extra: { price?: number; message?: string; stars?: number; tags?: string[] } = {}): Promise<boolean> {
+export async function dealAction(key: string, dealId: string, action: DealAction, extra: { price?: number; message?: string; stars?: number; tags?: string[]; code?: string } = {}): Promise<boolean> {
   pendingSteps.add(key);
   let ok = false;
   try {
@@ -560,6 +572,45 @@ export function cancelDeal(key: string, dealId: string): Promise<boolean> {
   const sd = getSellerDeal(dealId);
   if (sd) { sd.deal = { ...sd.deal, stage: 'cancelled', ended: 'seller' }; listener?.rerender(); }
   return dealAction(key, dealId, 'cancel');
+}
+
+// Deals whose handoff code is on its way to the server, so Confirm handoff can't send it twice.
+const handoffsSending = new Set<string>();
+
+/**
+ * Whether the seller's handoff code for this deal is being checked right now.
+ * @param dealId The deal.
+ */
+export function handoffSending(dealId: string): boolean {
+  return handoffsSending.has(dealId);
+}
+
+/**
+ * The seller enters the buyer's handoff code (Confirm handoff on the seller's deal screen).
+ * The database compares it with the code only the buyer can read, logs the handoff when it matches,
+ * and counts a wrong try (5 lock the handoff). Your deals reload afterwards, so the screen shows the
+ * tries the database holds.
+ * @param dealId The deal.
+ * @param code The 4 digits the seller typed.
+ * @returns 'ok' (logged; the buyer can rate now), 'wrong', 'locked', or 'failed' (not checked: the
+ *   approved failure toast shows, and no try was used up).
+ */
+export async function sendHandoffCode(dealId: string, code: string): Promise<'ok' | 'wrong' | 'locked' | 'failed'> {
+  if (handoffsSending.has(dealId)) return 'failed';
+  handoffsSending.add(dealId);
+  listener?.rerender();
+  let result: 'ok' | 'wrong' | 'locked' | 'failed' = 'failed';
+  try {
+    const r = await postWithRetry('/api/deals/action', { deal_id: dealId, action: 'handoff', code }, 8000);
+    const body = r ? ((await r.json().catch(() => null)) as { wrong_code?: boolean; error?: string } | null) : null;
+    if (r && r.ok) result = body?.wrong_code ? 'wrong' : 'ok';
+    else if (body?.error === 'locked') result = 'locked';
+  } finally {
+    handoffsSending.delete(dealId);
+    await refreshDeals();
+  }
+  if (result === 'failed') listener?.toast(FOLLOW_FAILED_TOAST);
+  return result;
 }
 
 /** The deal id of your offer on a listing: from the last load, or from /api/deals this session. */
@@ -610,9 +661,11 @@ function setDealsStatus(status: 'loading' | 'ready' | 'error'): void {
 export function saveDeal(listingId: string, patch: Partial<Deal>, step?: DealAction): void {
   if (!browserSupabase() || !step) return;
   pendingSteps.add(listingId);
-  const extra: { price?: number; stars?: number; tags?: string[] } = {};
+  const extra: { price?: number; stars?: number; tags?: string[]; code?: string } = {};
   if (step === 'counter' && patch.counter !== undefined) extra.price = patch.counter;
   if (step === 'rate') { extra.stars = patch.rating; extra.tags = listener?.get().rateTags ?? []; }
+  // A demo seller's handoff: the buyer's browser plays the seller and enters the buyer's own code.
+  if (step === 'handoff') extra.code = listener?.get().deals[listingId]?.code;
   // One step at a time per deal, after the offer itself has been stored: keep my offer, then the demo
   // seller's acceptance 1.8 s later, must reach the database in that order.
   stepChains[listingId] = (stepChains[listingId] ?? dealOutcome(listingId)).then(async function () {

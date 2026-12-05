@@ -1,6 +1,6 @@
 import 'server-only';
 
-// /api/deals/action: one step of a deal (counter, accept, decline, cancel, confirm, rate, …) on behalf
+// /api/deals/action: one step of a deal (counter, accept, decline, cancel, confirm, handoff, rate, …) on behalf
 // of the signed-in student. The browser cannot change deals itself (no update grant since migration
 // 20261208000000); this file checks who is asking, runs Safety on any message, and hands the step to
 // public.deal_step(), whose trigger (private.deal_guard) is the final judge of what is allowed.
@@ -14,14 +14,19 @@ import { json, type Session } from './ai/guard';
 export type DealStepRow = {
   id: string; listing_id: string; buyer_id: string; seller_id: string; stage: string; offer: number;
   counter: number | null; price: number | null; rating: number | null; ended: string | null; expires_at: string | null;
+  handoff_at: string | null; handoff_tries: number;
 };
 
-/** What /api/deals/action returns. held: Safety blocked the message, so only its sender can read it. */
-export type DealActionResponse = { deal: DealStepRow; held: boolean; category: SafetyCategory | null };
+/**
+ * What /api/deals/action returns. held: Safety blocked the message, so only its sender can read it.
+ * wrong_code: a handoff whose code didn't match (one of the 5 tries is used up; the deal says how many).
+ */
+export type DealActionResponse = { deal: DealStepRow; held: boolean; category: SafetyCategory | null; wrong_code?: boolean };
 
 // The steps only a seller takes. On a demo seller's Sample listing the buyer's browser plays the seller
-// (the judges' simulated replies), which the database allows for demo sellers only.
-const SELLER_STEPS = new Set(['counter', 'accept', 'decline']);
+// (the judges' simulated replies, and entering the handoff code), which the database allows for demo
+// sellers only.
+const SELLER_STEPS = new Set(['counter', 'accept', 'decline', 'handoff']);
 
 /**
  * Maps a refusal from the database guard to the route's answer.
@@ -34,6 +39,8 @@ export function stepRefusal(message: string, code?: string): { status: number; e
   if (message.startsWith('deal_not_yours')) return { status: 403, error: 'not_yours' };
   if (message.startsWith('deal_expired')) return { status: 409, error: 'expired' };
   if (message.startsWith('deal_counter_out_of_range')) return { status: 400, error: 'counter_out_of_range' };
+  if (message.startsWith('deal_code_locked')) return { status: 409, error: 'locked' };
+  if (message.startsWith('deal_no_handoff')) return { status: 409, error: 'no_handoff' };
   if (message.startsWith('deal_')) return { status: 409, error: 'bad_transition' };
   return { status: 503, error: 'unavailable' };
 }
@@ -42,8 +49,9 @@ export function stepRefusal(message: string, code?: string): { status: number; e
  * Takes one step of a deal for the signed-in student.
  * @param session The verified user (from guard()).
  * @param req The deal, the step, and the counter price, message or rating it needs.
- * @returns 200 DealActionResponse, or 404 (not your deal), 403 (not your step), 409 (the deal has
- *   moved on, expired, or the item is booked by someone else), 400 (bad counter) or 503.
+ * @returns 200 DealActionResponse (wrong_code for a handoff code that didn't match), or 404 (not your
+ *   deal), 403 (not your step), 409 (the deal has moved on, expired, the item is booked by someone else,
+ *   the handoff is locked after 5 wrong codes, or a rating before the handoff), 400 (bad counter) or 503.
  * Security: the deal is read with the student's own client, so RLS proves they take part in it; the
  * step runs as them (deal_step's actor), so the database checks it is theirs to take; the message is
  * stored only after the step succeeded and after Safety, held (sender-only) when Safety blocks it.
@@ -73,7 +81,7 @@ export async function dealAction({ sb, uid, aiOff }: Session, req: DealActionReq
 
   const step = await admin.rpc('deal_step', {
     p_deal: req.deal_id, p_actor: myId, p_action: req.action,
-    p_price: req.price ?? null, p_stars: req.stars ?? null, p_tags: req.tags ?? [],
+    p_price: req.price ?? null, p_stars: req.stars ?? null, p_tags: req.tags ?? [], p_code: req.code ?? null,
   });
   if (step.error) {
     let refusal = stepRefusal(step.error.message ?? '', step.error.code);
@@ -92,7 +100,9 @@ export async function dealAction({ sb, uid, aiOff }: Session, req: DealActionReq
     if (msg.error) return json({ error: 'unavailable' }, 503);
   }
 
-  const body: DealActionResponse = { deal: step.data as DealStepRow, held, category: verdict?.category ?? null };
+  const row = step.data as DealStepRow;
+  const body: DealActionResponse = { deal: row, held, category: verdict?.category ?? null };
+  if (req.action === 'handoff' && !row.handoff_at) body.wrong_code = true;
   return json(body);
 }
 
