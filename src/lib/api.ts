@@ -479,6 +479,14 @@ export function holdUntilVerified(kind: AfterVerify, screen: State['screen'], sh
 }
 
 /**
+ * The action waiting for a verified email, without taking it (the Create screen's note reads it).
+ * @returns 'publish', 'offer', or null when nothing is waiting.
+ */
+export function heldUntilVerified(): AfterVerify | null {
+  return afterVerify ? afterVerify.kind : null;
+}
+
+/**
  * Takes the held action, if any, once (checkCode calls it after a code is accepted).
  * @returns The action and where to resume it, or null.
  */

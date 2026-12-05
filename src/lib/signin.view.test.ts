@@ -244,8 +244,10 @@ describe('verified email first: publishing and offering (T5)', () => {
   it('an anonymous session goes to Create with the draft kept, and Publish finishes after Verify', async () => {
     user = { id: 'anon-1', is_anonymous: true };
     const { v, get, set, flush, runTimers } = await app(review);
+    expect(v().detourNote).toBe('');
     v().publish();
     expect(get()).toMatchObject({ screen: 'create', dTitle: 'Crochet bucket hat', dPrice: 24, posted: [] });
+    expect(v().detourNote).toBe('Verify your CUNY email to continue. Your draft is saved.');
     set({ email: 'ana.perez@login.cuny.edu' });
     v().createNext();
     expect(get().screen).toBe('verify');
@@ -266,6 +268,7 @@ describe('verified email first: publishing and offering (T5)', () => {
     const { v, get, set, flush, runTimers } = await app({ signed: true, screen: 'item', item: 'bio', sheet: 'buy', offer: 31, slot: 0 });
     v().sendBuy();
     expect(get()).toMatchObject({ screen: 'create', sheet: '', offer: 31 });
+    expect(v().detourNote).toBe('Verify your CUNY email to continue. Your offer is saved.');
     expect(get().deals.bio).toBeUndefined();
     set({ email: 'ana.perez@login.cuny.edu' });
     v().createNext();
@@ -276,6 +279,7 @@ describe('verified email first: publishing and offering (T5)', () => {
     runTimers(700);
     expect(get().screen).toBe('loopy');
     expect(get().deals.bio).toMatchObject({ stage: 'sent', offer: 31 });
+    expect(v().detourNote).toBe('');
   });
 
   it('a wrong code keeps the action waiting; a verified session publishes at once', async () => {

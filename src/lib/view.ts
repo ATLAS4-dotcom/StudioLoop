@@ -8,7 +8,7 @@
 // Slice 4: studio (studio, post flow, posted, manage, settings, sign out) and the profile photo sheet.
 
 import { BANNED, DAYS, DEMO_CODE, HOURS, ICON, INTERESTS, KB, KL, LADDER, LOGIN_RE, MAJORS, SAMPLE_PHOTO, SCHOOLS, SPOTS, WHY, type IconKey, type Item, type Kind } from './mock';
-import { codeFrom, fallbackListing, followedMakers, getDraft, getListings, getStudio, hasVerifiedEmail, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, postPhotoUrl, publishListing, retryStudio, saveFollow, sendOffer, studioMg } from './api';
+import { codeFrom, fallbackListing, followedMakers, getDraft, getListings, getStudio, hasVerifiedEmail, heldUntilVerified, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, postPhotoUrl, publishListing, retryStudio, saveFollow, sendOffer, studioMg } from './api';
 import { demoSellers } from './algo/seed';
 import { collegeProvedBy } from './algo/cunyEmail';
 import { backendConfigured } from './supabase/configured';
@@ -169,6 +169,7 @@ export function view(st: State, a: Actions) {
     code: st.code, setCode: function (e: ValEvent) { set({ code: String(e.target.value || '').replace(/\D/g, '').slice(0, 6), codeErr: false }); },
     codeBoxes: [0, 1, 2, 3, 4, 5].map(function (n) { const cur = !st.codeOk && n === Math.min(st.code.length, 5); return { d: st.code.charAt(n), bc: st.codeOk ? C.OK : (cur ? C.ACC : C.LINE), bw: cur || st.codeOk ? '2px' : '1px' }; }),
     demoCode: !real, fillCode: function () { set({ code: DEMO_CODE, codeErr: false }); }, codeErr: st.codeErr,
+    detourNote: heldUntilVerified() === 'publish' ? 'Verify your CUNY email to continue. Your draft is saved.' : heldUntilVerified() === 'offer' ? 'Verify your CUNY email to continue. Your offer is saved.' : '',
     resendLabel: st.resent ? '✓ New code sent' : 'Resend code (in 1 min)', resend: function () { if (real) { a.resendCode(); return; } set({ resent: true }); },
     vsteps: [vs(emailOk, 'CUNY Login email (login.cuny.edu)'), vs(true, 'Not a throwaway account'), vs(st.codeOk, 'You own this inbox', true), vs(st.codeOk && collegeOk, 'Enrolled at ' + cs[0] + ' (CUNY check)', true)],
     verifyDis: st.code.length !== 6 || st.codeOk,
