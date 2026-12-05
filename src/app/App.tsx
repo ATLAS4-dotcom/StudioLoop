@@ -3,7 +3,7 @@
 // The prototype's phone, without the frame, the status bar or the left demo panel.
 // Switches on state.screen exactly like design/Final-P0.dc.html (one route for now).
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef } from 'react';
 import { StoreProvider, useStore } from '@/lib/store';
 import { makeActions } from '@/lib/actions';
 import { view } from '@/lib/view';
@@ -76,9 +76,14 @@ function Phone() {
   // It replaces the message only if nothing changed meanwhile (same sheet, same offer, not edited) and its
   // meetup slot is one the sheet shows; otherwise the buyer keeps what they see. Nothing is sent here.
   const { sheet, item } = state;
+  // The offer and message as rendered when the sheet opens. Read through an effect event, not get():
+  // get() lags inside a child's effect (CLAUDE.md known issues), and listing offer as a dependency
+  // would start a new Opus call for every step of the offer stepper.
+  const loopyStart = useEffectEvent(() => (state.buyEdited ? null : { item: state.item, offer: state.offer }));
   useEffect(() => {
-    if (sheet !== 'buy' || get().buyEdited) return;
-    const start = get();
+    if (sheet !== 'buy') return;
+    const start = loopyStart();
+    if (!start) return;
     const listing = a.item(start.item) || getListings()[0];
     let current = true;
     void loopyDraft(listing.id, start.offer).then((draft) => {

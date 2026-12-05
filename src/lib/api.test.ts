@@ -246,6 +246,17 @@ describe('loadListings / loadDeals / saveDeal / saveListing (Supabase)', () => {
     expect(writes[0]).toMatchObject({ stage: 'sent', price: null, counter: null, rating: null, counter_seen: true, slot: 1 });
   });
 
+  it('a Manage change made before /api/listings answers waits for the row instead of being dropped', async () => {
+    fetchMock.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(reply({ id: 'l9', in_review: false })), 3000)));
+    setApiListener({ get: () => ({ ...initialState(), dTitle: 'Floor lamp', dDesc: 'Works fine' }), rerender, toast });
+    publishListing({ id: 'p10', k: 'used', t: 'Floor lamp', cat: 'Dorm', p: 20, tile: '#E6ECEA', ic: 'lamp' });
+    saveListing('p10', { price: 20, mto: false, paused: false, sold: true }); // marked sold a second after publishing
+    await vi.advanceTimersByTimeAsync(0);
+    expect(db.writes.filter((w) => w.table === 'listings')).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(db.tables.listings[0]).toStrictEqual({ id: 'l9', price: 20, mto: false, status: 'sold' });
+  });
+
   it('saves Manage changes only for listings published this session', async () => {
     saveListing('p404', { price: 18, mto: false, paused: true, sold: false });
     await vi.advanceTimersByTimeAsync(0);

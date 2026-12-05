@@ -171,12 +171,14 @@ export function publishListing(listing: Posted): Posted {
   // from its first frame. The server's answer below confirms or reverses it.
   const cached = flagCache.get(listing.t + ' ' + st.dDesc);
   if (cached && cached.held) holdListing(listing.id);
-  void publishInBackground(listing, st.dDesc);
+  publishing[listing.id] = publishInBackground(listing, st.dDesc);
   return listing;
 }
 
 // The database id of each listing published this session, by its local id (st.posted, st.mg).
 const publishedIds: Record<string, string> = {};
+// Each publish still running or done, by local id, so a Manage edit can wait for its row.
+const publishing: Record<string, Promise<void>> = {};
 
 async function publishInBackground(listing: Posted, descr: string): Promise<void> {
   const range = getDraft(listing.k);
@@ -206,9 +208,13 @@ async function publishInBackground(listing: Posted, descr: string): Promise<void
  */
 export function saveListing(localId: string, m: Mg): void {
   const sb = browserSupabase();
-  const id = publishedIds[localId] || (studioWorks.some((w) => w.id === localId) ? localId : undefined);
-  if (!sb || !id) return;
-  void sb.from('listings').update(mgToListingRow(m)).eq('id', id).then(function (r) {
+  if (!sb) return;
+  // A change made in the seconds after Publish waits for the listing's row: before, it found no
+  // database id yet and was silently dropped (review finding 11). Saves stay in the order they were made.
+  void (publishing[localId] ?? Promise.resolve()).then(async function () {
+    const id = publishedIds[localId] || (studioWorks.some((w) => w.id === localId) ? localId : undefined);
+    if (!id) return;
+    const r = await sb.from('listings').update(mgToListingRow(m)).eq('id', id);
     if (r.error) console.warn('StudioLoop: could not save the listing (' + r.error.code + '); continuing on local data.');
   });
 }
@@ -535,7 +541,9 @@ async function uploadPhoto(slot: number, file: File): Promise<string | null> {
     const path = uid + '/' + crypto.randomUUID() + '.jpg';
     const up = await sb.storage.from('listing-photos').upload(path, blob, { contentType: 'image/jpeg' });
     if (up.error) throw new Error(up.error.message);
-    await sb.from('listing_photos').insert({ path, position: slot }); // linked to the listing at publish
+    // The row is what /api/listings links to the new listing; without it the photo stays unlinked.
+    const row = await sb.from('listing_photos').insert({ path, position: slot });
+    if (row.error) console.warn('StudioLoop: could not record the photo (' + row.error.code + '); it will not be linked to the listing.');
     return path;
   } catch (e) {
     console.warn('StudioLoop: photo upload failed; Loopy will use the sample draft.', e instanceof Error ? e.message : e);

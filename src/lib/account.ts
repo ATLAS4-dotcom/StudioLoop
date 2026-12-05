@@ -41,12 +41,36 @@ export async function syncAccountWith(sb: SupabaseClient, uid: string, st: Accou
     if (ins.error) throw new Error('Profile insert failed: ' + ins.error.code);
     id = ins.data.id as string;
   }
-  const del = await sb.from('free_times').delete().eq('profile_id', id);
-  if (del.error) throw new Error('Free times clear failed: ' + del.error.code);
-  const rows = freeRowsFromState(st.free).map((r) => ({ profile_id: id, ...r }));
-  if (rows.length) {
-    const ft = await sb.from('free_times').insert(rows);
-    if (ft.error) throw new Error('Free times insert failed: ' + ft.error.code);
-  }
+  await replaceFreeTimes(sb, id, freeRowsFromState(st.free));
   return id;
+}
+
+/**
+ * Makes the user's saved free hours match the ones they picked.
+ * Adds first, then removes: if a step fails, the user briefly keeps an hour too many, never none.
+ * Deleting everything and re-inserting (as before) left an empty calendar when the insert failed,
+ * and a meetup computed in between saw no shared time (review finding 12).
+ * @param sb A client signed in as the user (RLS limits it to their own rows).
+ * @param profileId The user's profile id.
+ * @param wanted The hours to keep, as {day, hour}.
+ * @throws With the database error code when a step fails.
+ */
+export async function replaceFreeTimes(sb: SupabaseClient, profileId: string, wanted: { day: number; hour: number }[]): Promise<void> {
+  if (wanted.length) {
+    const rows = wanted.map((r) => ({ profile_id: profileId, ...r }));
+    const add = await sb.from('free_times').upsert(rows, { onConflict: 'profile_id,day,hour', ignoreDuplicates: true });
+    if (add.error) throw new Error('Free times insert failed: ' + add.error.code);
+  }
+  const have = await sb.from('free_times').select('day, hour').eq('profile_id', profileId);
+  if (have.error) throw new Error('Free times read failed: ' + have.error.code);
+  const keep = new Set(wanted.map((r) => r.day + '-' + r.hour));
+  const staleByDay = new Map<number, number[]>();
+  for (const r of (have.data ?? []) as { day: number; hour: number }[]) {
+    if (!keep.has(r.day + '-' + r.hour)) staleByDay.set(r.day, [...(staleByDay.get(r.day) ?? []), r.hour]);
+  }
+  // At most five deletes, one per weekday with hours to drop.
+  for (const [day, hours] of staleByDay) {
+    const del = await sb.from('free_times').delete().eq('profile_id', profileId).eq('day', day).in('hour', hours);
+    if (del.error) throw new Error('Free times clear failed: ' + del.error.code);
+  }
 }

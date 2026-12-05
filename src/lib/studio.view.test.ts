@@ -97,7 +97,7 @@ describe('Studio for a seller', () => {
     expect(v().mg).toMatchObject({ title: 'Beaded bracelet', price: '12', deals: '2', views: '0', status: 'Live' });
     v().mgUp();
     expect(v().mg.price).toBe('13');
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0)); // saveListing waits for any publish first
     expect(db.tables.listings[0]).toMatchObject({ id: 'l1', price: 13, mto: true, status: 'live' });
     v().mgSold();
     expect(v()).toMatchObject({ nSold: '2', earned: '$58' });

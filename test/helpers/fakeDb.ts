@@ -1,5 +1,5 @@
 // A small in-memory stand-in for the Supabase query builder: enough of select / eq / in / order /
-// maybeSingle / single / insert / upsert / update / head counts for the route tests. Not a database:
+// maybeSingle / single / insert / upsert / update / delete / head counts for the route tests. Not a database:
 // no RLS, no constraints. Live RLS is checked by test/live.
 
 type Row = Record<string, unknown>;
@@ -12,12 +12,12 @@ type Row = Record<string, unknown>;
  * @returns The client to inject, the tables, and every insert, upsert or update in order (to assert "nothing was written").
  */
 export function fakeDb(tables: Record<string, Row[]>, opts: { defaults?: Record<string, Row>; fail?: string[] } = {}) {
-  const writes: { table: string; op: 'insert' | 'upsert' | 'update'; row: Row }[] = [];
+  const writes: { table: string; op: 'insert' | 'upsert' | 'update' | 'delete'; row: Row }[] = [];
   let seq = 0;
   function from(table: string) {
     const rows = () => (tables[table] ??= []);
     const filters: ((r: Row) => boolean)[] = [];
-    let pending: { op: 'select' } | { op: 'update'; data: Row } | { op: 'insert' | 'upsert'; data: Row | Row[]; on?: string } = { op: 'select' };
+    let pending: { op: 'select' } | { op: 'delete' } | { op: 'update'; data: Row } | { op: 'insert' | 'upsert'; data: Row | Row[]; on?: string; skip?: boolean } = { op: 'select' };
     let head = false;
     const run = () => {
       if (opts.fail?.includes(table)) return { data: null, count: null, error: { code: 'fake' } };
@@ -25,6 +25,12 @@ export function fakeDb(tables: Record<string, Row[]>, opts: { defaults?: Record<
       if (pending.op === 'select') {
         const out = matching();
         return { data: head ? null : out, count: out.length, error: null };
+      }
+      if (pending.op === 'delete') {
+        const gone = matching();
+        tables[table] = rows().filter((r) => !gone.includes(r));
+        for (const r of gone) writes.push({ table, op: 'delete', row: r });
+        return { data: gone, count: gone.length, error: null };
       }
       if (pending.op === 'update') {
         const changes = pending.data;
@@ -36,6 +42,7 @@ export function fakeDb(tables: Record<string, Row[]>, opts: { defaults?: Record<
         if (p.op === 'upsert' && p.on) {
           const keys = p.on.split(',');
           const ex = rows().find((x) => keys.every((k) => x[k] === r[k]));
+          if (ex && p.skip) return ex; // ignoreDuplicates: ON CONFLICT DO NOTHING
           if (ex) { Object.assign(ex, r); writes.push({ table, op: 'upsert', row: ex }); return ex; }
         }
         const row = { id: table + '-' + ++seq, ...(opts.defaults?.[table] ?? {}), ...r };
@@ -53,7 +60,8 @@ export function fakeDb(tables: Record<string, Row[]>, opts: { defaults?: Record<
       order() { return b; },
       limit() { return b; },
       insert(data: Row | Row[]) { pending = { op: 'insert', data }; return b; },
-      upsert(data: Row, o?: { onConflict?: string }) { pending = { op: 'upsert', data, on: o?.onConflict }; return b; },
+      upsert(data: Row | Row[], o?: { onConflict?: string; ignoreDuplicates?: boolean }) { pending = { op: 'upsert', data, on: o?.onConflict, skip: o?.ignoreDuplicates }; return b; },
+      delete() { pending = { op: 'delete' }; return b; },
       update(data: Row) { pending = { op: 'update', data }; return b; },
       async maybeSingle() { const r = run(); return { data: r.data?.[0] ?? null, error: r.error }; },
       async single() { const r = run(); return r.error ? r : { data: r.data?.[0] ?? null, error: r.data?.length ? null : { code: 'PGRST116' } }; },
