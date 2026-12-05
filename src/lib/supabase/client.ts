@@ -6,6 +6,11 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 let warned = false;
 
+/**
+ * The browser's Supabase client.
+ * @returns The client, or null on the server or when the env vars are missing; callers then keep the
+ *   demo data, so a misconfigured deployment still shows the prototype.
+ */
 export function browserSupabase(): SupabaseClient | null {
   if (typeof window === 'undefined') return null;
   // Written out in full so Next.js inlines them at build time.

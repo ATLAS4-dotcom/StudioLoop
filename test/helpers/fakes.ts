@@ -5,7 +5,13 @@ import Anthropic from '@anthropic-ai/sdk';
 
 export type Scripted = Record<string, unknown> | ((body: Record<string, unknown>, signal?: AbortSignal | null) => Promise<Response> | Response);
 
-// One reply per API request, in order. A plain object is sent back as the JSON message body.
+/**
+ * A real Anthropic client whose HTTP calls are answered from a script, so the SDK's own code path
+ * (request building, parsing, the tool runner) runs in tests without the network.
+ * @param replies One reply per API request, in order: a message object (sent back as JSON) or a
+ *   function that builds the Response (for errors and hangs).
+ * @returns The client, and the request bodies it sent, for assertions.
+ */
 export function scriptedClaude(replies: Scripted[]) {
   const requests: Record<string, unknown>[] = [];
   const fetch = async (_url: unknown, init?: RequestInit): Promise<Response> => {
@@ -20,20 +26,28 @@ export function scriptedClaude(replies: Scripted[]) {
   return { client, requests };
 }
 
+/** A Messages API reply with the given content blocks and stop_reason. */
 export function message(content: unknown[], stop_reason = 'end_turn', model = 'claude-opus-5-5') {
   return { id: 'msg_test', type: 'message', role: 'assistant', model, content, stop_reason, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } };
 }
 
+/** A structured-output reply: the data as one JSON text block. */
 export const jsonReply = (data: unknown, stop_reason = 'end_turn') => message([{ type: 'text', text: JSON.stringify(data) }], stop_reason);
 
-// Never answers until aborted, like a slow API.
+/** A reply that never comes until the request is aborted, like a stalled API. */
 export const hang: Scripted = (_b, signal) => new Promise<Response>((_, reject) => {
   signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
 });
 
+/** An API error response with this HTTP status. */
 export const httpError = (status: number): Scripted => () => new Response(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'scripted' } }), { status, headers: { 'content-type': 'application/json' } });
 
-// ai_usage stand-in: counts per window are fixed by the test; inserts are recorded.
+/**
+ * A stand-in for the ai_usage queries the rate limit makes.
+ * @param counts The per-minute, per-day and global counts the queries should see.
+ * @param fail Make the insert or the counts fail, to test that the guard fails closed.
+ * @returns A user client, an admin client and the recorded inserts.
+ */
 export function fakeUsageDb(counts: { perMin?: number; perDay?: number; global?: number }, fail: { insert?: boolean; count?: boolean } = {}) {
   const inserted: unknown[] = [];
   const query = (kind: 'mine' | 'global') => {

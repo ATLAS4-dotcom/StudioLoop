@@ -10,21 +10,29 @@ import type { DealRequest } from './ai/schemas';
 import { browserSupabase } from './supabase/client';
 import { ensureSession, syncAccountWith } from './account';
 
+/** Every Discover listing. For now the prototype's ITEMS (T9 fills this from Supabase). */
 export function getListings(): Item[] {
   return ITEMS;
 }
 
+/** One listing by id, or undefined. */
 export function getListing(id: string): Item | undefined {
   return ITEMS.filter((x) => x.id === id)[0];
 }
 
+/** The user's deals by listing id. Empty for now (T9 loads them). */
 export function getDeals(): Record<string, Deal> {
   return {};
 }
 
-// Called by sendBuy (slice 2). Returns the deal at once, so the screen moves on as before.
-// In the background, /api/deals runs Safety on the message and stores the deal; if Safety holds the
-// message, the toast says so and the simulated seller reply (sim.ts) does not come.
+/**
+ * Sends an offer from the buy sheet (called by sendBuy in view.ts).
+ * It returns at once, so the screen moves on exactly as in the prototype. In the background
+ * /api/deals runs Safety on the message and stores the deal; if Safety holds the message, the toast
+ * says so and the simulated seller reply (sim.ts) does not come.
+ * @param deal The deal as the buy sheet built it.
+ * @returns The same deal, for state.
+ */
 export function sendOffer(deal: Deal): Deal {
   const st = listener?.get();
   const it = st && (getListing(st.item) || getListings()[0]);
@@ -40,13 +48,21 @@ export function sendOffer(deal: Deal): Deal {
   return deal;
 }
 
-// Whether Safety held the message sent with this listing's offer. false if nothing was sent or the
-// check could not run (then the prototype's simulated reply goes ahead, as in Demo mode).
+/**
+ * Whether Safety held the message sent with this listing's offer.
+ * @param listingId The listing.
+ * @returns true when held; false when nothing was sent or the check could not run (then the
+ *   prototype's simulated reply goes ahead, as in Demo mode).
+ */
 export function dealOutcome(listingId: string): Promise<boolean> {
   return dealOutcomes[listingId] || Promise.resolve(false);
 }
 
-// Called by publish (slice 4, post flow). Returns the listing as the server would store it.
+/**
+ * Publishes a listing from the review screen (called by publish in view.ts).
+ * @param listing The listing as the post flow built it.
+ * @returns The listing as stored. For now it is kept in state only (T9 saves it to Supabase).
+ */
 export function publishListing(listing: Posted): Posted {
   return listing;
 }
@@ -56,12 +72,18 @@ export function publishListing(listing: Posted): Posted {
 let profileId: string | null = null;
 let syncChain: Promise<void> = Promise.resolve();
 
+/** The signed-in user's profile id once the first account sync has finished, else null. */
 export function currentProfileId(): string | null {
   return profileId;
 }
 
-// Saves profile and free times. Queued so two quick edits never sign in twice or race each other.
-// Failures are logged and swallowed: the app keeps working on local state (Demo mode).
+/**
+ * Saves the profile and free times to Supabase (App.tsx calls it, debounced, after sign-in and edits).
+ * Calls are queued so two quick edits never sign in twice or race each other. Failures are logged and
+ * swallowed: the app keeps working on local state (Demo mode).
+ * @param st The current app state.
+ * @returns A promise that settles when this save has finished.
+ */
 export function syncAccount(st: State): Promise<void> {
   syncChain = syncChain.then(async function () {
     const sb = browserSupabase();
@@ -82,6 +104,12 @@ export function syncAccount(st: State): Promise<void> {
 type ApiListener = { get: () => State; rerender: () => void; toast: (text: string) => void };
 let listener: ApiListener | null = null;
 
+/**
+ * Connects api.ts to the app (App.tsx). api.ts must stay synchronous for view(), so async results
+ * reach the screen through this listener: get() reads state, rerender() redraws after a cache fills,
+ * toast() shows a server-side outcome.
+ * @param l The listener, or null on unmount.
+ */
 export function setApiListener(l: ApiListener | null): void {
   listener = l;
 }
@@ -112,6 +140,13 @@ let flagTimer: ReturnType<typeof setTimeout> | undefined;
 
 type SafetyReply = { verdict: string; category: string; phrase: string };
 
+/**
+ * The Safety flag on the review screen (view.ts: bannedHit = listingFlag(...), an approved exception).
+ * @param title The draft title.
+ * @param desc The draft description.
+ * @returns null when clean, otherwise [words] for the banner, the same shape as the prototype's
+ *   BANNED match. The word list answers at once; Claude's verdict arrives a moment later.
+ */
 export function listingFlag(title: string, desc: string): RegExpMatchArray | null {
   const text = title + ' ' + desc;
   const hit = text.match(BANNED);
@@ -127,9 +162,13 @@ export function listingFlag(title: string, desc: string): RegExpMatchArray | nul
   return null;
 }
 
+// Asks /api/safety about one text and caches the answer. A failed check counts as clean (the word
+// list already ran) and is cached too, so a broken network never causes a retry loop.
 async function checkListing(text: string): Promise<void> {
   const r = await postJson<SafetyReply>('/api/safety', { kind: 'listing', text: text.slice(0, 2000) }, 6000);
-  const sellable = !r || r.verdict !== 'block' || (r.category !== 'prohibited_item' && r.category !== 'academic_dishonesty');
+  const blocked = !!r && r.verdict === 'block';
+  const cannotBeSold = !!r && (r.category === 'prohibited_item' || r.category === 'academic_dishonesty');
+  const sellable = !(blocked && cannotBeSold);
   if (flagCache.size > 200) flagCache.clear();
   flagCache.set(text, sellable ? '' : r.phrase);
   if (!sellable && r.phrase && flagWanted === text) listener?.rerender();

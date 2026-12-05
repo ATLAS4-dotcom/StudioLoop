@@ -4,6 +4,14 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
+/**
+ * Next.js proxy (formerly middleware) for /api requests: refreshes an expiring Supabase session and
+ * writes the new cookies to both the request and the response.
+ * Why: route handlers verify the session with getClaims(); without this refresh a user whose access
+ * token just expired would get a 401 from the AI routes.
+ * @param request The incoming request.
+ * @returns The request passed on, with refreshed session cookies when needed.
+ */
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;

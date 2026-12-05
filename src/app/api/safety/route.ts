@@ -7,6 +7,11 @@ import { classify } from '@/server/ai/safety';
 
 export const maxDuration = 30;
 
+/**
+ * Handles POST /api/safety.
+ * @param request JSON body {kind, text}, see SafetyRequest.
+ * @returns 401 without a session, 429 over the rate limit, 400 for a bad body, else the verdict.
+ */
 export async function POST(request: Request): Promise<Response> {
   const g = await guard('safety');
   if (!g.ok) return g.response;

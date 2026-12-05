@@ -8,6 +8,12 @@ import { AiFallback } from './guard';
 
 let client: Anthropic | null = null;
 
+/**
+ * The shared Anthropic client, created on first use.
+ * @returns The client.
+ * @throws AiFallback('unavailable') when ANTHROPIC_API_KEY is not set, so a deployment without a key
+ *   serves the prototype's behaviour instead of failing.
+ */
 export function claude(): Anthropic {
   if (client) return client;
   const apiKey = process.env.ANTHROPIC_API_KEY;
@@ -16,7 +22,11 @@ export function claude(): Anthropic {
   return client;
 }
 
-// Tests swap in a client whose `fetch` returns scripted API responses.
+/**
+ * Replaces the shared client. Tests pass one whose `fetch` returns scripted API responses, so the
+ * real SDK code path runs without network calls; null restores the default.
+ * @param c The client to use, or null.
+ */
 export function setClaudeForTests(c: Anthropic | null): void {
   client = c;
 }

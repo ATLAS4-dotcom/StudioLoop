@@ -1,3 +1,5 @@
+// Tests for the prototype's two rules in mock.ts: the BANNED word list and the CUNY Login email pattern.
+
 import { describe, expect, it } from 'vitest';
 import { BANNED, LOGIN_RE } from './mock';
 

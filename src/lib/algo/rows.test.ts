@@ -1,3 +1,6 @@
+// Tests for mapping between the prototype's Item and listing_cards rows. The round trip must be
+// exact, because the frozen screens read Items.
+
 import { describe, expect, it } from 'vitest';
 import { ITEMS } from '../mock';
 import { fairRange, itemToCardRow, parseSellerMeta, rowToItem, sellerMeta, type ListingCardRow } from './rows';

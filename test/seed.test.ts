@@ -1,3 +1,6 @@
+// Keeps supabase/seed.sql in step with src/lib/mock.ts: the test fails when they differ, and
+// `npm run gen:seed` (WRITE_SEED=1) rewrites the file.
+
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';

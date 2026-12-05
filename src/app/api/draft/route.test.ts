@@ -1,3 +1,7 @@
+// Route tests for POST /api/draft with Claude scripted through the SDK's fetch and a fake Storage.
+// Checks the own-folder rule, the image blocks sent to Opus 5.5, pricing from comparable listings,
+// the bookstore cap and every fallback to the prototype's sample draft.
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeDb } from '../../../../test/helpers/fakeDb';
 import { hang, jsonReply, scriptedClaude } from '../../../../test/helpers/fakes';

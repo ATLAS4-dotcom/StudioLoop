@@ -1,3 +1,5 @@
+// Tests for the cheapest way to get a course's book (library → classmate → bookstore).
+
 import { describe, expect, it } from 'vitest';
 import { ITEMS, LADDER } from '../mock';
 import { cheapestPath, normCourse, type PathListing } from './cheapestPath';

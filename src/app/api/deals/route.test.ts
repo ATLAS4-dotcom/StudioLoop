@@ -1,3 +1,7 @@
+// Route tests for POST /api/deals with Claude scripted through the SDK's fetch and an in-memory
+// Supabase. Checks the guard, the Safety gate (held messages), the server-computed meetup slots,
+// the offer bounds and that a deal is created or updated, never duplicated.
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeDb } from '../../../../test/helpers/fakeDb';
 import { httpError, jsonReply, scriptedClaude } from '../../../../test/helpers/fakes';

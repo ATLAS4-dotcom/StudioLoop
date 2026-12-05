@@ -1,3 +1,7 @@
+// Route tests for POST /api/safety with Claude scripted through the SDK's fetch.
+// Checks the guard, that the BANNED list decides without Claude, that user text stays tagged data
+// (prompt injection), that invented quotes are dropped, and the fallbacks.
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeDb } from '../../../../test/helpers/fakeDb';
 import { hang, jsonReply, scriptedClaude } from '../../../../test/helpers/fakes';

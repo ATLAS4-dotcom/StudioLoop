@@ -1,3 +1,6 @@
+// Tests for the AI guard: session before rate limit, the limits, failing closed, the deadline and
+// abort, the fallbacks, log lines without user text, and parsing structured output.
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fakeUsageDb, hang, httpError, jsonReply, message, scriptedClaude } from '../../../test/helpers/fakes';

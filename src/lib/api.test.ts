@@ -1,3 +1,6 @@
+// Browser-side tests for api.ts (fetch and timers faked): the listing Safety flag, offers through
+// /api/deals and the held toast, the draft fallback, and Loopy's one-request-per-offer cache.
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./supabase/client', () => ({ browserSupabase: () => ({}) }));

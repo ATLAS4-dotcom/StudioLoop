@@ -1,3 +1,6 @@
+// Tests for turning Claude's draft into the review screen's draft: pricing from comparable listings,
+// the estimate fallback, the bookstore cap and the fixed "why" templates.
+
 import { describe, expect, it } from 'vitest';
 import { courseCode, draftCategory, toDraft, whyLine } from './draft';
 

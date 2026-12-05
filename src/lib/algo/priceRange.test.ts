@@ -1,3 +1,6 @@
+// Tests for the fair price range: comps vs. estimate, outliers, the bookstore cap, and the
+// whole-dollar and lo ≤ p ≤ hi rules over random inputs.
+
 import { describe, expect, it } from 'vitest';
 import { PRICE_CEIL, PRICE_FLOOR, priceRange, quantile } from './priceRange';
 

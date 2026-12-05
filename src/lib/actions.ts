@@ -7,15 +7,25 @@ import { getDraft, getListing, requestDraft } from './api';
 import { initialState, type Deal, type Mg, type Screen, type Slot, type State } from './state';
 import type { Store } from './store';
 
+/** The prototype's item(id): one listing, read through api.ts. */
 export function item(id: string): Item | undefined {
   return getListing(id);
 }
 
-// The prototype's slotsFor(): the demo seller's free hours that you share. Logic lives in algo/slots.ts.
+/**
+ * The prototype's slotsFor(): the demo seller's free hours that you share, for the buy sheet.
+ * @param free Your free grid.
+ * @returns At most two slots; the logic lives in algo/slots.ts so the server computes the same ones.
+ */
 export function slotsFor(free: State['free']): Slot[] {
   return overlapSlots(free, SELLER_FREE);
 }
 
+/**
+ * The prototype's class methods (say, mark, go, setDeal, runDraft, jump, …) bound to the store.
+ * @param store The state store's get, set, later and clearTimers.
+ * @returns The actions view() and the screens use.
+ */
 export function makeActions(store: Pick<Store, 'get' | 'set' | 'later' | 'clearTimers'>) {
   const { get, set, later, clearTimers } = store;
 

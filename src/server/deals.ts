@@ -11,10 +11,20 @@ import { classify } from './ai/safety';
 import { json, type Session } from './ai/guard';
 import { meetupSlots } from './meetup';
 
+/** What /api/deals returns. held: Safety blocked the message, so the seller got the offer without it. */
 export type DealResponse = {
   deal_id: string; held: boolean; verdict: 'allow' | 'review' | 'block'; category: SafetyCategory; source: Source; slots: Slot[];
 };
 
+/**
+ * Creates (or updates) the buyer's deal on a listing and stores their first message after Safety.
+ * @param session The verified user (from guard()).
+ * @param req The listing, offer, message and chosen slot index.
+ * @returns DealResponse (200), or 409 / 404 / 400 / 503 with an error code.
+ * Security: the browser cannot insert deals or messages (no grants), so this is the only way in.
+ * The offer is checked against the listing's real price and range, the message is classified
+ * before it is stored, and the meetup slots are computed here from both private calendars.
+ */
 export async function createDeal({ sb, uid }: Session, req: DealRequest): Promise<Response> {
   const me = await sb.from('profiles').select('id').eq('user_id', uid).maybeSingle();
   if (me.error) return json({ error: 'unavailable' }, 503);

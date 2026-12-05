@@ -7,6 +7,11 @@ import { createDeal } from '@/server/deals';
 
 export const maxDuration = 30;
 
+/**
+ * Handles POST /api/deals.
+ * @param request JSON body {listing_id, offer, message, slot}, see DealRequest.
+ * @returns 401 without a session, 429 over the rate limit, 400 for a bad body, else see createDeal().
+ */
 export async function POST(request: Request): Promise<Response> {
   const g = await guard('deals');
   if (!g.ok) return g.response;

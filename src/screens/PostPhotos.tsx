@@ -9,7 +9,7 @@ export function PostPhotos({ v }: { v: View }) {
     <div className="screen">
       <button type="button" className="link" onClick={v.toStudio} style={{ color: 'var(--ink)' }}><BackIcon size={20} /> Studio</button>
       <div><div className="flabel">Step 1 of 2</div><h1 className="h2" style={{ marginTop: 8 }}>Add photos</h1><p className="sub" style={{ marginTop: 8 }}>Loopy reads them to write your listing. Use your own photos: Safety checks them online.</p></div>
-      <div className="slots">{v.photoSlots.map((p, i) => (<button type="button" className="slot" style={css(p.style)} onClick={p.add} aria-label={p.aria} key={i}>{p.empty && (<CameraIcon size={22} />)}<span>{p.label}</span>{/* Backend (approved exception): the profile photo's invisible file input, so Loopy can read real photos. */}<input type="file" accept="image/*" onChange={(e) => { const f = e.target.files && e.target.files[0]; if (f) { pickPostPhoto(i, f); } }} style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer', width: '100%' }} /></button>))}</div>
+      <div className="slots">{v.photoSlots.map((p, i) => (<button type="button" className="slot" style={css(p.style)} onClick={p.add} aria-label={p.aria} key={i}>{p.empty && (<CameraIcon size={22} />)}<span>{p.label}</span><input type="file" accept="image/*" onChange={(e) => { const f = e.target.files && e.target.files[0]; if (f) { pickPostPhoto(i, f); } }} style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer', width: '100%' }} /></button>))}</div>
       <div className="meta">{v.photoCount}</div>
       {/* The prototype sets both aria-checked and aria-pressed on these radios; kept as is. */}
       {/* eslint-disable-next-line jsx-a11y/role-supports-aria-props */}

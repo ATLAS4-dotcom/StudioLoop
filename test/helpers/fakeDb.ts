@@ -4,6 +4,13 @@
 
 type Row = Record<string, unknown>;
 
+/**
+ * An in-memory database for route tests.
+ * @param tables Initial rows by table name; tests may read and change them directly.
+ * @param opts.defaults Column defaults per table (e.g. ai_usage.user_id, which the real DB fills from auth.uid()).
+ * @param opts.fail Tables whose queries should fail.
+ * @returns The client to inject, the tables, and every insert or upsert in order (to assert "nothing was written").
+ */
 export function fakeDb(tables: Record<string, Row[]>, opts: { defaults?: Record<string, Row>; fail?: string[] } = {}) {
   const writes: { table: string; op: 'insert' | 'upsert'; row: Row }[] = [];
   let seq = 0;

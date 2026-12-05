@@ -1,3 +1,6 @@
+// Tests for turning onboarding answers into profiles and free_times rows, including the
+// prototype's name rules and the inputs the database would reject.
+
 import { describe, expect, it } from 'vitest';
 import { initialState } from '../state';
 import { freeRowsFromState, profileFromState } from './account';

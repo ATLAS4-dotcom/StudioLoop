@@ -7,7 +7,11 @@ import { itemToCardRow, type ListingCardRow } from './rows';
 
 export const DEMO_COLLEGE = 'BMCC';
 
-// Deterministic UUIDs for demo sellers: 5eed0000-0000-4000-8000-000000000001, …002, …
+/**
+ * A fixed UUID for the n-th demo seller: 5eed0000-0000-4000-8000-000000000001, …002, …
+ * Fixed ids keep the generated seed identical on every run, so the drift test can compare it.
+ * @param n 1-based seller number.
+ */
 export function demoSellerId(n: number): string {
   return '5eed0000-0000-4000-8000-' + String(n).padStart(12, '0');
 }
@@ -17,7 +21,12 @@ const arr = (xs: string[]) => (xs.length ? 'array[' + xs.map(q).join(', ') + ']:
 
 type Seller = { id: string; row: ListingCardRow };
 
-// One demo seller per distinct seller name; every listing by the same seller must agree on the card fields.
+/**
+ * One demo seller per distinct seller name in the mock items.
+ * @param items The mock items (ITEMS by default).
+ * @returns Sellers by name, each with an id and a card row.
+ * @throws When two listings by the same seller disagree on seller fields (the seed would be ambiguous).
+ */
 export function demoSellers(items: Item[] = ITEMS): Map<string, Seller> {
   const out = new Map<string, Seller>();
   for (const it of items) {
@@ -30,6 +39,12 @@ export function demoSellers(items: Item[] = ITEMS): Map<string, Seller> {
   return out;
 }
 
+/**
+ * Generates supabase/seed.sql from the prototype's mock data (`npm run gen:seed`).
+ * Every insert is "on conflict do nothing", so re-running the seed never duplicates or overwrites rows.
+ * @param items The mock items (ITEMS by default).
+ * @returns The SQL text.
+ */
 export function buildSeedSql(items: Item[] = ITEMS): string {
   const sellers = demoSellers(items);
   const L: string[] = [];

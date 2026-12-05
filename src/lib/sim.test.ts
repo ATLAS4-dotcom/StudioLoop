@@ -1,3 +1,6 @@
+// Tests for the simulated seller reply, and the one backend rule in sim.ts: no reply after Safety
+// held your message.
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const outcome = vi.hoisted(() => ({ held: false }));

@@ -40,11 +40,23 @@ export type AiResult<T> = { source: 'claude'; data: T } | { source: 'fallback'; 
 
 export type Session = { sb: SupabaseClient; uid: string };
 
+/**
+ * A JSON response that is never cached, since every AI answer is specific to one user and request.
+ * @param body The response body.
+ * @param status The HTTP status (200 by default).
+ */
 export function json(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 }
 
-// Steps 1 and 2. Returns the session, or the error response to send.
+/**
+ * Steps 1 and 2 for every AI route: a verified session, then the rate limit.
+ * @param route Which route is being called; each has its own limits.
+ * @returns {ok: true, session} to continue, or {ok: false, response} to send as is
+ *   (401 no session, 429 over a limit, 503 when the limit cannot be checked).
+ * Security: the session is checked before anything else, and the limit before any Claude call,
+ * so an anonymous or over-limit request never costs money.
+ */
 export async function guard(route: AiRoute): Promise<{ ok: true; session: Session } | { ok: false; response: Response }> {
   let sb: SupabaseClient;
   try {
@@ -59,9 +71,17 @@ export async function guard(route: AiRoute): Promise<{ ok: true; session: Sessio
   return { ok: true, session: { sb, uid } };
 }
 
-// Logs the call first, then counts, so a burst of parallel requests cannot all slip under the limit.
-// Rows are written as the user (RLS: own rows, no delete), so a user cannot reset their own limit.
-// Fails closed: if the count cannot be read, Claude is not called.
+/**
+ * Records one call in ai_usage and checks the user's and the global limits.
+ * It logs the call first and counts afterwards, so a burst of parallel requests cannot all slip
+ * under the limit. Rows are written as the user (RLS allows own rows and no delete), so a user
+ * cannot reset their own count. It fails closed: if usage cannot be read, Claude is not called.
+ * @param sb The user's client.
+ * @param uid The user's id.
+ * @param route The route being called.
+ * @param now The current time in ms (tests pass a fixed value).
+ * @returns 'ok', 'rate_limited' (this user), 'daily_cap' (everyone) or 'unavailable'.
+ */
 export async function takeQuota(sb: SupabaseClient, uid: string, route: AiRoute, now = Date.now()): Promise<'ok' | 'rate_limited' | 'daily_cap' | 'unavailable'> {
   const minAgo = new Date(now - 60_000).toISOString(), dayAgo = new Date(now - 86_400_000).toISOString();
   const mine = (since: string) => sb.from('ai_usage').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('route', route).gte('at', since);
@@ -83,7 +103,16 @@ export async function takeQuota(sb: SupabaseClient, uid: string, route: AiRoute,
   return 'ok';
 }
 
-// Steps 3 and 4. `call` gets an AbortSignal to pass to the SDK, so a late reply is cancelled, not billed on.
+/**
+ * Steps 3 and 4: runs a Claude call under the route's deadline and never throws.
+ * @param opts.route The route, which sets the default deadline.
+ * @param opts.call Makes the call; it gets an AbortSignal to pass to the SDK, so a late request is
+ *   cancelled rather than left running (and billed) after we have given up on it.
+ * @param opts.fallback Produces the prototype's simulated result.
+ * @param opts.deadlineMs Overrides the route's deadline.
+ * @returns {source: 'claude', data} or {source: 'fallback', data, reason}. A timeout, refusal,
+ *   API error or invalid output all become the fallback, so the demo never breaks.
+ */
 export async function runClaude<T>(opts: {
   route: AiRoute;
   call: (signal: AbortSignal) => Promise<T>;

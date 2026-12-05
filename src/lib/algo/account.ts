@@ -12,6 +12,13 @@ export type ProfileWrite = {
 
 export type AccountState = Pick<State, 'first' | 'last' | 'major' | 'college' | 'email' | 'why' | 'interests' | 'notif' | 'free'>;
 
+/**
+ * The profiles row for the onboarding answers in state.
+ * @param st The account fields of the app state.
+ * @returns The columns the browser may write. display_name and initials follow the prototype's rules
+ *   ("Jasmine R.", "JR"). An email that is not a CUNY Login address is stored as null, because the
+ *   database CHECK would reject it and fail the whole save.
+ */
 export function profileFromState(st: AccountState): ProfileWrite {
   const first = (st.first || '').trim(), last = (st.last || '').trim(), email = (st.email || '').trim();
   // Same as the prototype: "Jasmine R." on cards, initials from first and last name ("J" if both are empty).
@@ -23,7 +30,12 @@ export function profileFromState(st: AccountState): ProfileWrite {
   };
 }
 
-// Free-grid keys "d-h" that are on → rows. Drops anything outside Mon–Fri, 10 AM–3 PM.
+/**
+ * The free_times rows for the free-hours grid.
+ * @param free Grid keys "day-hour" mapped to on/off.
+ * @returns Sorted {day, hour} rows for the hours that are on. Anything outside Mon–Fri, 10 AM–3 PM is
+ *   dropped here, so the database CHECKs never reject a save.
+ */
 export function freeRowsFromState(free: State['free']): { day: number; hour: number }[] {
   return Object.keys(free)
     .filter((k) => free[k] && isSlotKey(k))

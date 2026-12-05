@@ -43,15 +43,25 @@ phrase: copy the shortest exact words from the text that show the problem, at mo
 
 const ACADEMIC = /^(essay writing|exam answers)$/i;
 
-// The prototype's rule. Returns the matched words, like the Safety banner shows them.
+/**
+ * The prototype's rule: a match on the BANNED word list blocks at once.
+ * @param text The text to check.
+ * @returns A 'block' verdict with source 'regex' and the matched words (as the Safety banner shows
+ *   them), or null when no listed word appears.
+ */
 export function bannedVerdict(text: string): SafetyResult | null {
   const hit = text.match(BANNED);
   if (!hit) return null;
   return { source: 'regex', verdict: 'block', category: ACADEMIC.test(hit[0]) ? 'academic_dishonesty' : 'prohibited_item', phrase: hit[0] };
 }
 
-// A phrase is kept only if it really occurs in the text, so an invented quote never reaches the screen.
-// Returned with the user's own casing.
+/**
+ * Keeps Claude's quoted phrase only if it really occurs in the text.
+ * Why: the phrase is shown to the user ("… can't be sold"), so an invented quote must never reach the screen.
+ * @param text The text that was classified.
+ * @param phrase The phrase Claude quoted.
+ * @returns The phrase as the user wrote it (their casing), or '' when it is not in the text.
+ */
 export function groundPhrase(text: string, phrase: string): string {
   const p = phrase.trim();
   if (!p) return '';
@@ -59,6 +69,14 @@ export function groundPhrase(text: string, phrase: string): string {
   return i < 0 ? '' : text.slice(i, i + p.length);
 }
 
+/**
+ * Labels one listing or message: the BANNED list first, then Haiku 5.5, then the fallback.
+ * @param text The text to label.
+ * @param kind 'listing' or 'message' (Claude is told which).
+ * @param route The calling route, for its deadline and log lines.
+ * @returns The verdict, category, grounded phrase and its source. 'allow' always has category 'none'
+ *   and no phrase. On any Claude failure: 'allow' with source 'fallback' (the prototype's regex-only behaviour).
+ */
 export async function classify(text: string, kind: SafetyKind, route: AiRoute): Promise<SafetyResult> {
   const regex = bannedVerdict(text);
   if (regex) return regex;

@@ -4,8 +4,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { freeRowsFromState, profileFromState, type AccountState } from './algo/account';
 
-// The current auth user id, signing in anonymously if there is no session yet.
-// The email code is simulated (Demo mode), so the session is anonymous until real email auth exists.
+/**
+ * The current auth user id, signing in anonymously when there is no session yet.
+ * Why anonymous: the emailed code is simulated (Demo mode), so there is no verified email to sign in
+ * with; an anonymous session still gives each person their own rows under RLS.
+ * @param sb The browser client.
+ * @returns The auth user id.
+ * @throws When anonymous sign-in fails (e.g. it is turned off for the project).
+ */
 export async function ensureSession(sb: SupabaseClient): Promise<string> {
   const { data } = await sb.auth.getSession();
   if (data.session?.user) return data.session.user.id;
@@ -14,7 +20,14 @@ export async function ensureSession(sb: SupabaseClient): Promise<string> {
   return r.data.user.id;
 }
 
-// Creates or updates the profile, then replaces the free hours. Returns the profile id.
+/**
+ * Creates or updates the user's profile, then replaces their free hours.
+ * @param sb A client signed in as the user (RLS limits every write to their own rows).
+ * @param uid The auth user id.
+ * @param st The account fields of the app state.
+ * @returns The profile id.
+ * @throws With the database error code when a step fails.
+ */
 export async function syncAccountWith(sb: SupabaseClient, uid: string, st: AccountState): Promise<string> {
   const p = profileFromState(st);
   const found = await sb.from('profiles').select('id').eq('user_id', uid).maybeSingle();

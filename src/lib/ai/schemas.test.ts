@@ -1,3 +1,6 @@
+// Tests for the AI contracts: valid and impossible drafts, fixed Safety labels, and that the
+// schemas convert to the API's structured-output format.
+
 import { describe, expect, it } from 'vitest';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { DraftOutput, DraftRequest, SafetyVerdict } from './schemas';

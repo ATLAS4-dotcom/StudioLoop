@@ -1,3 +1,6 @@
+// Tests for the free-time overlap, including a verbatim copy of the prototype's slotsFor() checked
+// against 500 random calendars, so the server and the buy sheet always agree.
+
 import { describe, expect, it } from 'vitest';
 import { DATES, HOURS, SELLER_FREE, SPOTS } from '../mock';
 import { initialState } from '../state';

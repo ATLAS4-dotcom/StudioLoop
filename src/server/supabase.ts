@@ -15,6 +15,12 @@ function need(name: string, v: string | undefined): string {
   return v;
 }
 
+/**
+ * A Supabase client that acts as the signed-in user, from the request's session cookies.
+ * Use it in route handlers for anything the user may do themselves, so RLS policies apply.
+ * @returns The user's client (anonymous requests get a client with no session).
+ * @throws When the Supabase URL or publishable key is missing.
+ */
 export async function serverSupabase(): Promise<SupabaseClient> {
   const cookieStore = await cookies();
   return createServerClient(
@@ -37,6 +43,13 @@ export async function serverSupabase(): Promise<SupabaseClient> {
 
 let admin: SupabaseClient | null = null;
 
+/**
+ * The admin client (secret key), shared by all requests on this server instance.
+ * Security: it bypasses RLS, so use it only for the narrow server-side jobs listed at the top of this
+ * file, and never return its raw rows to the browser.
+ * @returns The admin client.
+ * @throws When SUPABASE_SECRET_KEY is missing.
+ */
 export function adminSupabase(): SupabaseClient {
   if (!admin) {
     admin = createClient(
@@ -48,7 +61,12 @@ export function adminSupabase(): SupabaseClient {
   return admin;
 }
 
-// The signed-in user's id from a verified JWT, or null. getClaims() checks the signature, unlike getSession().
+/**
+ * The signed-in user's id, from a verified session token.
+ * Security: getClaims() checks the token's signature; getSession() would trust whatever the cookie says.
+ * @param sb A client from serverSupabase().
+ * @returns The auth user id, or null when there is no valid session.
+ */
 export async function currentUserId(sb: SupabaseClient): Promise<string | null> {
   const { data, error } = await sb.auth.getClaims();
   if (error || !data?.claims?.sub) return null;

@@ -11,13 +11,25 @@ export const PRICE_CEIL = 500;
 
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 
-// Linear-interpolated quantile of a sorted list (the common "type 7" definition).
+/**
+ * A quantile of a sorted list, by linear interpolation (the common "type 7" definition, as in R and NumPy).
+ * @param sorted Numbers in ascending order (at least one).
+ * @param q The quantile, 0–1 (0.5 is the median).
+ */
 export function quantile(sorted: number[], q: number): number {
   const pos = (sorted.length - 1) * q, i = Math.floor(pos), f = pos - i;
   return i + 1 < sorted.length ? sorted[i] + f * (sorted[i + 1] - sorted[i]) : sorted[i];
 }
 
-// comps: prices of comparable listings and sales. storePrice: the bookstore's new price, for textbooks.
+/**
+ * The fair price range for a new listing.
+ * With enough comparable listings (MIN_COMPS) the range is their middle half (25th–75th percentile)
+ * and the suggestion their median, which ignores outliers. Otherwise Claude's estimate is used.
+ * @param comps Prices of comparable listings and sales.
+ * @param estimate Claude's low and high estimate.
+ * @param storePrice The bookstore's new price, for textbooks: a used copy must cost less.
+ * @returns Whole dollars within $1–$500 with lo ≤ p ≤ hi, plus the basis and the number of comps.
+ */
 export function priceRange(comps: number[], estimate: PriceEstimate, storePrice?: number): PriceRange {
   const clean = comps.filter((c) => Number.isFinite(c) && c > 0).sort((a, b) => a - b);
   let lo: number, hi: number, p: number, basis: PriceRange['basis'];
