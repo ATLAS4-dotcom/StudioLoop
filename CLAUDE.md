@@ -81,7 +81,7 @@ Approved exceptions to the frozen UI (nothing else): an invisible file input ove
 - Every table: RLS enabled and a policy per allowed operation, in the same migration. Write `(select auth.uid())` and always give a `TO` role.
 - `supabase/seed.sql` is generated from `src/lib/mock.ts` by `npm run gen:seed` (`src/lib/algo/seed.ts`). Do not edit it by hand.
 - `npm run test:live` checks RLS against the linked dev project. Run it after every migration.
-- The demo sellers are hidden or shown by a row, not an env var: `update public.app_settings set show_demo_sellers = false where id = 1;` (RLS reads it). It stays `true` in both projects until the user decides otherwise; changing it in production is a production change, so ask first.
+- The demo sellers are hidden or shown by a row, not an env var: `update public.app_settings set show_demo_sellers = false where id = 1;` (RLS reads it). It is `false` (off) on production and `true` on dev; changing it in production is a production change, so ask first.
 
 ### AI
 - Model IDs live in `src/server/ai/models.ts`: Opus 5.5 for `/api/draft` and `/api/loopy`, Haiku 5.5 for `/api/safety`. Exact IDs, no date suffixes.
