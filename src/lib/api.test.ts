@@ -4,6 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeDb } from '../../test/helpers/fakeDb';
+import { fakeStorage, stubPhotoEncoding } from '../../test/helpers/photos';
 
 // The browser Supabase client: truthy by default (signed-in browser); a fakeDb where a test reads tables.
 const sbCtx = vi.hoisted(() => ({ client: {} as unknown }));
@@ -11,7 +12,7 @@ vi.mock('./supabase/client', () => ({ browserSupabase: () => sbCtx.client }));
 vi.mock('./account', () => ({ ensureSession: async () => 'u1', syncAccountWith: async () => 'me' }));
 
 import {
-  dealOutcome, getDraft, getListing, getListings, HELD_TOAST, listingFlag, listingHeld, loadDeals, loadListings, loopyDraft, loopyNote,
+  dealOutcome, getDraft, getListing, getListings, HELD_TOAST, listingFlag, listingHeld, loadDeals, loadListings, loopyDraft, loopyNote, NO_PHOTO_TOAST, photoFor,
   pickPostPhoto, postPhotoUrl, publishListing, requestDraft, resetPost, RETRY_MS, REVIEW_TOAST, saveDeal, saveListing, sendOffer, setApiListener,
   showLoopyDraft, syncAccount,
 } from './api';
@@ -78,6 +79,14 @@ describe('publishListing (/api/listings and the review hold)', () => {
   const post = (id: string, t: string) => ({ id, k: 'used' as const, t, cat: 'Dorm', p: 20, tile: '#E6ECEA', ic: 'lamp' as const });
   const withDraft = (dTitle: string, dDesc: string) => setApiListener({ get: () => ({ ...initialState(), dTitle, dDesc }), rerender, toast });
   const byUrl = (routes: Record<string, () => Promise<Response>>) => fetchMock.mockImplementation((url: string) => routes[url]());
+  // Every listing needs a photo (T1): each test starts with one uploaded.
+  beforeEach(async () => {
+    stubPhotoEncoding();
+    sbCtx.client = { storage: fakeStorage().storage, from: () => ({ insert: async () => ({ error: null }) }) };
+    pickPostPhoto(0, new File(['x'], 'p.jpg', { type: 'image/jpeg' }));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  afterEach(() => { resetPost(); sbCtx.client = {}; });
 
   it('sends the review screen’s listing and holds it out of Discover when the server puts it in review', async () => {
     byUrl({ '/api/listings': async () => reply({ id: 'l1', in_review: true }) });
@@ -87,7 +96,7 @@ describe('publishListing (/api/listings and the review hold)', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toStrictEqual({
       kind: 'used', title: 'Desk', descr: 'Pick up at my place', price: 20, lo: DRAFTS.used.lo, hi: DRAFTS.used.hi, cat: 'Dorm',
-      tile: '#E6ECEA', ic: 'lamp', mto: false, paths: [],
+      tile: '#E6ECEA', ic: 'lamp', mto: false, paths: [expect.stringMatching(/^u1\/.+\.jpg$/)],
     });
     expect(listingHeld('p1')).toBe(true);
     expect(toast).toHaveBeenCalledWith(REVIEW_TOAST);
@@ -149,6 +158,27 @@ describe('publishListing (/api/listings and the review hold)', () => {
     expect(listingHeld('p5')).toBe(false);
   });
 
+  it('never sends a post whose photo did not upload: kept out of Discover, and the seller is asked to add it again', async () => {
+    resetPost();
+    withDraft('Desk', 'Solid wood');
+    publishListing(post('p7', 'Desk'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(listingHeld('p7')).toBe(true);
+    expect(toast).toHaveBeenCalledWith(NO_PHOTO_TOAST);
+    expect(NO_PHOTO_TOAST).toBe('Your photo didn’t upload. Add it again.');
+  });
+
+  it('treats the server’s 422 no_photo the same way, without the review toast', async () => {
+    byUrl({ '/api/listings': async () => new Response('{"error":"no_photo"}', { status: 422 }) });
+    withDraft('Desk', 'Solid wood');
+    publishListing(post('p8', 'Desk'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(listingHeld('p8')).toBe(true);
+    expect(toast).toHaveBeenCalledWith(NO_PHOTO_TOAST);
+    expect(toast).not.toHaveBeenCalledWith(REVIEW_TOAST);
+  });
+
   it('does not retry a final answer (422: it can’t be sold)', async () => {
     byUrl({ '/api/listings': async () => new Response('{"error":"blocked"}', { status: 422 }) });
     withDraft('Hunting knife', 'Sharp.');
@@ -176,7 +206,14 @@ describe('loadListings / loadDeals / saveDeal / saveListing (Supabase)', () => {
     });
     sbCtx.client = db.client;
   });
-  afterEach(() => { sbCtx.client = {}; });
+  afterEach(() => { resetPost(); sbCtx.client = {}; });
+  // A post with one uploaded photo, recorded in this test's listing_photos table.
+  const withUploadedPhoto = async () => {
+    stubPhotoEncoding();
+    Object.assign(db.client as object, { storage: fakeStorage().storage });
+    pickPostPhoto(0, new File(['x'], 'p.jpg', { type: 'image/jpeg' }));
+    await vi.advanceTimersByTimeAsync(0);
+  };
 
   it('a real seller shows “New seller” until rated, then their real average; demo sellers keep the seed', async () => {
     const fresh = { ...itemToCardRow({ ...ITEMS[3], id: 'new1', t: 'Desk lamp' }), seller_rating: 5, seller_sold: 0, status: 'live', seller_id: 'real-1' };
@@ -249,6 +286,7 @@ describe('loadListings / loadDeals / saveDeal / saveListing (Supabase)', () => {
   it('a Manage change made before /api/listings answers waits for the row instead of being dropped', async () => {
     fetchMock.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(reply({ id: 'l9', in_review: false })), 3000)));
     setApiListener({ get: () => ({ ...initialState(), dTitle: 'Floor lamp', dDesc: 'Works fine' }), rerender, toast });
+    await withUploadedPhoto();
     publishListing({ id: 'p10', k: 'used', t: 'Floor lamp', cat: 'Dorm', p: 20, tile: '#E6ECEA', ic: 'lamp' });
     saveListing('p10', { price: 20, mto: false, paused: false, sold: true }); // marked sold a second after publishing
     await vi.advanceTimersByTimeAsync(0);
@@ -263,6 +301,7 @@ describe('loadListings / loadDeals / saveDeal / saveListing (Supabase)', () => {
     expect(db.writes).toHaveLength(0);
     fetchMock.mockResolvedValue(reply({ id: 'l9', in_review: false }));
     setApiListener({ get: () => ({ ...initialState(), dTitle: 'Floor lamp', dDesc: 'Works fine' }), rerender, toast });
+    await withUploadedPhoto();
     publishListing({ id: 'p9', k: 'used', t: 'Floor lamp', cat: 'Dorm', p: 20, tile: '#E6ECEA', ic: 'lamp' });
     await vi.advanceTimersByTimeAsync(0);
     saveListing('p9', { price: 18, mto: false, paused: true, sold: false });
@@ -368,6 +407,66 @@ describe('pickPostPhoto / postPhotoUrl (photo slots)', () => {
     expect(postPhotoUrl(0)).toBe('');
     resetPost();
     expect(postPhotoUrl(1)).toBe('');
+  });
+});
+
+describe('photoFor (listing photos on cards, T1)', () => {
+  let db: ReturnType<typeof fakeDb>, store: ReturnType<typeof fakeStorage>;
+  let images: { onerror: (() => void) | null; src: string }[];
+  // api.ts keeps its photo cache for the whole file, so each test uses its own listings and paths.
+  let k = 0, r1 = '', r2 = '', path = '';
+  const card = (id: string) => ({ ...itemToCardRow({ ...ITEMS[3], id, t: 'Planter ' + id }), status: 'live', seller_id: 'real-1' });
+  beforeEach(() => {
+    k += 1; r1 = 'r1-' + k; r2 = 'r2-' + k; path = 'u9/first-' + k + '.jpg';
+    images = [];
+    vi.stubGlobal('Image', class { onerror: (() => void) | null = null; set src(u: string) { images.push({ onerror: this.onerror, src: u }); } });
+    db = fakeDb({
+      listing_cards: [card(r1), card(r2), { ...itemToCardRow(ITEMS[0]), status: 'live', seller_id: 'seller-bio' }],
+      profiles: [{ id: 'real-1', is_demo: false }, { id: 'seller-bio', is_demo: true }],
+      ratings: [],
+      listing_photos: [
+        { listing_id: r1, path: 'u9/second-' + k + '.jpg', position: 1 },
+        { listing_id: r1, path, position: 0 },
+      ],
+    });
+    store = fakeStorage();
+    sbCtx.client = Object.assign(db.client as object, { storage: store.storage });
+  });
+  afterEach(() => { sbCtx.client = {}; });
+
+  it('signs the first photo of every loaded listing in one call; a listing without one (a sample) keeps its tile', async () => {
+    await loadListings();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.signed).toStrictEqual([[path]]);
+    expect(photoFor(r1)).toBe(store.signed.length ? 'https://signed.test/' + path + '?v=1' : '');
+    expect(photoFor(r2)).toBe('');
+    expect(photoFor('bio')).toBe('');
+  });
+
+  it('signs again after 8 minutes, batched, and keeps showing the old URL meanwhile', async () => {
+    await loadListings();
+    await vi.advanceTimersByTimeAsync(0);
+    const first = photoFor(r1);
+    vi.setSystemTime(Date.now() + 8 * 60 * 1000);
+    expect(photoFor(r1)).toBe(first);
+    expect(photoFor(r1)).toBe(first);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.signed).toStrictEqual([[path], [path]]);
+    expect(photoFor(r1)).not.toBe(first);
+  });
+
+  it('when a photo fails to load it is signed again once; if that fails too the tile comes back (no loop)', async () => {
+    await loadListings();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(images).toHaveLength(1);
+    images[0].onerror!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.signed).toHaveLength(2);
+    expect(images).toHaveLength(2);
+    images[1].onerror!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.signed).toHaveLength(2);
+    expect(photoFor(r1)).toBe('');
   });
 });
 

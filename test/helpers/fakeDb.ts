@@ -1,5 +1,5 @@
 // A small in-memory stand-in for the Supabase query builder: enough of select / eq / in / order /
-// maybeSingle / single / insert / upsert / update / delete / head counts for the route tests. Not a database:
+// is / maybeSingle / single / insert / upsert / update / delete / head counts for the route tests. Not a database:
 // no RLS, no constraints. Live RLS is checked by test/live.
 
 type Row = Record<string, unknown>;
@@ -56,6 +56,7 @@ export function fakeDb(tables: Record<string, Row[]>, opts: { defaults?: Record<
       select(_cols?: string, o?: { head?: boolean }) { if (o?.head) head = true; return b; },
       eq(c: string, v: unknown) { filters.push((r) => r[c] === v); return b; },
       in(c: string, vs: unknown[]) { filters.push((r) => vs.includes(r[c])); return b; },
+      is(c: string, v: unknown) { filters.push((r) => (r[c] ?? null) === v); return b; },
       gte() { return b; },
       order() { return b; },
       limit() { return b; },

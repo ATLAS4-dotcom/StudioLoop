@@ -79,7 +79,8 @@ describe.skipIf(!LIVE)('live: real sign-in on dev', () => {
     expect(claims.is_anonymous).toBe(false);
     expect((await device2.from('profiles').select('id, display_name').eq('user_id', uid)).data).toStrictEqual([{ id: profileId, display_name: 'Check U.' }]);
     expect((await device2.from('free_times').select('day, hour').eq('profile_id', profileId).order('day')).data).toStrictEqual([{ day: 1, hour: 12 }, { day: 4, hour: 15 }]);
-    expect((await device2.from('listing_photos').select('path')).data).toStrictEqual([{ path: uid + '/check.jpg' }]);
+    // Photos of other people's live listings are visible too (20261206000000), so look at this user's own.
+    expect((await device2.from('listing_photos').select('path').eq('owner', uid)).data).toStrictEqual([{ path: uid + '/check.jpg' }]);
     expect((await device2.from('listings').select('id, seller_id').eq('id', listingId)).data).toStrictEqual([{ id: listingId, seller_id: profileId }]);
   });
 

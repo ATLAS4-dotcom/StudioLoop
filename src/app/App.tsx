@@ -56,7 +56,7 @@ function Phone() {
 
   // Backend: async results (a Safety verdict, a held message) reach the screen through api.ts's listener.
   useEffect(() => {
-    setApiListener({ get, rerender: () => set({}), toast: a.say });
+    setApiListener({ get, set, rerender: () => set({}), toast: a.say });
     return () => setApiListener(null);
   }, [get, set, a]);
 

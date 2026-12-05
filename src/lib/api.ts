@@ -9,6 +9,8 @@ import type { DealRequest, ListingRequest } from './ai/schemas';
 import { dealPatchToRow, mgToListingRow, rowToDeal, rowToItem, withReputation, type DealPatchRow, type DealRow, type ListingCardRow, type Reputation } from './algo/rows';
 import { averageRating, dealCounts, rowToStudioWork, type StudioRow, type StudioWork } from './algo/studio';
 import { browserSupabase } from './supabase/client';
+import { backendConfigured } from './supabase/configured';
+import { firstPhotoPaths, needsResign, SIGNED_URL_SECONDS } from './algo/photos';
 import { checkCodeWith, ensureSession, sendCodeWith, sessionEmailWith, syncAccountWith, type CodeSent } from './account';
 import { stateFromAccount, type AccountState, type SavedAccount } from './algo/account';
 
@@ -104,6 +106,7 @@ export async function loadListings(): Promise<void> {
     listingSellers = new Map(rows.map((row) => [row.id, row.seller_id]));
     verifiedListings = new Set(rows.filter((row) => row.seller_verified === true).map((row) => row.id));
     listingCache = rows.map((row) => rowToItem(withReputation(row, reputations.get(row.seller_id))));
+    void loadPhotos(rows.map((row) => row.id));
   } finally {
     listingsLoaded = true;
     listener?.rerender();
@@ -290,6 +293,7 @@ export function publishListing(listing: Posted): Posted {
   // from its first frame. The server's answer below confirms or reverses it.
   const cached = flagCache.get(listing.t + ' ' + st.dDesc);
   if (cached && cached.held) holdListing(listing.id);
+  keepPostedPreview(listing.id);
   publishing[listing.id] = publishInBackground(listing, st.dDesc);
   return listing;
 }
@@ -306,10 +310,18 @@ async function publishInBackground(listing: Posted, descr: string): Promise<void
     kind: listing.k, title: listing.t, descr, price: listing.p, lo: range.lo, hi: range.hi, cat: listing.cat,
     tile: listing.tile, ic: listing.ic, mto: listing.k === 'diy', paths,
   };
+  // Every listing needs a photo (T1). Uploads that all failed leave nothing to publish: it was never
+  // stored, so it stays out of Discover, and the seller is asked to add the photo again.
+  if (!paths.length) { refuseWithoutPhoto(listing.id); return; }
   const r = await postWithRetry('/api/listings', req, 10000);
   if (!r) return holdIfReviewed(listing.id, listing.t, descr);
-  // 422: Safety refused it (it can't be sold). It was never stored, so keep it out of Discover here too.
-  if (r.status === 422) { heldListings.add(listing.id); listener?.rerender(); return; }
+  // 422: Safety refused it (it can't be sold), or no photo of yours was found. It was never stored, so
+  // keep it out of Discover here too.
+  if (r.status === 422) {
+    const why = (await r.json().catch(() => null)) as { error?: string } | null;
+    if (why?.error === 'no_photo') { refuseWithoutPhoto(listing.id); return; }
+    heldListings.add(listing.id); listener?.rerender(); return;
+  }
   if (!r.ok) return holdIfReviewed(listing.id, listing.t, descr);
   const body = (await r.json().catch(() => null)) as { id: string; in_review: boolean } | null;
   if (!body) return;
@@ -394,6 +406,7 @@ export async function loadStudio(): Promise<void> {
   studioWorks = (mine.data as unknown as StudioRow[]).map((row) => rowToStudioWork(row, counts[row.id] || 0));
   studioRating = averageRating(((ratings.data || []) as { stars: number }[]).map((r) => r.stars));
   setStudioStatus('ready');
+  void loadPhotos(studioWorks.map((w) => w.id));
 }
 
 /**
@@ -611,13 +624,13 @@ function forgetAccount(): void {
 // ---------- app events (T6) ----------
 // api.ts stays synchronous for view(); async results reach the screen through this listener,
 // registered by App.tsx: rerender() after a cache fills, toast() for a server-side outcome.
-type ApiListener = { get: () => State; rerender: () => void; toast: (text: string) => void };
+type ApiListener = { get: () => State; set?: (patch: Partial<State>) => void; rerender: () => void; toast: (text: string) => void };
 let listener: ApiListener | null = null;
 
 /**
  * Connects api.ts to the app (App.tsx). api.ts must stay synchronous for view(), so async results
- * reach the screen through this listener: get() reads state, rerender() redraws after a cache fills,
- * toast() shows a server-side outcome.
+ * reach the screen through this listener: get() reads state, set() changes it (the photo count, from
+ * the files actually chosen), rerender() redraws after a cache fills, toast() shows a server-side outcome.
  * @param l The listener, or null on unmount.
  */
 export function setApiListener(l: ApiListener | null): void {
@@ -772,6 +785,8 @@ const MAX_EDGE = 1092; // px on the long edge: about 1,500 image tokens per phot
 type DraftReply = { source: string; kind: Kind; draft: Draft };
 
 let postPhotos: (Promise<string | null> | undefined)[] = [];
+// Each slot's upload once it has settled: its path, null when it failed, undefined while running.
+let uploadedPaths: (string | null | undefined)[] = [];
 // Local previews (object URLs) of the chosen files, by slot: shown at once, before the upload ends.
 let postPreviews: (string | undefined)[] = [];
 let drafted: { kind: Kind; draft: Draft } | null = null;
@@ -781,6 +796,7 @@ export function resetPost(): void {
   postPreviews.forEach((url) => { if (url) URL.revokeObjectURL(url); });
   postPreviews = [];
   postPhotos = [];
+  uploadedPaths = [];
   drafted = null;
 }
 
@@ -792,12 +808,34 @@ export function resetPost(): void {
  */
 export function pickPostPhoto(slot: number, file: File): void {
   if (!/^image\//.test(file.type) || slot < 0 || slot > 2) return;
-  const target = filledSlot(slot);
-  postPhotos[target] = uploadPhoto(target, file);
+  // With a backend a slot fills only when a file is chosen (view.ts leaves the tap alone), so a
+  // cancelled file picker no longer counts as a photo. The pure demo keeps the prototype's counting.
+  const real = backendConfigured();
+  const target = real ? Math.min(slot, chosenCount()) : filledSlot(slot);
+  const upload = uploadPhoto(target, file);
+  postPhotos[target] = upload;
+  uploadedPaths[target] = undefined;
+  void upload.then((path) => { if (postPhotos[target] === upload) uploadedPaths[target] = path; });
   const old = postPreviews[target];
   if (old) URL.revokeObjectURL(old);
   postPreviews[target] = URL.createObjectURL(file);
-  if (listener) listener.rerender();
+  if (real && listener?.set) listener.set({ photos: chosenCount() });
+  else if (listener) listener.rerender();
+}
+
+// How many slots, from the first, have a chosen file.
+function chosenCount(): number {
+  let n = 0;
+  while (n < 3 && postPreviews[n]) n++;
+  return n;
+}
+
+/**
+ * Whether the current post still has a photo to publish with: one uploaded, or one still uploading.
+ * view.ts checks it before Publish; without one the seller goes back to Add photos (NO_PHOTO_TOAST).
+ */
+export function hasPostPhoto(): boolean {
+  return postPhotos.some((p, i) => !!p && uploadedPaths[i] !== null);
 }
 
 /**
@@ -870,6 +908,113 @@ export async function requestDraft(kind: Kind): Promise<{ kind: Kind; draft: Dra
  */
 export function getDraft(kind: Kind): Draft {
   return drafted && drafted.kind === kind ? drafted.draft : DRAFTS[kind] || DRAFTS.diy;
+}
+
+// ---------- listing photos on cards (T1) ----------
+// The bucket is private. Cards show each listing's first photo through a signed URL that Storage
+// issues only when RLS lets the caller see the photo (migration 20261206000000): the owner always,
+// others while the listing is live and not in review. One query finds the first photos of a load and
+// one call signs them all. A URL lasts SIGNED_URL_SECONDS; it is signed again after RESIGN_AFTER_MS,
+// and once (never more) if it fails to load. Listings published this session show the local preview.
+
+export const NO_PHOTO_TOAST = 'Your photo didn’t upload. Add it again.';
+
+type SignedPhoto = { url: string; at: number; retried: boolean };
+const firstPhotos = new Map<string, string>(); // listing id → path of its first photo
+const signedPhotos = new Map<string, SignedPhoto>(); // path → its signed URL
+const signQueue = new Set<string>(); // paths waiting to be signed again
+let signTimer: ReturnType<typeof setTimeout> | undefined;
+const postedPreviews = new Map<string, string>(); // local listing id (st.posted) → preview object URL
+
+/**
+ * The photo a listing's tile shows (view.ts, for Discover, Studio, the item page and Manage).
+ * Synchronous like the rest of api.ts: it returns what is cached and, when that URL is about to
+ * expire, signs it again in the background.
+ * @param id A listing id: a database id, or the local id of one published this session.
+ * @returns A photo URL, or "" when there is none (yet): the tile then keeps its colour and icon.
+ */
+export function photoFor(id: string): string {
+  const preview = postedPreviews.get(id);
+  if (preview) return preview;
+  const path = firstPhotos.get(id);
+  const signed = path ? signedPhotos.get(path) : undefined;
+  if (!path || !signed) return '';
+  if (needsResign(signed.at, Date.now())) queueSign(path);
+  return signed.url;
+}
+
+// Reads the first photo of each listing (RLS returns only the visible ones), then signs them in one call.
+async function loadPhotos(listingIds: string[]): Promise<void> {
+  const sb = browserSupabase();
+  if (!sb || listingIds.length === 0) return;
+  const r = await sb.from('listing_photos').select('listing_id, path, position').in('listing_id', listingIds);
+  if (r.error || !r.data) {
+    console.warn('StudioLoop: could not load listing photos (' + (r.error?.code || 'unknown') + '); cards keep their tiles.');
+    return;
+  }
+  for (const [id, path] of firstPhotoPaths(r.data as { listing_id: string | null; path: string; position: number }[])) firstPhotos.set(id, path);
+  const unsigned = [...new Set(listingIds.map((id) => firstPhotos.get(id)).filter((p): p is string => !!p && !signedPhotos.has(p)))];
+  await signPhotos(unsigned, false);
+}
+
+// Batches the paths that need a fresh URL, so many cards drawn at once make one request.
+function queueSign(path: string): void {
+  signQueue.add(path);
+  if (signTimer) return;
+  signTimer = setTimeout(() => {
+    signTimer = undefined;
+    const paths = [...signQueue];
+    signQueue.clear();
+    void signPhotos(paths, false);
+  }, 0);
+}
+
+async function signPhotos(paths: string[], retry: boolean): Promise<void> {
+  const sb = browserSupabase();
+  if (!sb || paths.length === 0) return;
+  const r = await sb.storage.from('listing-photos').createSignedUrls(paths, SIGNED_URL_SECONDS);
+  if (r.error || !r.data) {
+    console.warn('StudioLoop: could not sign listing photos; cards keep their tiles.');
+    return;
+  }
+  const at = Date.now();
+  for (const s of r.data) {
+    if (s.error || !s.signedUrl || !s.path) continue;
+    signedPhotos.set(s.path, { url: s.signedUrl, at, retried: retry });
+    watchLoad(s.path, s.signedUrl);
+  }
+  listener?.rerender();
+}
+
+// Tiles draw photos as CSS backgrounds, which report no load errors, so the same URL is loaded once
+// here (the browser then serves the tile from its cache). On an error the URL is signed again once;
+// if that one fails too, the photo is dropped and the tile shows its colour and icon. No loop.
+function watchLoad(path: string, url: string): void {
+  if (typeof Image === 'undefined') return;
+  const img = new Image();
+  img.onerror = () => {
+    const now = signedPhotos.get(path);
+    if (!now || now.url !== url) return;
+    if (now.retried) { signedPhotos.delete(path); listener?.rerender(); return; }
+    void signPhotos([path], true);
+  };
+  img.src = url;
+}
+
+// The just-published listing keeps its first local preview as its photo; resetPost() no longer owns it.
+function keepPostedPreview(localId: string): void {
+  const first = postPreviews[0];
+  if (!first) return;
+  postedPreviews.set(localId, first);
+  postPreviews[0] = undefined;
+}
+
+// A post that reached Publish without any uploaded photo: never stored, kept out of Discover, and
+// the seller is told to add the photo again.
+function refuseWithoutPhoto(localId: string): void {
+  heldListings.add(localId);
+  listener?.toast(NO_PHOTO_TOAST);
+  listener?.rerender();
 }
 
 // ---------- Loopy's message draft (T8) ----------

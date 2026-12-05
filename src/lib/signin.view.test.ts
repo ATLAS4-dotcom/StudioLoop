@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Patch } from './store';
 import type { State } from './state';
+import { fakeStorage, stubPhotoEncoding } from '../../test/helpers/photos';
 
 type User = { id: string; is_anonymous?: boolean; email?: string };
 const ctx = vi.hoisted(() => ({ client: null as unknown }));
@@ -29,7 +30,14 @@ function scriptAuth(opts: { send?: unknown; verify?: unknown } = {}) {
       return { data: { user, session: {} }, error: null };
     }),
   };
-  ctx.client = { auth };
+  ctx.client = { auth, storage: fakeStorage().storage, from: () => ({ insert: async () => ({ error: null }) }) };
+}
+
+// The post being published has one uploaded photo, as every listing must (T1).
+async function withPhoto(api: typeof import('./api'), flush: () => Promise<unknown>) {
+  stubPhotoEncoding();
+  api.pickPostPhoto(0, new File(['x'], 'p.jpg', { type: 'image/jpeg' }));
+  await flush();
 }
 
 // A fresh api.ts, a state holder like store.tsx, the real actions, and timers we run by hand.
@@ -243,7 +251,8 @@ describe('verified email first: publishing and offering (T5)', () => {
 
   it('an anonymous session goes to Create with the draft kept, and Publish finishes after Verify', async () => {
     user = { id: 'anon-1', is_anonymous: true };
-    const { v, get, set, flush, runTimers } = await app(review);
+    const { api, v, get, set, flush, runTimers } = await app(review);
+    await withPhoto(api, flush);
     expect(v().detourNote).toBe('');
     v().publish();
     expect(get()).toMatchObject({ screen: 'create', dTitle: 'Crochet bucket hat', dPrice: 24, posted: [] });
@@ -285,6 +294,7 @@ describe('verified email first: publishing and offering (T5)', () => {
   it('a wrong code keeps the action waiting; a verified session publishes at once', async () => {
     user = { id: 'anon-3', is_anonymous: true };
     const first = await app(review);
+    await withPhoto(first.api, first.flush);
     first.v().publish();
     first.set({ email: 'ana.perez@login.cuny.edu' });
     first.v().createNext();
@@ -295,6 +305,7 @@ describe('verified email first: publishing and offering (T5)', () => {
 
     user = { id: 'u-5', email: 'ana.perez@login.cuny.edu' };
     const second = await app(review);
+    await withPhoto(second.api, second.flush);
     await second.api.restoreAccount();
     second.v().publish();
     expect(second.get().screen).toBe('posted');
