@@ -24,6 +24,8 @@ export type LoopyContext = {
   slots: Slot[];
   catalog: CatalogRow[];
   books: Record<string, BookInfo>;
+  /** Whether the demo sellers are on; off, the route leaves out books data and the cheapest_path tool. */
+  demoOn: boolean;
 };
 
 /** The message draft Loopy hands back, after draft_message accepted it. */

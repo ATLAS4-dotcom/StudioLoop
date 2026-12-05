@@ -14,11 +14,12 @@ import { adminSupabase } from './supabase';
  * Comparable means the same kind and category (or course, for a book), in any status: sold listings
  * are real sales. Read with the admin client because paused and sold listings are hidden by RLS but
  * still count as price data; only prices leave this function. When the demo sellers are switched off
- * (app_settings), their seeded prices no longer count: the market is real students only.
+ * (app_settings), their seeded prices no longer count: the market is real students only. Nor does the
+ * bookstore price: public.books holds the prototype's unverified numbers, which are demo data too.
  * @param kind The listing kind.
  * @param category The category, or for a textbook the course code (normalised by draftCategory()).
  * @returns The comparable prices (empty when the read fails, so the estimate is used) and the
- *   bookstore price when there is one.
+ *   bookstore price when there is one and the demo sellers are on.
  */
 export async function pricingData(kind: Kind, category: string): Promise<{ comps: number[]; storePrice?: number }> {
   const admin = adminSupabase();
@@ -33,6 +34,6 @@ export async function pricingData(kind: Kind, category: string): Promise<{ comps
   const rows = l.error ? [] : ((l.data ?? []) as { price: number; seller_id: string }[]);
   return {
     comps: rows.filter((x) => !demo.has(x.seller_id)).map((x) => Number(x.price)),
-    storePrice: b.data?.store_price ? Number(b.data.store_price) : undefined,
+    storePrice: shown && b.data?.store_price ? Number(b.data.store_price) : undefined,
   };
 }

@@ -1,12 +1,12 @@
-// Tests for the simulated seller reply, and the one backend rule in sim.ts: no reply after Safety
-// held your message.
+// Tests for the simulated seller reply, and the backend rules in sim.ts: no reply after Safety held your
+// message, and none at all on a real student's listing (only demo sellers' Sample listings get one).
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const outcome = vi.hoisted(() => ({ held: false }));
-vi.mock('./api', () => ({ dealOutcome: async () => outcome.held }));
+const outcome = vi.hoisted(() => ({ held: false, sample: true }));
+vi.mock('./api', () => ({ dealOutcome: async () => outcome.held, isSampleListing: () => outcome.sample }));
 
-import { simOfferReply } from './sim';
+import { simKeepOffer, simOfferReply } from './sim';
 import { ITEMS } from './mock';
 import type { Actions } from './actions';
 
@@ -23,7 +23,7 @@ function fakeActions() {
   return { a, timers, said, deals };
 }
 
-afterEach(() => { outcome.held = false; });
+afterEach(() => { outcome.held = false; outcome.sample = true; });
 
 describe('simOfferReply', () => {
   it('the seller counters as in the prototype when the message went through', async () => {
@@ -43,5 +43,14 @@ describe('simOfferReply', () => {
     await Promise.resolve(); await Promise.resolve();
     expect(f.deals.bio.stage).toBe('sent');
     expect(f.said).toStrictEqual([]);
+  });
+
+  it('a real student’s listing never gets a simulated reply', async () => {
+    outcome.sample = false;
+    const f = fakeActions();
+    simOfferReply(f.a, ITEMS[0], 33);
+    simKeepOffer(f.a, 'bio', 33);
+    expect(f.timers).toStrictEqual([]);
+    expect(f.deals.bio.stage).toBe('sent');
   });
 });

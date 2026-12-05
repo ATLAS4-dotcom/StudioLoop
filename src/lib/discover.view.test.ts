@@ -79,19 +79,20 @@ describe('Discover with a backend', () => {
     await api.loadListings();
     expect(api.getListings()).toStrictEqual([]);
     expect(v()).toMatchObject({ fNone: true, fEmpty: false, fPop: false, fLoad: false });
-    // The item screen still has a listing to render (the prototype's first), so nothing crashes.
+    // The item screen still has a listing to render (a blank stand-in, never a sample seller), so nothing crashes.
     set({ screen: 'item', item: 'gone' });
-    expect(v().it.title).toBe(ITEMS[0].t);
+    expect(v().it.title).toBe('');
+    expect(v().it.seller).toBe('');
     set({ screen: 'feed', q: 'lamp' });
     expect(v()).toMatchObject({ fNone: false, fEmpty: true });
   });
 
-  it('keeps Discover as it was when the load fails', async () => {
+  it('shows its error state when the first load fails, never the prototype’s ITEMS as if they were live', async () => {
     sbCtx.client = fakeDb({}, { fail: ['listing_cards'] }).client;
     const { api, v } = await app();
     await api.loadListings();
-    expect(api.getListings()).toStrictEqual(ITEMS);
-    expect(v()).toMatchObject({ fLoad: false, fPop: true, fNone: false });
+    expect(api.getListings()).toStrictEqual([]);
+    expect(v()).toMatchObject({ fLoad: false, fPop: false, fNone: false, fErr: true });
   });
 
   it('hides “New from makers you follow” when you follow nobody', async () => {

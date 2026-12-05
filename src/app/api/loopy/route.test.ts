@@ -145,4 +145,38 @@ describe('POST /api/loopy', () => {
     expect((await call({ listing_id: 'nope', offer: 20 })).status).toBe(404);
     expect(c.requests).toHaveLength(0);
   });
+
+  // Real-only mode: bookstore and library numbers are unverified prototype data, so with the demo
+  // sellers switched off Loopy never sees them, never offers cheapest_path, and its prompt asks for no
+  // bookstore saving.
+  it('with the demo sellers off, gives Claude no bookstore or library data and no cheapest_path', async () => {
+    db.tables.app_settings = [{ id: 1, show_demo_sellers: false }];
+    const REAL = 'Hi Andre! Would you take $33? We’re both free Tue, Dec 8 at 12:30 PM.';
+    const c = scriptedClaude([
+      toolUse([['find_meetup_slots', {}], ['search_listings', { query: 'BIO 210' }]]),
+      toolUse([['draft_message', { text: REAL, offer: 33, slot_key: '1-12' }]]),
+      done,
+    ]);
+    setClaudeForTests(c.client);
+    const r = await call({ listing_id: 'bio', offer: 33 });
+    expect(r.body).toMatchObject({ source: 'claude', message: REAL, note: 'Compared 1 listing · found 1 shared time' });
+    const all = JSON.stringify(c.requests);
+    // "Library entrance, 2nd floor" is a real campus meetup spot; reserves and store prices must not appear.
+    expect(all).not.toMatch(/bookstore|reserve|store_price|142|109/i);
+    const first = c.requests[0] as { system: string; tools: { name: string }[] };
+    expect(first.tools.map((t) => t.name).sort()).toStrictEqual(['draft_message', 'find_meetup_slots', 'search_listings']);
+  });
+
+  it('with the demo sellers off, a draft that cites the bookstore is sent back', async () => {
+    db.tables.app_settings = [{ id: 1, show_demo_sellers: false }];
+    const c = scriptedClaude([
+      toolUse([['find_meetup_slots', {}]]),
+      toolUse([['draft_message', { text: GOOD, offer: 33, slot_key: '1-12' }]]),
+      done,
+    ]);
+    setClaudeForTests(c.client);
+    const r = await call({ listing_id: 'bio', offer: 33 });
+    expect(JSON.stringify(c.requests[2])).toContain('$109 is not a price from the listing or the tools');
+    expect(r.body).toMatchObject({ source: 'fallback', message: null });
+  });
 });

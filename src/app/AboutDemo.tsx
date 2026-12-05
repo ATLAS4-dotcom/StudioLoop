@@ -4,26 +4,14 @@
 // shell above the screens, not inside any ported screen. It replaced the always-on "Demo mode" pill.
 // It opens by itself once per account after onboarding (closing it is remembered per account in
 // localStorage, see src/lib/demoNote.ts) and whenever Studio → Settings → About this demo is tapped.
-// The list is written from what the code still simulates after B1; keep it in step with the code.
+// The list (demoNoteItems in src/lib/demoNote.ts) follows the demo switch: with the demo sellers off it
+// names no sample people. Keep it in step with what the code still simulates.
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Screen } from '@/lib/state';
-import { closeDemoNote, demoNoteRequested, demoNoteSeen, rememberDemoNoteSeen, shouldShowDemoNote, subscribeDemoNote } from '@/lib/demoNote';
+import { closeDemoNote, demoNoteItems, demoNoteRequested, demoNoteSeen, rememberDemoNoteSeen, shouldShowDemoNote, subscribeDemoNote } from '@/lib/demoNote';
 import { backendConfigured } from '@/lib/supabase/configured';
-
-const SIMULATED = [
-  'Your college, unless you sign in with a BMCC student email (@stu-mail.bmcc.cuny.edu or @stu.bmcc.cuny.edu). Other CUNY emails show “CUNY verified”.',
-  'Seller replies: counter-offers, acceptances, meetup confirmations, and Leo’s and Maya’s messages.',
-  'The sample students on Discover, marked Sample: their listings, their ratings and Maya’s Studio.',
-  'Custom orders and Maya’s quote.',
-  'Questions to sellers, reports and blocks: nobody receives them yet.',
-  'The “photos found online” check.',
-  'Bookstore prices and library reserves.',
-  'Share links, notifications and “Loopy is watching” alerts.',
-  'Your profile photo: it stays on this device.',
-  'Views and saves on your listings: nothing counts them yet, so they show 0.',
-  'Safety review: no moderator approves held listings yet, so they stay in review.',
-];
+import { demoSellersOn } from '@/lib/api';
 
 const REAL = 'Real: your CUNY email sign-in (a 6-digit code), your account, interests and free times, the makers you follow, photo uploads and removals, Loopy’s listing drafts and messages, the Safety checks, the listings you publish at the price you set, your Studio (your listings, sales and ratings), and your deals and messages, saved in Supabase.';
 
@@ -66,7 +54,7 @@ export function AboutDemo({ signed, screen, sheet, accountId }: { signed: boolea
     <div className="glass demo-panel" id="demo-list" role="region" aria-label="About this demo">
       <div className="between"><span className="flabel">Simulated in this demo</span><button type="button" className="link" onClick={close}>Close</button></div>
       <ul className="demo-list">
-        {SIMULATED.map((text) => (<li className="meta" key={text}>{text}</li>))}
+        {demoNoteItems(demoSellersOn()).map((text) => (<li className="meta" key={text}>{text}</li>))}
       </ul>
       {backendConfigured() && (<div className="meta" style={{ color: 'var(--ink)' }}>{REAL}</div>)}
     </div>

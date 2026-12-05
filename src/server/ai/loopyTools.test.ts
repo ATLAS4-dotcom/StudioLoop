@@ -18,6 +18,7 @@ const ctx: LoopyContext = {
     ...Array.from({ length: 12 }, (_, i) => row('lamp' + i, { title: 'Desk lamp ' + i, price: 20 - i })),
   ],
   books: { 'BIO 210': { lib: false, store: 142 } },
+  demoOn: true,
 };
 const good = { text: 'Hi Andre! Would you take $33? That’s $109 less than the bookstore. I’m free Tue, Dec 8 at 12:30 PM.', offer: 33, slot_key: '1-12' };
 
