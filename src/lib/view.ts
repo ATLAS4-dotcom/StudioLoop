@@ -8,7 +8,7 @@
 // Slice 4: studio (studio, post flow, posted, manage, settings, sign out) and the profile photo sheet.
 
 import { BANNED, DAYS, DEMO_CODE, HOURS, ICON, INTERESTS, KB, KL, LADDER, LOGIN_RE, MAJORS, SAMPLE_PHOTO, SCHOOLS, SPOTS, WHY, type IconKey, type Item, type Kind } from './mock';
-import { codeFrom, fallbackListing, followedMakers, listingsFailed, retryListings, getDraft, getListings, getStudio, hasPostPhoto, hasVerifiedEmail, heldUntilVerified, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, NO_PHOTO_TOAST, photoFor, postPhotoUrl, publishListing, removePostPhoto, retryStudio, saveFollow, sendOffer, studioMg } from './api';
+import { codeFrom, demoSellersOn, fallbackListing, followedMakers, getDealsStatus, listingsFailed, retryDeals, retryListings, getDraft, getListings, getStudio, hasPostPhoto, hasVerifiedEmail, heldUntilVerified, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, NO_PHOTO_TOAST, photoFor, postPhotoUrl, publishListing, removePostPhoto, retryStudio, saveFollow, sendOffer, studioMg } from './api';
 import { demoSellers } from './algo/seed';
 import { collegeProvedBy } from './algo/cunyEmail';
 import { backendConfigured } from './supabase/configured';
@@ -95,24 +95,36 @@ export function view(st: State, a: Actions) {
   // ---------- deals ----------
   const slots = a.slotsFor(st.free);
   const slotOf = function (d: Deal | null) { return (d && d.slots && d.slots[d.slot || 0]) || slots[0] || { when: 'Wed, Dec 9 · 12:30 PM', where: SPOTS[0] }; };
+  // Real-only mode: Leo's offer, Nia's deal and Maya's custom order are the prototype's sample people, so
+  // they show only while the demo sellers are switched on (always without a backend). Every other row is
+  // one of your real deals; one whose listing isn't loaded (hidden or gone) is left out rather than crash.
+  const demoOn = demoSellersOn();
   const okList: { title: string; body: string; btn: string; go: () => void }[] = [];
   Object.keys(st.deals).forEach(function (id) {
-    const d = st.deals[id], x = a.item(id) as Item;
+    const d = st.deals[id], x = a.item(id);
+    if (!x) { return; }
     if (d.stage === 'counter') { okList.push({ title: x.seller + ' countered $' + d.counter, body: 'Loopy: still inside the fair range (' + x.fair + '). Accept or keep your offer.', btn: 'Review offer', go: function () { set({ screen: 'deal', item: id }); } }); }
     if (d.stage === 'accepted') { okList.push({ title: x.seller + ' accepted $' + d.price, body: 'Loopy booked ' + slotOf(d).when + ' at the ' + slotOf(d).where.toLowerCase() + '. Confirm it.', btn: 'Review meetup', go: function () { set({ screen: 'deal', item: id }); } }); }
   });
-  if (st.leo === 'offer') { okList.push({ title: 'Leo offered $20 for your bucket hat', body: 'Loopy drafted: “Yes, navy works! I can do $22 since navy yarn costs more.”', btn: 'Review reply', go: function () { set({ screen: 'deal', item: 'leo' }); } }); }
-  if (st.kim === 'request') { okList.push({ title: 'Maya sent a quote for your custom pair', body: '$' + Math.min(st.cBudget, 19) + ', ready ' + st.cBy + '. Accept to book a meetup.', btn: 'Review quote', go: function () { set({ screen: 'deal', item: 'kim' }); } }); }
+  if (demoOn && st.leo === 'offer') { okList.push({ title: 'Leo offered $20 for your bucket hat', body: 'Loopy drafted: “Yes, navy works! I can do $22 since navy yarn costs more.”', btn: 'Review reply', go: function () { set({ screen: 'deal', item: 'leo' }); } }); }
+  if (demoOn && st.kim === 'request') { okList.push({ title: 'Maya sent a quote for your custom pair', body: '$' + Math.min(st.cBudget, 19) + ', ready ' + st.cBy + '. Accept to book a meetup.', btn: 'Review quote', go: function () { set({ screen: 'deal', item: 'kim' }); } }); }
   const ok = okList[0];
   const rows: { title: string; who: string; tile: string; icon: string; status: string; cls: string; open: () => void }[] = [];
   Object.keys(st.deals).forEach(function (id) {
-    const d = st.deals[id], x = a.item(id) as Item;
+    const d = st.deals[id], x = a.item(id);
+    if (!x) { return; }
     const stt = ({ sent: ['Waiting', 'p-wait'], counter: ['Counter', 'p-wait'], accepted: ['Confirm', 'p-info'], booked: ['Meetup', 'p-ok'], done: ['Done ★' + (d.rating || 5), 'p-ok'] } as Record<DealStage, string[]>)[d.stage];
     rows.push({ title: x.t.split(/[:,]/)[0] + ' · $' + (d.price || d.offer), who: x.seller + ' · you’re buying', tile: x.tile, icon: ICON[x.ic], status: stt[0], cls: stt[1], open: function () { set({ item: id, screen: d.stage === 'booked' ? 'ticket' : 'deal' }); } });
   });
-  if (st.kim !== 'none') { rows.push({ title: 'Custom silver earrings', who: 'Maya L. · custom order', tile: '#EADCF2', icon: ICON.gem, status: st.kim === 'request' ? 'Quote' : 'Booked', cls: st.kim === 'request' ? 'p-info' : 'p-ok', open: function () { set({ item: 'kim', screen: 'deal' }); } }); }
-  rows.push({ title: 'Bucket hat · ' + (st.leo === 'offer' ? '$20 offer' : '$22'), who: 'Leo T. · you’re selling', tile: '#E0EAD8', icon: ICON.hat, status: st.leo === 'offer' ? 'Offer' : (st.leo === 'replied' ? 'Replied' : 'Meetup'), cls: st.leo === 'offer' ? 'p-wait' : 'p-ok', open: function () { set({ item: 'leo', screen: 'deal' }); } });
-  rows.push({ title: 'Lab goggles · $6', who: 'Nia B. · you bought · Nov 20', tile: '#E8E4F4', icon: ICON.plant, status: 'Done ★5', cls: 'p-ok', open: function () { a.say('Closed Nov 20. You rated Nia 5 stars.'); } });
+  if (demoOn && st.kim !== 'none') { rows.push({ title: 'Custom silver earrings', who: 'Maya L. · custom order', tile: '#EADCF2', icon: ICON.gem, status: st.kim === 'request' ? 'Quote' : 'Booked', cls: st.kim === 'request' ? 'p-info' : 'p-ok', open: function () { set({ item: 'kim', screen: 'deal' }); } }); }
+  if (demoOn) { rows.push({ title: 'Bucket hat · ' + (st.leo === 'offer' ? '$20 offer' : '$22'), who: 'Leo T. · you’re selling', tile: '#E0EAD8', icon: ICON.hat, status: st.leo === 'offer' ? 'Offer' : (st.leo === 'replied' ? 'Replied' : 'Meetup'), cls: st.leo === 'offer' ? 'p-wait' : 'p-ok', open: function () { set({ item: 'leo', screen: 'deal' }); } });
+  rows.push({ title: 'Lab goggles · $6', who: 'Nia B. · you bought · Nov 20', tile: '#E8E4F4', icon: ICON.plant, status: 'Done ★5', cls: 'p-ok', open: function () { a.say('Closed Nov 20. You rated Nia 5 stars.'); } }); }
+  // Loopy's own states follow your deals' load with a backend (like Studio): the skeleton until it
+  // answers, the error card when it fails, and "No deals yet" when there is nothing to show.
+  const dealsLoad = getDealsStatus();
+  const lLoad = ds === 'loading' || (ds !== 'error' && dealsLoad === 'loading');
+  const lErr = !lLoad && (ds === 'error' || dealsLoad === 'error');
+  const lEmpty = !lLoad && !lErr && (ds === 'empty' || (rows.length === 0 && st.watching.length === 0));
   // current deal view
   let dl: DealView = { msgs: [] };
   if (sc === 'deal') {
@@ -134,7 +146,7 @@ export function view(st: State, a: Actions) {
       if (st.offCampusSent) { msgs.push({ cls: 'me', text: 'I can only meet on campus. The booked spot works for me.', note: true }); }
       dl = { head: x.seller + ' · ' + x.t.split(/[:,]/)[0], sub: 'Offer $' + d.offer + ' · listed $' + x.price, tile: x.tile, icon: ICON[x.ic], seller: x.seller.split(' ')[0], status: ({ sent: 'Waiting', counter: 'Counter', accepted: 'Accepted', booked: 'Booked', done: 'Done' } as Record<DealStage, string>)[d.stage], cls: d.stage === 'sent' || d.stage === 'counter' ? 'p-wait' : 'p-ok',
         msgs: msgs, waiting: d.stage === 'sent', counter: d.stage === 'counter', counterPrice: '$' + d.counter, offerLabel: '$' + d.offer, fair: x.fair, storeNote: LADDER[x.course as string] ? ' and $' + (LADDER[x.course as string].store - (d.counter as number)) + ' under the bookstore' : '',
-        accepted: d.stage === 'accepted', slotWhen: sl.when, slotWhere: sl.where, scam: (d.stage === 'accepted' || d.stage === 'booked') && st.item === 'bio', offCampus: d.stage === 'accepted' && st.item === 'bio' && !st.offCampusSent };
+        accepted: d.stage === 'accepted', slotWhen: sl.when, slotWhere: sl.where, scam: demoOn && (d.stage === 'accepted' || d.stage === 'booked') && st.item === 'bio', offCampus: demoOn && d.stage === 'accepted' && st.item === 'bio' && !st.offCampusSent };
     }
   }
   const tkId = st.item, tkD = dealFor(tkId), tkX = a.item(tkId);
@@ -212,7 +224,7 @@ export function view(st: State, a: Actions) {
     qShown: q || 'CHE 201', watchLabel: st.watching.indexOf(q || 'CHE 201') >= 0 ? '✓ Loopy is watching' : 'Ask Loopy to watch for it',
     watch: function () { const w = q || 'CHE 201'; if (st.watching.indexOf(w) < 0) { set({ watching: st.watching.concat([w]) }); } a.say('Loopy will alert you when a classmate posts ' + w + '.'); },
     six: [1, 2, 3, 4, 5, 6], three: [1, 2, 3], four: [1, 2, 3, 4],
-    retry: function () { if (sc === 'studio' && studio.status === 'error') { void retryStudio(); return; } if (sc === 'feed' && real && listingsFailed()) { void retryListings(); return; } set({ ds: 'loading' }); a.later(900, function () { set({ ds: 'populated' }); }); },
+    retry: function () { if (sc === 'studio' && studio.status === 'error') { void retryStudio(); return; } if (sc === 'feed' && real && listingsFailed()) { void retryListings(); return; } if (sc === 'loopy' && dealsLoad === 'error') { void retryDeals(); return; } set({ ds: 'loading' }); a.later(900, function () { set({ ds: 'populated' }); }); },
     toFeed: function () { set({ screen: 'feed', ds: 'populated', sheet: '' }); }, toLoopy: function () { a.go('loopy'); }, toStudio: function () { set({ screen: 'studio', ds: 'populated', sheet: '' }); },
     it: { title: it0.t, price: '$' + it0.price, fair: it0.fair, tile: it0.tile, icon: ICON[it0.ic], photo: photoFor(it0.id), kind: KL[it0.k] + (it0.course && it0.k === 'book' ? ' · ' + it0.course : ''), kindBg: KB[it0.k], seller: it0.seller, sellerFirst: it0.seller.split(' ')[0], initials: it0.ini, sellerBg: it0.sbg, sellerMeta: it0.smeta, desc: it0.desc, isDiy: it0.id === 'ear', following: tf(mayaOn), followLabel: mayaOn ? '✓ Following' : '+ Follow', sample: real && isSampleListing(it0.id), verified: !real || isVerifiedSeller(it0.id) },
     buyLabel: bd ? 'Open your deal' : 'Get it with Loopy',
@@ -246,7 +258,7 @@ export function view(st: State, a: Actions) {
     blockOn: tf(st.block), toggleBlock: function () { set({ block: !st.block }); },
     sendReport: function () { set({ sheet: '', reported: true, blocked: st.block ? 1 : 0 }); a.mark('safety'); a.say('Report sent to Safety.' + (st.block ? ' new_acct_22 is blocked.' : '')); },
     // loopy
-    lPop: ds === 'populated', lEmpty: ds === 'empty', lLoad: ds === 'loading', lErr: ds === 'error',
+    lPop: !lLoad && !lErr && !lEmpty, lEmpty: lEmpty, lLoad: lLoad, lErr: lErr,
     hasOk: !!ok, okTitle: ok ? ok.title : '', okBody: ok ? ok.body : '', okBtn: ok ? ok.btn : '', okGo: ok ? ok.go : function () {}, okMore: okList.length > 1 ? '+' + (okList.length - 1) + ' more' : 'now',
     dealRows: rows, hasWatch: st.watching.length > 0, watchRows: st.watching,
     dl: dl, dealPad: dl.counter || dl.accepted || dl.sellerDraft ? '16px' : '120px',

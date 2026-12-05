@@ -9,10 +9,12 @@ import type { State } from './state';
 import { itemToCardRow } from './algo/rows';
 import { demoSellers } from './algo/seed';
 import { ITEMS } from './mock';
+import { createElement, type FunctionComponent } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 
 const sbCtx = vi.hoisted(() => ({ client: null as unknown }));
 vi.mock('./supabase/client', () => ({ browserSupabase: () => sbCtx.client }));
-vi.mock('./account', () => ({ ensureSession: async () => 'u1', syncAccountWith: async () => 'me' }));
+vi.mock('./account', () => ({ ensureSession: async () => 'u1', syncAccountWith: async () => 'me', sessionEmailWith: async () => 'ana.perez@stu.bmcc.cuny.edu' }));
 
 type Row = Record<string, unknown>;
 const sellers = demoSellers();
@@ -126,5 +128,121 @@ describe('the browser follows the demo switch', () => {
     sbCtx.client = db(false).client;
     await api.retryDeals();
     expect(api.getDealsStatus()).toBe('ready');
+  });
+});
+
+// Names and claims from the prototype's sample data that must never reach a real-only screen.
+const FAKE = ['Leo', 'Nia', 'Maya', 'Andre', 'Kiara', 'Ari P', 'Sam T', 'Devon', 'new_acct_22', 'Jasmine', 'similar sales', 'found online', 'Bucket hat', 'Lab goggles'];
+
+describe('Loopy and the tabs with the demo sellers switched off', () => {
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://dev.example');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', 'pk');
+  });
+  afterEach(() => { vi.unstubAllEnvs(); sbCtx.client = null; });
+
+  // A signed-in real student, after the app's start-up loads.
+  async function signedIn(on: boolean, extra: { cards?: Row[]; deals?: Row[] } = {}, start: Partial<State> = {}) {
+    sbCtx.client = db(on, extra).client;
+    const t = await app({ first: 'Ana', last: 'Perez', major: 'Nursing (NUR)', why: ['buy', 'makers'], interests: ['Art'], ...start });
+    await t.api.syncAccount(t.get());
+    await t.api.loadListings();
+    await t.api.loadStudio();
+    await t.api.restoreAccount();
+    const deals = await t.api.loadDeals();
+    if (deals) t.set((st) => ({ deals: { ...deals, ...st.deals } }));
+    return t;
+  }
+
+  it('shows Loopy’s skeleton until your deals load, then “No deals yet”, with no badge and no sample deals', async () => {
+    sbCtx.client = db(false).client;
+    const t = await app({ screen: 'loopy' });
+    expect(t.v()).toMatchObject({ lLoad: true, lPop: false, lEmpty: false });
+    await t.api.syncAccount(t.get());
+    await t.api.loadListings();
+    await t.api.loadDeals();
+    expect(t.v()).toMatchObject({ lLoad: false, lEmpty: true, lPop: false, hasOk: false, dealRows: [] });
+    expect(t.v().tabLoopy.hasBadge).toBe(false);
+  });
+
+  it('shows Loopy’s error card when your deals can’t load, and Try again reloads them', async () => {
+    const t = await signedIn(false, {}, { screen: 'loopy' });
+    sbCtx.client = db(false, {}, { fail: ['deals'] }).client;
+    await t.api.loadDeals();
+    expect(t.v()).toMatchObject({ lErr: true, lLoad: false, lPop: false });
+    sbCtx.client = db(false).client;
+    t.v().retry();
+    await vi.waitFor(() => expect(t.v()).toMatchObject({ lEmpty: true, lErr: false }));
+  });
+
+  it('lists your real deal, counts only real deals in the badge, and skips a deal whose listing is hidden', async () => {
+    const deals = [
+      { listing_id: 'r1', buyer_id: 'me', stage: 'sent', offer: 38, counter: null, price: null, msg: 'Hi Ana!', slots: [], slot: 0, counter_seen: false, rating: null },
+      { listing_id: 'bio', buyer_id: 'me', stage: 'counter', offer: 33, counter: 34, price: null, msg: 'Hi Andre!', slots: [], slot: 0, counter_seen: false, rating: null },
+    ];
+    const t = await signedIn(false, { cards: [realCard], deals }, { screen: 'loopy' });
+    expect(t.v().dealRows.map((r) => r.who)).toStrictEqual(['Ana P. · you’re buying']);
+    expect(t.v()).toMatchObject({ lPop: true, hasOk: false });
+    expect(t.v().tabLoopy.hasBadge).toBe(false);
+  });
+
+  it('an offer on a real student’s listing gets no simulated reply', async () => {
+    const t = await signedIn(false, { cards: [realCard] }, { screen: 'item', item: 'r1', offer: 38, slot: 0, buyEdited: false, sheet: 'buy', free: { '1-12': 1 } });
+    t.timers.length = 0;
+    t.v().sendBuy();
+    expect(t.get().screen).toBe('loopy');
+    expect(t.timers).not.toContain(2200);
+    expect(t.get().deals.r1.stage).toBe('sent');
+  });
+
+  it('renders Discover, Loopy, Studio, Settings and the tab bar with no sample people or claims', async () => {
+    const t = await signedIn(false, { cards: [realCard] });
+    const screens: [string, string, Partial<State>][] = [
+      ['@/screens/Discover', 'Discover', { screen: 'feed' }],
+      ['@/screens/LoopyInbox', 'LoopyInbox', { screen: 'loopy' }],
+      ['@/screens/Studio', 'Studio', { screen: 'studio' }],
+      ['@/screens/Settings', 'Settings', { screen: 'settings' }],
+      ['@/components/TabBar', 'TabBar', { screen: 'loopy' }],
+    ];
+    for (const [path, name, at] of screens) {
+      t.set(at);
+      const Comp = (await import(path))[name] as FunctionComponent<{ v: unknown }>;
+      const html = renderToStaticMarkup(createElement(Comp, { v: t.v() }));
+      for (const word of FAKE) expect(html, name + ' shows “' + word + '”').not.toContain(word);
+    }
+  });
+});
+
+describe('the judges’ demo with the demo sellers switched on', () => {
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://dev.example');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', 'pk');
+  });
+  afterEach(() => { vi.unstubAllEnvs(); sbCtx.client = null; });
+
+  it('keeps Leo’s offer, the badge, and the Leo and Nia rows', async () => {
+    sbCtx.client = db(true).client;
+    const t = await app({ screen: 'loopy' });
+    await t.api.syncAccount(t.get());
+    await t.api.loadListings();
+    await t.api.loadDeals();
+    expect(t.v()).toMatchObject({ lPop: true, hasOk: true, okTitle: 'Leo offered $20 for your bucket hat' });
+    expect(t.v().tabLoopy).toMatchObject({ hasBadge: true, badge: '1' });
+    expect(t.v().dealRows.map((r) => r.who)).toStrictEqual(['Leo T. · you’re selling', 'Nia B. · you bought · Nov 20']);
+  });
+
+  it('a Sample listing still gets the simulated reply; a real one does not', async () => {
+    sbCtx.client = db(true, { cards: [realCard] }).client;
+    const t = await app({ screen: 'item', item: 'bio', offer: 33, slot: 0, buyEdited: false, sheet: 'buy', free: { '1-12': 1 } });
+    await t.api.syncAccount(t.get());
+    await t.api.loadListings();
+    await t.api.restoreAccount(); // a verified email session, so Send goes straight out
+    t.v().sendBuy();
+    expect(t.get().screen).toBe('loopy');
+    expect(t.timers).toContain(2200);
+    t.timers.length = 0;
+    t.set({ screen: 'item', item: 'r1', offer: 38, sheet: 'buy' });
+    t.v().sendBuy();
+    expect(t.timers).not.toContain(2200);
   });
 });
