@@ -8,8 +8,9 @@ import { StoreProvider, useStore } from '@/lib/store';
 import { makeActions } from '@/lib/actions';
 import { view } from '@/lib/view';
 import {
-  currentProfileId, fallbackListing, loadDeals, loadFollows, loadListings, loadStudio, loopyDraft, resetPost, saveFollow, setApiListener, showLoopyDraft, shownLoopyDraft, syncAccount,
+  currentProfileId, fallbackListing, loadDeals, loadFollows, loadListings, loadStudio, loopyDraft, pendingFollows, resetPost, setApiListener, showLoopyDraft, shownLoopyDraft, syncAccount,
 } from '@/lib/api';
+import { mergeFollows } from '@/lib/followQueue';
 import type { State } from '@/lib/state';
 import { TabBar } from '@/components/TabBar';
 import { Toast } from '@/components/Toast';
@@ -137,13 +138,12 @@ function Phone() {
         void loadStudio();
         const deals = await loadDeals();
         if (deals) set((s) => ({ deals: { ...deals, ...s.deals } }));
-        // Follows made before the profile existed were kept only on screen; save them now, then
-        // show the saved ones together with them.
+        // Taps made before the profile existed were written by the sync above (saveFollow queues them);
+        // show the saved follows, with any tap still on its way on top, so neither a Follow nor an
+        // Unfollow made during this load is undone on screen.
         const saved = await loadFollows();
         if (!saved) return;
-        const unsaved = get().following.filter((m) => saved.indexOf(m) < 0);
-        for (const m of unsaved) saveFollow(m, true);
-        set({ following: saved.concat(unsaved) });
+        set({ following: mergeFollows(saved, pendingFollows()) });
       });
     }, 800);
     return () => clearTimeout(t);

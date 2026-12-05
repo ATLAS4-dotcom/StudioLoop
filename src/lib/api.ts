@@ -12,6 +12,8 @@ import { browserSupabase } from './supabase/client';
 import { backendConfigured } from './supabase/configured';
 import { firstPhotoPaths, needsResign, renumber, SIGNED_URL_SECONDS } from './algo/photos';
 import { checkCodeWith, ensureSession, sendCodeWith, sessionEmailWith, syncAccountWith, type CodeSent } from './account';
+import { createFollowQueue, type FollowProfile } from './followQueue';
+import { resolveProfileId, writeFollow } from './follows';
 import { stateFromAccount, type AccountState, type SavedAccount } from './algo/account';
 
 // ---------- Discover listings (T9) ----------
@@ -159,23 +161,55 @@ export async function loadFollows(): Promise<string[] | null> {
   return (r.data as { maker_id: string }[]).map((x) => x.maker_id);
 }
 
+/** Shown when a Follow or Unfollow could not be saved after one retry; the button flips back with it. */
+export const FOLLOW_FAILED_TOAST = 'Couldn’t save. Try again.';
+
+// Every tap goes through this queue, so none is dropped without a word: it waits for a profile, retries
+// once, and otherwise flips the button back with FOLLOW_FAILED_TOAST (followQueue.ts).
+const followQueue = createFollowQueue({ resolveProfile: followProfile, write: writeOwnFollow, onFail: followFailed });
+
+// Who to write as. The cached profileId is only a shortcut: when it is missing (before the first sync,
+// or after a reload or hot reload reset this module), the profile is read from the session instead.
+async function followProfile(): Promise<FollowProfile> {
+  if (profileId) return { id: profileId };
+  const sb = browserSupabase();
+  if (!sb) return 'none';
+  const id = await resolveProfileId(sb);
+  if (id) return { id };
+  // No profile row yet: the first account sync creates it, and calls followQueue.run() when it ends.
+  return syncedOnce && !syncsRunning ? 'none' : 'wait';
+}
+
+async function writeOwnFollow(me: string, makerId: string, on: boolean): Promise<string | null> {
+  const sb = browserSupabase();
+  return sb ? writeFollow(sb, me, makerId, on) : 'no_backend';
+}
+
+function followFailed(makerId: string, on: boolean): void {
+  const now = listener ? listener.get().following : null;
+  if (now && listener?.set) {
+    const shown = now.indexOf(makerId) >= 0;
+    if (on && shown) listener.set({ following: now.filter((m) => m !== makerId) });
+    if (!on && !shown) listener.set({ following: now.concat([makerId]) });
+  }
+  listener?.toast(FOLLOW_FAILED_TOAST);
+}
+
 /**
- * Follows or unfollows a maker (the Follow buttons). Runs in the background: the button has already
- * changed, and a failure only means the choice is not kept after a reload.
+ * Follows or unfollows a maker (the Follow buttons). The button has already changed; this saves the tap
+ * in the background, or flips the button back and says so (see the queue above).
  * @param makerId The maker's profile id.
  * @param on true to follow, false to unfollow.
+ * @returns A promise that settles when the tap was saved or reported (tests wait on it; the app doesn't).
  */
-export function saveFollow(makerId: string, on: boolean): void {
-  const sb = browserSupabase();
-  if (!sb || !profileId) return;
-  const me = profileId;
-  const write = on
-    ? sb.from('follows').insert({ follower_id: me, maker_id: makerId })
-    : sb.from('follows').delete().eq('follower_id', me).eq('maker_id', makerId);
-  void Promise.resolve(write).then(function (r) {
-    // 23505: already following (a second tab, or a tap before the first save came back). Nothing to do.
-    if (r.error && r.error.code !== '23505') console.warn('StudioLoop: follow not saved (' + (r.error.code || 'unknown') + ').');
-  });
+export function saveFollow(makerId: string, on: boolean): Promise<void> {
+  if (!browserSupabase()) return Promise.resolve();
+  return followQueue.save(makerId, on);
+}
+
+/** Taps not saved yet, as [makerId, on], so App.tsx can show them on top of the follows it loaded. */
+export function pendingFollows(): [string, boolean][] {
+  return followQueue.pending();
 }
 
 /**
@@ -429,6 +463,10 @@ function setStudioStatus(status: Exclude<StudioStatus, 'demo'>): void {
 // The signed-in user's profile id, once the first sync has finished. Browser only.
 let profileId: string | null = null;
 let syncChain: Promise<void> = Promise.resolve();
+// Whether an account sync has finished since sign-in, and how many are queued or running. A follow tap
+// with no profile waits while a sync may still create one, and fails once none is coming (followProfile).
+let syncedOnce = false;
+let syncsRunning = 0;
 
 /** The signed-in user's profile id once the first account sync has finished, else null. */
 export function currentProfileId(): string | null {
@@ -439,22 +477,34 @@ export function currentProfileId(): string | null {
  * Saves the profile and free times to Supabase (App.tsx calls it, debounced, after sign-in and edits).
  * Calls are queued so two quick edits never sign in twice or race each other. Failures are logged and
  * swallowed: the app keeps working on local state (Demo mode).
+ * Follow taps made while there was no profile yet are written at the end of the same save, so a caller
+ * that awaits it (App.tsx, before loading follows) reads them back.
  * @param st The current app state.
- * @returns A promise that settles when this save has finished.
+ * @returns A promise that settles when this save, and the follow taps it unblocked, have finished.
  */
 export function syncAccount(st: State): Promise<void> {
   const queuedIn = signOuts;
+  syncsRunning += 1;
   syncChain = syncChain.then(async function () {
-    const sb = browserSupabase();
-    if (!sb) return;
-    // A save queued just before Sign out must not start a new anonymous account with the old answers.
-    if (queuedIn !== signOuts) return;
     try {
-      const uid = await ensureSession(sb);
-      profileId = await syncAccountWith(sb, uid, st);
-    } catch (e) {
-      console.warn('StudioLoop: account sync failed; continuing on local data.', e instanceof Error ? e.message : e);
+      const sb = browserSupabase();
+      if (!sb) return;
+      // A save queued just before Sign out must not start a new anonymous account with the old answers.
+      if (queuedIn !== signOuts) return;
+      try {
+        const uid = await ensureSession(sb);
+        profileId = await syncAccountWith(sb, uid, st);
+      } catch (e) {
+        console.warn('StudioLoop: account sync failed; continuing on local data.', e instanceof Error ? e.message : e);
+      }
+      syncedOnce = true;
+    } finally {
+      syncsRunning -= 1;
     }
+    // Waiting taps go out now. If this sync ended with no profile and no other sync is queued, they can't
+    // be saved, and followProfile() says so, which reports them.
+    if (queuedIn !== signOuts) return;
+    await followQueue.run();
   });
   return syncChain;
 }
@@ -616,6 +666,8 @@ export async function signOutAccount(): Promise<void> {
 // Drops the caches that belong to one account. The next account sync fills them again.
 function forgetAccount(): void {
   profileId = null;
+  syncedOnce = false;
+  followQueue.drop();
   studioStatus = 'loading';
   studioWorks = [];
   studioRating = null;
