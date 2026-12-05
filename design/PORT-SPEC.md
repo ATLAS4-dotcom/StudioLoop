@@ -17,6 +17,8 @@ The prototype is one state machine: a single `state` object, a `screen` field th
 | Each `<sc-if value="{{ shX }}">` sheet | one component in `src/sheets/` |
 | Repeated pieces (tab bar, toast, listing card, deal row, stepper, switch) | `src/components/` |
 
+**State shape notes.** `initialState()` matches `fresh()` field for field. One exception is typed but not initialized: `makerFrom?: 'feed' | 'item'`. The prototype sets it in `openMaker` and in the "follows" row handlers, but it is not in `fresh()`, so `initialState()` leaves it unset too.
+
 **One route for now.** `src/app/page.tsx` renders the shell and switches on `state.screen`, exactly like the prototype. Do not split into `/discover`, `/loopy` and `/studio` routes in this phase. Real URLs come in a later phase, once the port matches.
 
 **Backend seam.** Every read or write of app data goes through `src/lib/api.ts` (for example `getListings()`, `sendOffer()`, `publishListing()`, `getDeals()`). In this phase those functions return mock data from `mock.ts`, and the simulated replies (counter-offers, "Leo accepted" and so on) live in `src/lib/sim.ts`. Later, Supabase and the Claude API replace the insides of `api.ts`, and nothing in `screens/` changes.

@@ -1,0 +1,22 @@
+/* App shell overrides for the port. studioloop.css is never edited (see CLAUDE.md); overrides live here. */
+
+/* The prototype's only base style: its <style> block starts with body{margin:0}.
+   Replaces the create-next-app globals.css, whose * { margin:0; padding:0 } reset would change the prototype's look. */
+body {
+  margin: 0;
+}
+
+/* Fill the viewport instead of drawing the prototype's 390×844 phone frame.
+   The selector has to outweigh `.p0 .phone{height:868px}` in studioloop.css.
+   box-shadow is the frame's drop shadow, so it goes with the frame.
+   .scroll keeps its top:44px offset from studioloop.css: the 9:41 status bar is not rendered,
+   but content stays where the reference PNGs have it. */
+.sl.p0 .phone.app-phone {
+  width: 100%;
+  max-width: 430px;
+  height: 100dvh;
+  margin: 0 auto;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}

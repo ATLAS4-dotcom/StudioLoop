@@ -1,0 +1,66 @@
+// App state. initialState() is a field-for-field port of fresh() in design/Final-P0.dc.html.
+// Do not add, remove or rename fields without updating design/PORT-SPEC.md.
+
+import type { IconKey, Kind } from './mock';
+
+export type Screen =
+  | 'welcome' | 'create' | 'verify' | 'about' | 'why' | 'interests' | 'free' | 'notify' | 'login'
+  | 'feed' | 'item' | 'maker' | 'loopy' | 'deal' | 'ticket'
+  | 'studio' | 'post1' | 'post2' | 'post3' | 'posted' | 'manage' | 'settings';
+
+export type SheetKey = '' | 'buy' | 'ask' | 'custom' | 'report' | 'photo' | 'rate';
+
+export type DataState = 'populated' | 'empty' | 'loading' | 'error';
+
+export type Slot = { key?: string; when: string; where: string };
+
+export type DealStage = 'sent' | 'counter' | 'accepted' | 'booked' | 'done';
+
+export type Deal = {
+  stage: DealStage;
+  offer: number;
+  msg?: string;
+  slots?: Slot[];
+  slot?: number;
+  counter?: number;
+  price?: number;
+  counterSeen?: boolean;
+  rating?: number;
+};
+
+export type Posted = { id: string; k: Kind; t: string; cat: string; p: number; tile: string; ic: IconKey };
+
+export type Mg = { price: number; mto: boolean; paused: boolean; sold: boolean };
+
+export type State = {
+  screen: Screen; prev: Screen; ds: DataState; sheet: SheetKey; toast: string; signed: boolean;
+  college: string; email: string; pw: string; pw2: string; emailErr: boolean; code: string; codeErr: boolean; codeOk: boolean; resent: boolean;
+  first: string; last: string; major: string; nameErr: boolean; why: string[]; interests: string[];
+  free: Record<string, number | boolean>; freeMode: 'onb' | 'edit'; notif: { deals: boolean; books: boolean; makers: boolean };
+  loginPw: string; loginErr: string; forgot: boolean;
+  q: string; chip: string; watching: string[]; item: string; following: string[];
+  deals: Record<string, Deal>; buyMsg: string; buyEdited: boolean; offer: number; slot: number; askMsg: string; askQ: number; cWhat: string; cBudget: number; cBy: string;
+  photo: string; photoErr: string; leo: 'offer' | 'replied' | 'booked'; kim: 'none' | 'request' | 'booked'; scamShown: boolean; reason: number; block: boolean; blocked: number; reported: boolean; offCampusSent: boolean;
+  rating: number; rateTags: string[]; rateFor: string; resched: boolean;
+  stTab: 'listings' | 'sold' | 'lent'; photos: number; ptype: Kind; dstep: number; dTitle: string; dDesc: string; dPrice: number; posted: Posted[]; lastTitle: string; shared: boolean;
+  mgId: string; mg: Record<string, Mg>;
+  done: Record<string, boolean>;
+  // Not in fresh(): the prototype sets it in openMaker and in the "follows" row handlers.
+  // Typed here only; initialState() leaves it unset, exactly like the prototype.
+  makerFrom?: 'feed' | 'item';
+};
+
+export function initialState(): State {
+  return { screen: 'welcome', prev: 'feed', ds: 'populated', sheet: '', toast: '', signed: false,
+    college: 'BMCC', email: 'jasmine.rivera31@login.cuny.edu', pw: '', pw2: '', emailErr: false, code: '', codeErr: false, codeOk: false, resent: false,
+    first: 'Jasmine', last: 'Rivera', major: 'Biology (BIO)', nameErr: false, why: ['buy', 'sell', 'makers'], interests: ['Crochet', 'Textbooks'],
+    free: { '1-12': 1, '2-12': 1, '1-13': 1, '2-13': 1, '2-14': 1, '3-14': 1, '3-15': 1 }, freeMode: 'onb', notif: { deals: true, books: true, makers: false },
+    loginPw: '', loginErr: '', forgot: false,
+    q: '', chip: 'all', watching: [], item: 'bio', following: ['maya'],
+    deals: {}, buyMsg: '', buyEdited: false, offer: 33, slot: 0, askMsg: '', askQ: 0, cWhat: 'Same pearl earrings in silver, for my sister’s birthday', cBudget: 18, cBy: 'Fri, Dec 11',
+    photo: '', photoErr: '', leo: 'offer', kim: 'none', scamShown: false, reason: 0, block: true, blocked: 0, reported: false, offCampusSent: false,
+    rating: 0, rateTags: ['On time'], rateFor: '', resched: false,
+    stTab: 'listings', photos: 0, ptype: 'diy', dstep: 0, dTitle: '', dDesc: '', dPrice: 0, posted: [], lastTitle: '', shared: false,
+    mgId: 'hat', mg: { hat: { price: 24, mto: true, paused: false, sold: false }, tote: { price: 28, mto: false, paused: false, sold: false }, plant: { price: 18, mto: false, paused: false, sold: true } },
+    done: {} };
+}
