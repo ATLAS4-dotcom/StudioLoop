@@ -80,6 +80,25 @@ export const DealRequest = z.object({
 });
 export type DealRequest = z.infer<typeof DealRequest>;
 
+// ---------- One step of a deal (B2: /api/deals/action) ----------
+
+export const DEAL_ACTIONS = ['counter', 'accept', 'accept_counter', 'keep_offer', 'decline', 'cancel', 'confirm', 'rate'] as const;
+export type DealAction = (typeof DEAL_ACTIONS)[number];
+export const RATE_TAGS = ['On time', 'As described', 'Friendly'] as const;
+
+export const DealActionRequest = z.object({
+  deal_id: z.uuid(),
+  action: z.enum(DEAL_ACTIONS),
+  // The seller's counter; the database checks it lies between the offer and the asking price.
+  price: dollars.optional(),
+  // The seller's reply (Loopy's draft, edited or not). Safety checks it before anyone sees it.
+  message: z.string().trim().min(1).max(1000).optional(),
+  stars: z.number().int().min(1).max(5).optional(),
+  tags: z.array(z.enum(RATE_TAGS)).max(RATE_TAGS.length).optional(),
+}).refine((r) => r.action !== 'counter' || r.price !== undefined, { message: 'counter needs a price', path: ['price'] })
+  .refine((r) => r.action !== 'rate' || r.stars !== undefined, { message: 'rate needs stars', path: ['stars'] });
+export type DealActionRequest = z.infer<typeof DealActionRequest>;
+
 // ---------- Publishing a listing (Safety runs on the server first) ----------
 
 export const ICONS = ['book', 'gem', 'bag', 'calc', 'hat', 'plant', 'fridge', 'lib', 'store', 'lamp'] as const;
