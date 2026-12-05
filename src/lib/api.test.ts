@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./supabase/client', () => ({ browserSupabase: () => ({}) }));
 
-import { dealOutcome, getDraft, HELD_TOAST, listingFlag, loopyDraft, loopyNote, requestDraft, resetPost, sendOffer, setApiListener, showLoopyDraft } from './api';
+import { dealOutcome, getDraft, HELD_TOAST, listingFlag, loopyDraft, loopyNote, pickPostPhoto, postPhotoUrl, requestDraft, resetPost, sendOffer, setApiListener, showLoopyDraft } from './api';
 import { DRAFTS } from './mock';
 import { initialState } from './state';
 
@@ -103,6 +103,45 @@ describe('loopyDraft (buy sheet)', () => {
     fetchMock.mockResolvedValueOnce(reply({ source: 'fallback', message: null, offer: 14, slot_key: null })).mockRejectedValueOnce(new Error('offline'));
     expect(await loopyDraft('eng', 14)).toBeNull();
     expect(await loopyDraft('ear', 15)).toBeNull();
+  });
+});
+
+describe('pickPostPhoto / postPhotoUrl (photo slots)', () => {
+  let n = 0;
+  const photo = (type = 'image/jpeg') => new File(['x'], 'p.jpg', { type });
+  const withPhotos = (photos: number) => setApiListener({ get: () => ({ ...initialState(), photos }), rerender, toast });
+  beforeEach(() => {
+    n = 0;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:test/' + ++n);
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {}); // the upload itself fails here: no Supabase client
+  });
+  afterEach(() => { resetPost(); vi.restoreAllMocks(); });
+
+  it('shows the chosen file in the slot it filled, and rerenders', () => {
+    withPhotos(1);
+    pickPostPhoto(0, photo());
+    expect(postPhotoUrl(0)).toBe('blob:test/1');
+    expect(rerender).toHaveBeenCalled();
+  });
+
+  it('puts a file picked from a later empty slot in the slot that just filled (slots fill in order)', () => {
+    withPhotos(1);
+    pickPostPhoto(2, photo());
+    expect(postPhotoUrl(0)).toBe('blob:test/1');
+    expect(postPhotoUrl(2)).toBe('');
+  });
+
+  it('replaces a slot’s photo, ignores non-images, and forgets everything on resetPost', () => {
+    withPhotos(2);
+    pickPostPhoto(1, photo());
+    pickPostPhoto(1, photo());
+    expect(postPhotoUrl(1)).toBe('blob:test/2');
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test/1');
+    pickPostPhoto(0, photo('application/pdf'));
+    expect(postPhotoUrl(0)).toBe('');
+    resetPost();
+    expect(postPhotoUrl(1)).toBe('');
   });
 });
 

@@ -14,7 +14,7 @@ If this file and the prototype disagree, the prototype wins. If something is unc
 
 The UI port (slices 0–5) is done and frozen. The UI rules below still apply to every screen, sheet, class and string. Backend work goes only through the seams listed in PORT-SPEC.md §6: `src/lib/api.ts`, `src/lib/sim.ts`, `src/lib/actions.ts`, effects in `src/app/App.tsx`, `src/lib/supabase/`, `src/server/`, `src/app/api/`, `supabase/`, `scripts/`.
 
-Approved exceptions to the frozen UI (nothing else): an invisible file input over each photo slot in `PostPhotos.tsx` (copied from the profile photo input); three lines in `view.ts` (`dType = getDraft(…)`, `bannedHit = listingFlag(…)`, `loopyNote: …`); one line under “Loopy drafted this” in `BuySheet.tsx` (class `meta`, built from Loopy's tool results, only when Claude drafted the message); a shell-level "Demo mode" pill; one toast, “Loopy held this message: it breaks the Safety rules.”
+Approved exceptions to the frozen UI (nothing else): an invisible file input over each photo slot in `PostPhotos.tsx` (copied from the profile photo input); four lines in `view.ts` (`dType = getDraft(…)`, `bannedHit = listingFlag(…)`, `loopyNote: …`, and the `photoSlots` style showing the chosen file cover-fit, placeholder only when no file was chosen); one line under “Loopy drafted this” in `BuySheet.tsx` (class `meta`, built from Loopy's tool results, only when Claude drafted the message); a shell-level "Demo mode" pill; one toast, “Loopy held this message: it breaks the Safety rules.”
 
 ### Never
 - Never restyle, rename classes, or "improve" layout, spacing, colors or copy.

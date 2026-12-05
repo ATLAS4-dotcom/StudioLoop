@@ -187,10 +187,14 @@ const MAX_EDGE = 1092; // px on the long edge: about 1,500 image tokens per phot
 type DraftReply = { source: string; kind: Kind; draft: Draft };
 
 let postPhotos: (Promise<string | null> | undefined)[] = [];
+// Local previews (object URLs) of the chosen files, by slot: shown at once, before the upload ends.
+let postPreviews: (string | undefined)[] = [];
 let drafted: { kind: Kind; draft: Draft } | null = null;
 
-/** Forgets the photos and draft of the previous post. App.tsx calls it when Add photos opens empty. */
+/** Forgets the photos, previews and draft of the previous post. App.tsx calls it when Add photos opens empty. */
 export function resetPost(): void {
+  postPreviews.forEach((url) => { if (url) URL.revokeObjectURL(url); });
+  postPreviews = [];
   postPhotos = [];
   drafted = null;
 }
@@ -203,7 +207,28 @@ export function resetPost(): void {
  */
 export function pickPostPhoto(slot: number, file: File): void {
   if (!/^image\//.test(file.type) || slot < 0 || slot > 2) return;
-  postPhotos[slot] = uploadPhoto(slot, file);
+  const target = filledSlot(slot);
+  postPhotos[target] = uploadPhoto(target, file);
+  const old = postPreviews[target];
+  if (old) URL.revokeObjectURL(old);
+  postPreviews[target] = URL.createObjectURL(file);
+  if (listener) listener.rerender();
+}
+
+/**
+ * The local preview of the photo chosen for a slot (view.ts shows it as the slot's background).
+ * @param slot The slot index, 0–2.
+ * @returns An object URL, or "" when no file was chosen for it (the prototype's placeholder shows).
+ */
+export function postPhotoUrl(slot: number): string {
+  return postPreviews[slot] || '';
+}
+
+// The slot a chosen file belongs to. The prototype fills slots in order: tapping any empty slot fills
+// the next one (photos + 1), so a file picked from a later empty slot goes to the slot that just filled.
+function filledSlot(slot: number): number {
+  const filled = listener ? listener.get().photos : slot + 1;
+  return Math.max(0, Math.min(slot, filled - 1));
 }
 
 async function uploadPhoto(slot: number, file: File): Promise<string | null> {
