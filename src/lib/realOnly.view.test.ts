@@ -246,3 +246,48 @@ describe('the judges’ demo with the demo sellers switched on', () => {
     expect(t.timers).not.toContain(2200);
   });
 });
+
+describe('the post flow with the demo sellers switched off', () => {
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://dev.example');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', 'pk');
+  });
+  afterEach(() => { vi.unstubAllEnvs(); sbCtx.client = null; });
+
+  async function reviewing(on: boolean) {
+    sbCtx.client = db(on).client;
+    const t = await app({ screen: 'post2', ptype: 'diy', photos: 1 });
+    await t.api.loadListings();
+    // No Claude draft (no uploaded photo here): the review screen opens with the fallback.
+    const d = t.api.getDraft('diy');
+    t.set({ screen: 'post3', dTitle: d.t, dDesc: d.d, dPrice: d.p });
+    return t;
+  }
+
+  it('a failed draft is blank with an honest line, and Publish waits for a title', async () => {
+    const t = await reviewing(false);
+    expect(t.v()).toMatchObject({ dTitle: '', dDesc: '', dWhy: 'Loopy couldn’t draft this one. Write the title and description yourself.', titleMissing: true });
+    t.v().publish();
+    expect(t.get().screen).toBe('post3');
+    t.set({ dTitle: 'Clay mug' });
+    expect(t.v().titleMissing).toBe(false);
+  });
+
+  it('claims no photo check: the Safety line and the drafting step say only what runs', async () => {
+    const t = await reviewing(false);
+    expect(t.v().safetyLine).toBe('✓ Allowed item · ✓ Meetups at BMCC spots only');
+    expect(t.v().draftSteps[1].text).toBe('Checking the rules (Safety)');
+    for (const [path, name, at] of [['@/screens/PostReview', 'PostReview', { screen: 'post3' }], ['@/screens/PostDrafting', 'PostDrafting', { screen: 'post2' }]] as [string, string, Partial<State>][]) {
+      t.set(at);
+      const Comp = (await import(path))[name] as FunctionComponent<{ v: unknown }>;
+      const html = renderToStaticMarkup(createElement(Comp, { v: t.v() }));
+      for (const word of FAKE) expect(html, name + ' shows “' + word + '”').not.toContain(word);
+    }
+  });
+
+  it('switched on, the review screen is the prototype’s', async () => {
+    const t = await reviewing(true);
+    expect(t.v()).toMatchObject({ dTitle: 'Crochet bucket hat, sage green', titleMissing: false, safetyLine: '✓ Photos not found online · ✓ Allowed item · ✓ Meetups at BMCC spots only' });
+    expect(t.v().draftSteps[1].text).toBe('Checking photos online (Safety)');
+  });
+});

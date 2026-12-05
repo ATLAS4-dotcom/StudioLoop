@@ -170,6 +170,9 @@ export function view(st: State, a: Actions) {
   // T3: the seller's price is free within $1–$500; outside Loopy's fair range only a note says so.
   const dNote = priceNote(st.dPrice, dType.lo, dType.hi);
   const bannedHit = listingFlag(st.dTitle, st.dDesc);
+  // With a backend a listing needs a title (the server rejects an empty one), and with the demo sellers
+  // off a failed draft starts blank, so Publish waits for one.
+  const titleMissing = real && !(st.dTitle || '').trim();
   const photoFlag = ds === 'error' && sc === 'post3';
   const star =function (n: number) { const on = st.rating >= n; return { on: tf(st.rating === n), aria: n + (n === 1 ? ' star' : ' stars'), fg: on ? 'var(--star-on-ink)' : 'var(--muted-2)', bg: on ? 'var(--star-on)' : 'var(--surface)', pick: function () { set({ rating: n }); } }; };
   const mkTab = function (k: 'feed' | 'loopy' | 'studio') { const map: Partial<Record<Screen, string>> = { feed: 'feed', item: 'feed', maker: 'feed', loopy: 'loopy', deal: 'loopy', ticket: 'loopy', studio: 'studio', post1: 'studio', post2: 'studio', post3: 'studio', posted: 'studio', manage: 'studio', settings: 'studio', free: 'studio' }; const b = k === 'loopy' && pendingN > 0; return { cur: (map[sc] === k ? 'page' : 'false') as 'page' | 'false', hasBadge: b, badge: String(pendingN), badgeAria: pendingN + ' waiting for your OK', go: function () { set({ screen: k, sheet: '' }); } }; };
@@ -293,16 +296,18 @@ export function view(st: State, a: Actions) {
     photoCount: st.photos === 0 ? 'Add at least 1 photo. 3 gives Loopy the best draft.' : st.photos + ' of 3 photos added',
     ptypes: ([['DIY Product', 'diy'], ['Used item', 'used'], ['Textbook', 'book']] as [string, Kind][]).map(function (t) { return { label: t[0], on: tf(st.ptype === t[1]), pick: function () { set({ ptype: t[1] }); } }; }),
     noPhotos: st.photos === 0, draft: function () { set({ screen: 'post2', dstep: 0 }); a.runDraft(); },
-    draftSteps: ['Reading your photos', 'Checking photos online (Safety)', 'Pricing from similar CUNY sales', 'Writing title and description'].map(function (t, n) { const dn = st.dstep > n, run = st.dstep === n; return { text: t, bg: dn ? C.OK : (run ? C.ACC : C.S2), fg: dn || run ? 'var(--on-accent)' : C.MUT, mark: dn ? '✓' : (run ? '…' : String(n + 1)) }; }),
+    // Real-only mode: nothing checks whether photos appear online, so with the demo sellers off neither the
+    // drafting step nor the review's Safety line claims it.
+    draftSteps: ['Reading your photos', demoOn ? 'Checking photos online (Safety)' : 'Checking the rules (Safety)', 'Pricing from similar CUNY sales', 'Writing title and description'].map(function (t, n) { const dn = st.dstep > n, run = st.dstep === n; return { text: t, bg: dn ? C.OK : (run ? C.ACC : C.S2), fg: dn || run ? 'var(--on-accent)' : C.MUT, mark: dn ? '✓' : (run ? '…' : String(n + 1)) }; }),
     backPhotos: function () { set({ screen: 'post1', ds: 'populated', photos: Math.max(1, st.photos - 1) }); },
-    photoFlag: photoFlag, noPhotoFlag: !photoFlag, banned: !!bannedHit, bannedWord: bannedHit ? bannedHit[0] : '', clean: !photoFlag && !bannedHit,
+    photoFlag: photoFlag, noPhotoFlag: !photoFlag, titleMissing: titleMissing, safetyLine: (demoOn ? '✓ Photos not found online · ' : '') + '✓ Allowed item · ✓ Meetups at BMCC spots only', banned: !!bannedHit, bannedWord: bannedHit ? bannedHit[0] : '', clean: !photoFlag && !bannedHit,
     dTitle: st.dTitle, setTitle: function (e: ValEvent) { const v = e.target.value; set({ dTitle: v }); if (BANNED.test(v)) { a.mark('safety'); } },
     dDesc: st.dDesc, setDesc: function (e: ValEvent) { set({ dDesc: e.target.value }); },
     dKind: KL[st.ptype], dKindBg: KB[st.ptype], dCat: dType.cat, dRange: '$' + dType.lo + '–$' + dType.hi, dWhy: dType.why,
     dPrice: st.dPrice ? String(st.dPrice) : '', dPriceWidth: Math.max(1, String(st.dPrice || '').length) + 'ch', dPriceNote: dNote.text, dPriceErr: dNote.error,
     setPrice: function (e: { target: { value: string } }) { const p = parsePrice(e.target.value); if (p !== null) { set({ dPrice: p }); } },
     priceDown: function () { set({ dPrice: stepPrice(st.dPrice, -1) }); }, priceUp: function () { set({ dPrice: stepPrice(st.dPrice, 1) }); },
-    publish: function () { if (bannedHit || dNote.error) { return; } if (real && !hasPostPhoto()) { a.say(NO_PHOTO_TOAST); set({ screen: 'post1' }); return; } if (!hasVerifiedEmail()) { a.requireEmail('publish'); return; } const id = 'p' + (st.posted.length + 1); const m = Object.assign({}, st.mg); m[id] = { price: st.dPrice, mto: st.ptype === 'diy', paused: false, sold: false }; const listing = publishListing({ id: id, k: st.ptype, t: st.dTitle, cat: dType.cat, p: st.dPrice, tile: dType.tile, ic: dType.ic }); set({ posted: [listing].concat(st.posted), mg: m, lastTitle: st.dTitle, screen: 'posted' }); a.mark('post'); },
+    publish: function () { if (bannedHit || dNote.error || titleMissing) { return; } if (real && !hasPostPhoto()) { a.say(NO_PHOTO_TOAST); set({ screen: 'post1' }); return; } if (!hasVerifiedEmail()) { a.requireEmail('publish'); return; } const id = 'p' + (st.posted.length + 1); const m = Object.assign({}, st.mg); m[id] = { price: st.dPrice, mto: st.ptype === 'diy', paused: false, sold: false }; const listing = publishListing({ id: id, k: st.ptype, t: st.dTitle, cat: dType.cat, p: st.dPrice, tile: dType.tile, ic: dType.ic }); set({ posted: [listing].concat(st.posted), mg: m, lastTitle: st.dTitle, screen: 'posted' }); a.mark('post'); },
     lastTitle: st.lastTitle, postedHeading: postedHeld ? 'Sent to Safety review. It goes live once approved.' : 'Live in Discover.',
     postedSub: postedHeld ? 'Loopy tells you when Safety approves it.' : '“' + st.lastTitle + '” is in classmates’ feeds now. Loopy tells you when someone wants it.',
     mg: { title: mw.t, tile: mw.tile, icon: ICON[mw.ic], photo: photoFor(mw.id), kind: KL[mw.k], kindBg: KB[mw.k], views: String(mw.views), saves: String(mw.saves), deals: String(mw.deals), price: String(mm.price), mto: tf(mm.mto), paused: tf(mm.paused), status: mm.sold ? 'Sold' : (mm.paused ? 'Paused' : 'Live'), cls: mm.sold ? 'p-info' : (mm.paused ? 'p-wait' : 'p-ok') },

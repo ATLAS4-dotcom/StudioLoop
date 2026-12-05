@@ -1109,13 +1109,20 @@ export async function requestDraft(kind: Kind): Promise<{ kind: Kind; draft: Dra
   return drafted;
 }
 
+/** The line under the price when Loopy has no draft for a post, with the demo sellers switched off. */
+export const NO_DRAFT_WHY = 'Loopy couldn’t draft this one. Write the title and description yourself.';
+
 /**
  * The draft the review screen shows (view.ts: dType = getDraft(st.ptype), an approved exception).
  * @param kind The listing kind in state.
- * @returns Claude's draft for this post when it exists for this kind, otherwise the prototype's sample.
+ * @returns Claude's draft for this post when it exists for this kind. Otherwise the prototype's sample
+ *   while the demo sellers are on; with them off, a blank title and description and NO_DRAFT_WHY, so a
+ *   real student's photo is never described as someone else's sample item, with sample sales behind it.
  */
 export function getDraft(kind: Kind): Draft {
-  return drafted && drafted.kind === kind ? drafted.draft : DRAFTS[kind] || DRAFTS.diy;
+  if (drafted && drafted.kind === kind) return drafted.draft;
+  const sample = DRAFTS[kind] || DRAFTS.diy;
+  return demoSellersOn() ? sample : { ...sample, t: '', d: '', why: NO_DRAFT_WHY };
 }
 
 // ---------- listing photos on cards (T1) ----------
