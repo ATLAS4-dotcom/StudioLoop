@@ -122,5 +122,6 @@ The CSS assumes everything sits inside `.phone` inside `.sl.p0`. Render the app 
 - `npx supabase db push --remote`: apply new migrations to the linked project (dry-run first)
 - `npm run gen:seed`: regenerate `supabase/seed.sql`
 - `npm run test:live`: live RLS checks against the linked project
+- `npm run eval:safety`: live Safety eval (one Haiku call per case in `test/eval/safetyCases.ts`); writes `test/eval/safety-report.md`
 - `vercel deploy --prod --yes`: deploy to Vercel project `studioloop` (production: https://studioloop-rouge.vercel.app)
 - Test in Chrome DevTools device mode, iPhone 14 Pro (390 × 844).

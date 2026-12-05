@@ -81,8 +81,19 @@ export function groundPhrase(text: string, phrase: string): string {
  *   'allow' with source 'fallback' (the prototype's regex-only behaviour).
  */
 export async function classify(text: string, kind: SafetyKind, route: AiRoute): Promise<SafetyResult> {
-  const regex = bannedVerdict(text);
-  if (regex) return regex;
+  return bannedVerdict(text) ?? claudeVerdict(text, kind, route);
+}
+
+/**
+ * The Haiku 5.5 stage of classify() on its own, without the BANNED list in front of it.
+ * The routes always go through classify(); the Safety eval (npm run eval:safety) also calls this
+ * directly, to measure what the model adds over the word list.
+ * @param text The text to label.
+ * @param kind 'listing' or 'message'.
+ * @param route The calling route, for its deadline and log lines.
+ * @returns Claude's verdict after the same post-processing as classify(), or the fallback (allow).
+ */
+export async function claudeVerdict(text: string, kind: SafetyKind, route: AiRoute): Promise<SafetyResult> {
   const r = await runClaude<SafetyVerdict | null>({
     route,
     fallback: () => null,
