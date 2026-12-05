@@ -9,3 +9,13 @@ export function simOfferReply(a: Actions, buyItem: Item, off: number) {
   const id = buyItem.id;
   a.later(2200, function () { const d = a.get().deals[id]; if (d && d.stage === 'sent') { if (off < buyItem.price - 1) { a.setDeal(id, { stage: 'counter', counter: Math.min(buyItem.price, off + 1) }); a.say(buyItem.seller.split(' ')[0] + ' countered $' + Math.min(buyItem.price, off + 1) + '.'); } else { a.setDeal(id, { stage: 'accepted', price: off }); a.say(buyItem.seller.split(' ')[0] + ' accepted. Confirm the meetup.'); } } });
 }
+
+// keepOffer: 1.8 s after you keep your offer, the seller accepts it.
+export function simKeepOffer(a: Actions, id: string, offer: number) {
+  a.later(1800, function () { a.setDeal(id, { stage: 'accepted', price: offer }); a.say('They accepted $' + offer + '. Confirm the meetup.'); });
+}
+
+// sellerSend (Leo): 2 s after you approve Loopy's reply, Leo accepts $22.
+export function simLeoAccepts(a: Actions) {
+  a.later(2000, function () { a.set({ leo: 'booked' }); a.say('Leo accepted $22. Meetup Thu 2:30 PM at Fiterman.'); });
+}

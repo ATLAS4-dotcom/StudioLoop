@@ -1,0 +1,23 @@
+import { Fragment } from 'react';
+import type { View } from '@/lib/view';
+import { BackIcon, CheckIcon, ClockIcon, EyeIcon, FlagIcon, PinIcon, ShieldIcon, SparkleIcon } from '@/components/icons';
+
+// Port of <sc-if value="{{ sDeal }}"> in design/Final-P0.dc.html (buyer deals, Leo as seller, Maya's custom quote).
+// References: 23-deal-waiting.png, 24-deal-counter.png, 25-deal-accepted.png, 26-deal-safety.png, 32-deal-seller-reply.png.
+export function Deal({ v }: { v: View }) {
+  const dl = v.dl;
+  return (
+    <div style={{ minHeight: '100%', display: 'flex', flexDirection: 'column' }}><div className="screen" style={{ flex: 1, paddingBottom: v.dealPad }}>
+      <button type="button" className="link" onClick={v.toLoopy} style={{ color: 'var(--ink)' }}><BackIcon size={20} /> Loopy</button>
+      <div className="glass" style={{ padding: 16, display: 'flex', gap: 16, alignItems: 'center' }}><div className="thumb" style={{ backgroundColor: dl.tile, backgroundImage: dl.icon, backgroundRepeat: 'no-repeat', backgroundPosition: 'center', backgroundSize: 26 }}></div><div style={{ flex: 1 }}><div style={{ fontWeight: 700 }}>{dl.head}</div><div className="meta">{dl.sub}</div></div><span className={'pill ' + dl.cls}>{dl.status}</span></div>
+      <div className="sys"><ShieldIcon size={16} /> Safety screens every message</div>
+      {dl.msgs.map((m, i) => (<Fragment key={i}><div className={'bubble ' + m.cls}>{m.text}</div>{m.note && (<div className="meta" style={{ alignSelf: 'flex-end', marginTop: -8 }}>Drafted by Loopy · approved by you</div>)}</Fragment>))}
+      {dl.waiting && (<div className="sys"><ClockIcon size={16} /> Waiting for {dl.seller}. Loopy nudges after 24 h.</div>)}
+      {dl.scam && (<div className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8, border: '1.5px solid var(--danger)' }}><span className="pill p-danger" style={{ alignSelf: 'flex-start' }}><ShieldIcon size={16} /> Hidden by Safety</span><div className="meta" style={{ color: 'var(--ink)' }}>{v.scamText}</div><div className="row"><button type="button" className="ghost" style={{ flex: 1 }} onClick={v.showScam}><EyeIcon size={16} /> {v.scamShowLabel}</button><button type="button" className="ghost" style={{ flex: 1, color: 'var(--danger)' }} onClick={v.openReport}><FlagIcon size={16} /> Report</button></div></div>)}
+      {dl.offCampus && (<><div className="bubble them">Can we meet at my place in Queens instead? Easier for me.</div><div className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8, border: '1.5px solid var(--spot)' }}><span className="pill p-wait" style={{ alignSelf: 'flex-start' }}><ShieldIcon size={16} /> Safety</span><div className="meta" style={{ color: 'var(--ink)' }}>Meetups stay at BMCC spots. Off-campus meetups aren’t covered. Loopy drafted: “I can only meet on campus. The booked spot works for me.”</div><button type="button" className="ghost" onClick={v.sendOnCampus}>Send Loopy’s reply</button></div></>)}
+    </div>
+      {dl.counter && (<div className="sticky"><div className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 16, background: 'rgba(255,255,255,0.95)' }}><div className="between"><b>{dl.seller} countered {dl.counterPrice}</b><span className="pill p-ok"><CheckIcon size={16} /> Still fair</span></div><div className="meta">Loopy: inside the fair range ({dl.fair}){dl.storeNote}.</div><button type="button" className="btn" onClick={v.acceptCounter}>Accept {dl.counterPrice}</button><button type="button" className="link" onClick={v.keepOffer} style={{ alignSelf: 'center' }}>Keep my offer of {dl.offerLabel}</button></div></div>)}
+      {dl.accepted && (<div className="sticky"><div className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 16, background: 'rgba(255,255,255,0.95)' }}><div className="row" style={{ fontWeight: 700 }}><PinIcon size={20} /> {dl.slotWhen}</div><div className="meta">{dl.slotWhere} · you’re both free · daytime, staffed</div><button type="button" className="btn" onClick={v.confirmMeet}>Confirm meetup</button></div></div>)}
+      {dl.sellerDraft && (<div className="sticky"><div className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 16, background: 'rgba(255,255,255,0.95)' }}><span className="pill p-info" style={{ alignSelf: 'flex-start' }}><SparkleIcon size={14} /> {dl.draftLabel}</span><div className="sub" style={{ color: 'var(--ink)' }}>{dl.draftText}</div><div className="meta">{dl.draftNote}</div><button type="button" className="btn" onClick={v.sellerSend}>{dl.draftBtn}</button></div></div>)}</div>
+  );
+}

@@ -22,9 +22,14 @@ import { SignIn } from '@/screens/SignIn';
 import { Discover } from '@/screens/Discover';
 import { ItemDetail } from '@/screens/ItemDetail';
 import { MakerStudio } from '@/screens/MakerStudio';
+import { LoopyInbox } from '@/screens/LoopyInbox';
+import { Deal } from '@/screens/Deal';
+import { MeetupTicket } from '@/screens/MeetupTicket';
 import { BuySheet } from '@/sheets/BuySheet';
 import { AskSheet } from '@/sheets/AskSheet';
 import { CustomOrderSheet } from '@/sheets/CustomOrderSheet';
+import { ReportSheet } from '@/sheets/ReportSheet';
+import { RateSheet } from '@/sheets/RateSheet';
 
 function Phone() {
   const { state, get, set, later, clearTimers } = useStore();
@@ -55,12 +60,18 @@ function Phone() {
           {v.sFeed && <Discover v={v} />}
           {v.sItem && <ItemDetail v={v} />}
           {v.sMaker && <MakerStudio v={v} />}
+          {/* ===== LOOPY ===== */}
+          {v.sLoopy && <LoopyInbox v={v} />}
+          {v.sDeal && <Deal v={v} />}
+          {v.sTicket && <MeetupTicket v={v} />}
         </div>
         {v.showTabs && <TabBar v={v} />}
         {v.toastOn && <Toast v={v} />}
         {v.shBuy && <BuySheet v={v} />}
         {v.shAsk && <AskSheet v={v} />}
         {v.shCustom && <CustomOrderSheet v={v} />}
+        {v.shReport && <ReportSheet v={v} />}
+        {v.shRate && <RateSheet v={v} />}
       </div>
     </div>
   );
