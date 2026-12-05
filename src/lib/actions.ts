@@ -3,7 +3,7 @@
 
 import { DRAFTS, SELLER_FREE, type Item } from './mock';
 import { overlapSlots } from './algo/slots';
-import { getDraft, getListing, requestDraft, saveDeal, saveListing } from './api';
+import { getDraft, getListing, requestDraft, saveDeal, saveListing, studioMg } from './api';
 import { initialState, type Deal, type Mg, type Screen, type Slot, type State } from './state';
 import type { Store } from './store';
 
@@ -44,10 +44,12 @@ export function makeActions(store: Pick<Store, 'get' | 'set' | 'later' | 'clearT
     later(2600, function () { void pending.then(function (r) { if (get().screen === 'post2') { const k = r ? r.kind : get().ptype; const d = r ? r.draft : getDraft(k); set({ screen: 'post3', ptype: k, dTitle: d.t, dDesc: d.d, dPrice: d.p }); } }); });
   };
   // Backend: the Manage screen's changes to a listing you published are also saved (saveListing).
+  // A listing loaded from the database starts from its saved price and flags (studioMg), not the
+  // prototype's default, so the first edit never resets the price to $20.
   const patchMg = (p: Partial<Mg>) => {
-    set(function (s) { const m = Object.assign({}, s.mg); m[s.mgId] = Object.assign({}, m[s.mgId] || { price: 20, mto: false, paused: false, sold: false }, p); return { mg: m }; });
+    set(function (s) { const m = Object.assign({}, s.mg); m[s.mgId] = Object.assign({}, m[s.mgId] || studioMg(s.mgId) || { price: 20, mto: false, paused: false, sold: false }, p); return { mg: m }; });
     const now = get();
-    saveListing(now.mgId, Object.assign({ price: 20, mto: false, paused: false, sold: false }, now.mg[now.mgId], p));
+    saveListing(now.mgId, Object.assign({ price: 20, mto: false, paused: false, sold: false }, studioMg(now.mgId), now.mg[now.mgId], p));
   };
   const jump = (k: string) => {
     const base: Partial<State> = { signed: true, ds: 'populated', sheet: '', freeMode: 'edit' };

@@ -7,6 +7,7 @@ import { BANNED, DRAFTS, ITEMS, type Draft, type Item, type Kind } from './mock'
 import type { Deal, Mg, Posted, State } from './state';
 import type { DealRequest, ListingRequest } from './ai/schemas';
 import { dealPatchToRow, mgToListingRow, rowToDeal, rowToItem, type DealRow, type ListingCardRow } from './algo/rows';
+import { averageRating, dealCounts, rowToStudioWork, type StudioRow, type StudioWork } from './algo/studio';
 import { browserSupabase } from './supabase/client';
 import { ensureSession, syncAccountWith } from './account';
 
@@ -162,15 +163,90 @@ async function publishInBackground(listing: Posted, descr: string): Promise<void
  * Saves the Manage screen's changes to one of your listings (actions.patchMg calls it).
  * @param localId The listing's id in state (st.mgId).
  * @param m Its price, made-to-order, paused and sold flags after the change.
- * Only listings published this session have a row; the prototype's sample works are skipped.
+ * Listings published this session are found by their local id, the ones loadStudio() read by their
+ * database id; the prototype's sample works (no backend) have no row and are skipped.
  */
 export function saveListing(localId: string, m: Mg): void {
   const sb = browserSupabase();
-  const id = publishedIds[localId];
+  const id = publishedIds[localId] || (studioWorks.some((w) => w.id === localId) ? localId : undefined);
   if (!sb || !id) return;
   void sb.from('listings').update(mgToListingRow(m)).eq('id', id).then(function (r) {
     if (r.error) console.warn('StudioLoop: could not save the listing (' + r.error.code + '); continuing on local data.');
   });
+}
+
+// ---------- your Studio ----------
+// Studio shows only the signed-in user's own listings, deals on them and the ratings they received.
+// "demo": no backend configured, so the whole app is the prototype and Studio keeps its sample works.
+// "loading" until the first account sync has a profile; "error" when that or a read fails (the
+// prototype's "Your Studio didn't load" state, whose Try again calls retryStudio()).
+export type StudioStatus = 'demo' | 'loading' | 'error' | 'ready';
+const STUDIO_COLS = 'id, kind, title, price, tile, ic, status, mto';
+let studioStatus: Exclude<StudioStatus, 'demo'> = 'loading';
+let studioWorks: StudioWork[] = [];
+let studioRating: string | null = null;
+
+/**
+ * Your Studio as last loaded.
+ * @returns The status, your works (newest first, minus those published this session, which come from
+ *   st.posted) and your average rating (null: nobody has rated you yet).
+ */
+export function getStudio(): { status: StudioStatus; works: StudioWork[]; rating: string | null } {
+  if (!browserSupabase()) return { status: 'demo', works: [], rating: null };
+  const publishedNow = new Set(Object.values(publishedIds));
+  return { status: studioStatus, works: studioWorks.filter((w) => !publishedNow.has(w.id)), rating: studioRating };
+}
+
+/**
+ * The saved price and flags of one of your listings, for the Manage screen before any edit.
+ * @param id A database listing id.
+ * @returns Its Mg, or undefined when it isn't one of the listings loadStudio() read.
+ */
+export function studioMg(id: string): Mg | undefined {
+  const work = studioWorks.filter((w) => w.id === id)[0];
+  return work ? { ...work.mg } : undefined;
+}
+
+/**
+ * Loads your Studio (App.tsx calls it after each account sync for a new profile).
+ * Security: every query is filtered to the signed-in profile, and RLS returns only your own listings
+ * (held ones included) and the deals you are part of; ratings are public.
+ * @returns A promise that settles when the Studio cache is updated.
+ */
+export async function loadStudio(): Promise<void> {
+  const sb = browserSupabase();
+  if (!sb) return;
+  if (!profileId) { setStudioStatus('error'); return; }
+  const [mine, deals, ratings] = await Promise.all([
+    sb.from('listings').select(STUDIO_COLS).eq('seller_id', profileId).order('created_at', { ascending: false }),
+    sb.from('deals').select('listing_id').eq('seller_id', profileId),
+    sb.from('ratings').select('stars').eq('ratee_id', profileId),
+  ]);
+  if (mine.error || deals.error || ratings.error || !mine.data) {
+    console.warn('StudioLoop: could not load your Studio (' + (mine.error || deals.error || ratings.error)?.code + ').');
+    setStudioStatus('error');
+    return;
+  }
+  const counts = dealCounts((deals.data || []) as { listing_id: string }[]);
+  studioWorks = (mine.data as unknown as StudioRow[]).map((row) => rowToStudioWork(row, counts[row.id] || 0));
+  studioRating = averageRating(((ratings.data || []) as { stars: number }[]).map((r) => r.stars));
+  setStudioStatus('ready');
+}
+
+/**
+ * Studio's "Try again": saves the account again if the first sync never produced a profile, then reloads.
+ * @returns A promise that settles when the reload has finished.
+ */
+export async function retryStudio(): Promise<void> {
+  setStudioStatus('loading');
+  const st = listener ? listener.get() : null;
+  if (!profileId && st) await syncAccount(st);
+  await loadStudio();
+}
+
+function setStudioStatus(status: Exclude<StudioStatus, 'demo'>): void {
+  studioStatus = status;
+  listener?.rerender();
 }
 
 // ---------- account (T3) ----------

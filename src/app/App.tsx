@@ -8,7 +8,7 @@ import { StoreProvider, useStore } from '@/lib/store';
 import { makeActions } from '@/lib/actions';
 import { view } from '@/lib/view';
 import {
-  currentProfileId, getListings, loadDeals, loadListings, loopyDraft, resetPost, setApiListener, showLoopyDraft, shownLoopyDraft, syncAccount,
+  currentProfileId, getListings, loadDeals, loadListings, loadStudio, loopyDraft, resetPost, setApiListener, showLoopyDraft, shownLoopyDraft, syncAccount,
 } from '@/lib/api';
 import type { State } from '@/lib/state';
 import { TabBar } from '@/components/TabBar';
@@ -108,8 +108,9 @@ function Phone() {
 
   // Backend: once signed in, save the profile and free times (debounced). Onboarding answers and
   // later edits (Settings → free times) all land here; nothing in the screens changes.
-  // The first save for a profile also loads its deals (merged under any made this session) and
-  // reloads Discover without your own listings.
+  // The first save for a profile also loads its deals (merged under any made this session), your Studio
+  // (your own listings and ratings), and reloads Discover without your own listings. A save that ends
+  // with no profile leaves Studio on its error state, with Try again.
   const { signed, first, last, major, college, email, why, interests, notif, free } = state;
   const loadedFor = useRef<string | null>(null);
   useEffect(() => {
@@ -117,9 +118,11 @@ function Phone() {
     const t = setTimeout(() => {
       void syncAccount(get()).then(async () => {
         const id = currentProfileId();
-        if (!id || loadedFor.current === id) return;
+        if (!id) { void loadStudio(); return; }
+        if (loadedFor.current === id) return;
         loadedFor.current = id;
         void loadListings();
+        void loadStudio();
         const deals = await loadDeals();
         if (deals) set((s) => ({ deals: { ...deals, ...s.deals } }));
       });

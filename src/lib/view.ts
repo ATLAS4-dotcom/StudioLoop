@@ -8,7 +8,8 @@
 // Slice 4: studio (studio, post flow, posted, manage, settings, sign out) and the profile photo sheet.
 
 import { BANNED, DAYS, DEMO_CODE, HOURS, ICON, INTERESTS, KB, KL, LADDER, LOGIN_RE, MAJORS, SAMPLE_PHOTO, SCHOOLS, SPOTS, WHY, type IconKey, type Item, type Kind } from './mock';
-import { getDraft, getListings, listingFlag, listingHeld, loopyNote, postPhotoUrl, publishListing, sendOffer } from './api';
+import { getDraft, getListings, getStudio, listingFlag, listingHeld, loopyNote, postPhotoUrl, publishListing, retryStudio, sendOffer, studioMg } from './api';
+import { specialtyText, studioStats } from './algo/studio';
 import { simKeepOffer, simLeoAccepts, simOfferReply } from './sim';
 import type { Actions } from './actions';
 import { initialState, type Deal, type DealStage, type Mg, type Screen, type State } from './state';
@@ -118,11 +119,16 @@ export function view(st: State, a: Actions) {
   const tk = tkX && tkD ? { seller: tkX.seller.split(' ')[0], when: slotOf(tkD).when, where: slotOf(tkD).where, price: '$' + tkD.price } : { seller: 'Andre', when: '', where: '', price: '' };
   const pendingN = okList.length;
   // ---------- studio ----------
-  const BASE: Work[] = [{ id: 'hat', t: 'Crochet bucket hat', ic: 'hat', tile: '#E0EAD8', k: 'diy', views: 48, saves: 5, deals: 2 }, { id: 'tote', t: 'Crochet market tote', ic: 'bag', tile: '#F3E2D2', k: 'diy', views: 31, saves: 3, deals: 1 }, { id: 'plant', t: 'Macramé plant hanger', ic: 'plant', tile: '#E8E4F4', k: 'diy', views: 22, saves: 1, deals: 1 }];
+  const studio = getStudio(), demoStudio = studio.status === 'demo';
+  const SAMPLE: Work[] = [{ id: 'hat', t: 'Crochet bucket hat', ic: 'hat', tile: '#E0EAD8', k: 'diy', views: 48, saves: 5, deals: 2 }, { id: 'tote', t: 'Crochet market tote', ic: 'bag', tile: '#F3E2D2', k: 'diy', views: 31, saves: 3, deals: 1 }, { id: 'plant', t: 'Macramé plant hanger', ic: 'plant', tile: '#E8E4F4', k: 'diy', views: 22, saves: 1, deals: 1 }];
+  const BASE: Work[] = demoStudio ? SAMPLE : studio.works;
   const mine: Work[] = st.posted.map(function (p): Work { return { id: p.id, t: p.t, ic: p.ic, tile: p.tile, k: p.k, views: 0, saves: 0, deals: 0, isNew: true }; }).concat(BASE);
-  const mgOf = function (id: string): Mg { return st.mg[id] || { price: 20, mto: false, paused: false, sold: false }; };
+  const mgOf = function (id: string): Mg { return st.mg[id] || studioMg(id) || { price: 20, mto: false, paused: false, sold: false }; };
   const works = mine.filter(function (w) { const m = mgOf(w.id); return st.stTab === 'sold' ? m.sold : (st.stTab === 'lent' ? false : !m.sold); }).map(function (w) { const m = mgOf(w.id); return { title: w.t, meta: m.sold ? 'Sold' : (m.paused ? 'Paused' : (w.isNew ? 'New · just posted' : (m.mto ? 'Made to order' : 'In stock'))), price: '$' + m.price, tile: w.tile, icon: ICON[w.ic], kind: KL[w.k], kindBg: KB[w.k], aria: w.t + ', manage listing', open: function () { set({ screen: 'manage', mgId: w.id }); } }; });
-  const mw = mine.filter(function (w) { return w.id === st.mgId; })[0] || BASE[0], mm = mgOf(mw.id);
+  const mw = mine.filter(function (w) { return w.id === st.mgId; })[0] || BASE[0] || SAMPLE[0], mm = mgOf(mw.id);
+  const stats = studioStats(mine.map(function (w) { return mgOf(w.id); }));
+  const stLoad = ds === 'loading' || studio.status === 'loading', stErr = !stLoad && (ds === 'error' || studio.status === 'error');
+  const stEmpty = !stLoad && !stErr && (ds === 'empty' || (!demoStudio && mine.length === 0));
   const postedHeld = st.posted.length > 0 && listingHeld(st.posted[0].id);
   const dType = getDraft(st.ptype);
   const bannedHit = listingFlag(st.dTitle, st.dDesc);
@@ -183,7 +189,7 @@ export function view(st: State, a: Actions) {
     qShown: q || 'CHE 201', watchLabel: st.watching.indexOf(q || 'CHE 201') >= 0 ? '✓ Loopy is watching' : 'Ask Loopy to watch for it',
     watch: function () { const w = q || 'CHE 201'; if (st.watching.indexOf(w) < 0) { set({ watching: st.watching.concat([w]) }); } a.say('Loopy will alert you when a classmate posts ' + w + '.'); },
     six: [1, 2, 3, 4, 5, 6], three: [1, 2, 3], four: [1, 2, 3, 4],
-    retry: function () { set({ ds: 'loading' }); a.later(900, function () { set({ ds: 'populated' }); }); },
+    retry: function () { if (sc === 'studio' && studio.status === 'error') { void retryStudio(); return; } set({ ds: 'loading' }); a.later(900, function () { set({ ds: 'populated' }); }); },
     toFeed: function () { set({ screen: 'feed', ds: 'populated', sheet: '' }); }, toLoopy: function () { a.go('loopy'); }, toStudio: function () { set({ screen: 'studio', ds: 'populated', sheet: '' }); },
     it: { title: it0.t, price: '$' + it0.price, fair: it0.fair, tile: it0.tile, icon: ICON[it0.ic], kind: KL[it0.k] + (it0.course && it0.k === 'book' ? ' · ' + it0.course : ''), kindBg: KB[it0.k], seller: it0.seller, sellerFirst: it0.seller.split(' ')[0], initials: it0.ini, sellerBg: it0.sbg, sellerMeta: it0.smeta, desc: it0.desc, isDiy: it0.id === 'ear', following: tf(st.following.indexOf('maya') >= 0), followLabel: st.following.indexOf('maya') >= 0 ? '✓ Following' : '+ Follow' },
     buyLabel: bd ? 'Open your deal' : 'Get it with Loopy',
@@ -237,9 +243,11 @@ export function view(st: State, a: Actions) {
     rateTags: ['On time', 'As described', 'Friendly'].map(function (t) { const on = st.rateTags.indexOf(t) >= 0; return { label: t, on: tf(on), pick: function () { const l = st.rateTags.slice(), n = l.indexOf(t); if (n >= 0) { l.splice(n, 1); } else { l.push(t); } set({ rateTags: l }); } }; }),
     submitRate: function () { a.setDeal(st.item, { stage: 'done', rating: st.rating }); set({ sheet: '', screen: 'loopy', ds: 'populated' }); a.mark('rated'); a.say('Thanks! Deal closed. Your rating is on their Studio.'); },
     // studio
-    stPop: ds !== 'empty' && ds !== 'loading' && ds !== 'error', stEmpty: ds === 'empty', stLoad: ds === 'loading', stErr: ds === 'error',
-    initials: ((st.first || 'J').charAt(0) + (st.last || '').charAt(0)).toUpperCase(), fullName: (st.first || 'You') + ' ' + (st.last ? st.last.charAt(0) + '.' : ''), majorShort: st.major.split(' (')[0],
-    nListed: String(mine.filter(function (w) { return !mgOf(w.id).sold; }).length), nSold: String(8 + mine.filter(function (w) { return mgOf(w.id).sold && w.id !== 'plant'; }).length), earned: '$' + (212 + (st.leo === 'booked' ? 22 : 0)),
+    stPop: !stLoad && !stErr && !stEmpty, stEmpty: stEmpty, stLoad: stLoad, stErr: stErr,
+    initials: ((st.first || 'J').charAt(0) + (st.last || '').charAt(0)).toUpperCase(), fullName: (st.first || 'You') + ' ' + (st.last ? st.last.charAt(0) + '.' : ''), majorShort: st.major.split(' (')[0], specialty: demoStudio ? ' · Crochet & textiles' : specialtyText(st.interests),
+    nListed: String(mine.filter(function (w) { return !mgOf(w.id).sold; }).length), nSold: demoStudio ? String(8 + mine.filter(function (w) { return mgOf(w.id).sold && w.id !== 'plant'; }).length) : stats.sold, earned: demoStudio ? '$' + (212 + (st.leo === 'booked' ? 22 : 0)) : stats.earned,
+    // No-break spaces keep "no rating yet" on one line, like the other stat labels, at 390 px.
+    rating: demoStudio ? '4.8' : studio.rating || '–', ratingLabel: demoStudio || studio.rating ? '★ rating' : 'no\u00a0rating\u00a0yet',
     stTabs: ([['Listings', 'listings'], ['Sold', 'sold'], ['Lent', 'lent']] as [string, State['stTab']][]).map(function (c) { return { label: c[0], on: tf(st.stTab === c[1]), pick: function () { set({ stTab: c[1] }); } }; }),
     works: works, worksNone: works.length === 0, worksNoneText: st.stTab === 'lent' ? 'Nothing lent out. Lend a textbook from its listing; Loopy books the return meetup.' : 'Nothing here yet.',
     shareLabel: st.shared ? 'Copied' : 'Share', share: function () { set({ shared: true }); a.say('Link copied: studioloop.app/' + (st.first || 'me').toLowerCase()); },
