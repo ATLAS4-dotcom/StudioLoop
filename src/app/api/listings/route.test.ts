@@ -4,7 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeDb } from '../../../../test/helpers/fakeDb';
-import { jsonReply, scriptedClaude } from '../../../../test/helpers/fakes';
+import { hang, httpError, jsonReply, scriptedClaude } from '../../../../test/helpers/fakes';
 
 const ctx = vi.hoisted(() => ({ db: null as unknown, uid: 'u1' as string | null }));
 vi.mock('@/server/supabase', () => ({
@@ -15,6 +15,7 @@ vi.mock('@/server/supabase', () => ({
 
 import { POST } from './route';
 import { setClaudeForTests } from '@/server/ai/claude';
+import { DEADLINE_MS } from '@/server/ai/guard';
 
 const verdict = (v: string, category: string, phrase = '') => jsonReply({ verdict: v, category, phrase });
 const LISTING = {
@@ -104,14 +105,29 @@ describe('POST /api/listings', () => {
     expect(db.writes.filter((w) => w.table === 'ai_usage').map((w) => w.row)).toMatchObject([{ user_id: 'u1', route: 'listings' }]);
   });
 
-  it('over the global daily AI cap it still publishes, on the BANNED list alone (no Claude call)', async () => {
+  it('over the global daily AI cap it saves the listing but holds it for review (no Claude call)', async () => {
     db.tables.ai_usage = Array.from({ length: 5001 }, () => ({ user_id: 'someone', route: 'safety' }));
     const { client, requests } = scriptedClaude([]);
     setClaudeForTests(client);
     const r = await call(LISTING);
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ in_review: false, source: 'fallback' });
+    expect(r.body).toMatchObject({ in_review: true, verdict: 'allow', source: 'fallback' });
+    expect(listings()[0]).toMatchObject({ in_review: true, status: 'live' });
     expect(requests).toHaveLength(0);
     expect((await call({ ...LISTING, title: 'Crochet hat + vape pen case' })).status).toBe(422);
+  });
+
+  it('fails closed when Claude is down or too slow: saved, but held out of Discover', async () => {
+    setClaudeForTests(scriptedClaude([httpError(500), httpError(500)]).client);
+    expect((await call(LISTING)).body).toMatchObject({ in_review: true, source: 'fallback' });
+    const saved = DEADLINE_MS.listings;
+    DEADLINE_MS.listings = 50;
+    try {
+      setClaudeForTests(scriptedClaude([hang]).client);
+      expect((await call(LISTING)).body).toMatchObject({ in_review: true, source: 'fallback' });
+    } finally {
+      DEADLINE_MS.listings = saved;
+    }
+    expect(listings().map((l) => l.in_review)).toStrictEqual([true, true]);
   });
 });

@@ -3,7 +3,8 @@ import 'server-only';
 // /api/listings: publishing a listing. The browser has no insert permission on listings (migration
 // 20261205130000), so every listing passes Safety here first. Things that can't be sold are refused;
 // anything else Safety isn't sure about is stored with in_review = true, which keeps it out of
-// Discover (RLS) until a moderator approves it. Then the post's photos are linked to it.
+// Discover (RLS) until a moderator approves it. Public content fails closed: when the AI check can't
+// run, the listing is held for review too. Then the post's photos are linked to it.
 
 import type { Kind } from '@/lib/mock';
 import type { ListingRequest, SafetyCategory, Source } from '@/lib/ai/schemas';
@@ -43,7 +44,11 @@ export async function publishListingFor({ sb, uid, aiOff }: Session, req: Listin
 
   const v = await classify(req.title + ' ' + req.descr, 'listing', 'listings', { skipClaude: aiOff });
   if (v.verdict === 'block' && CANNOT_BE_SOLD.includes(v.category)) return json({ error: 'blocked', phrase: v.phrase }, 422);
-  const inReview = v.verdict !== 'allow';
+  // Fail closed for public content: a listing is seen by every student, so when the AI check could
+  // not run (Claude down, a timeout, or the global daily cap) the word list alone is not enough to
+  // publish it. It is saved, held out of Discover, and the seller sees the review toast and Posted lines.
+  // Messages (/api/deals) keep the word-list fallback: they are private and 1:1.
+  const inReview = v.verdict !== 'allow' || v.source === 'fallback';
   const course = req.kind === 'book' ? normCourse(req.cat) || null : null;
   const { comps, storePrice } = await pricingData(req.kind, course ?? req.cat);
   const fair = priceRange(comps, { low: req.lo, high: req.hi }, storePrice);

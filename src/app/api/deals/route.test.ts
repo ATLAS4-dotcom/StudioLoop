@@ -116,6 +116,8 @@ describe('POST /api/deals', () => {
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ held: false, source: 'fallback' });
     expect(requests).toHaveLength(0);
-    expect(rows('deals')).toHaveLength(1);
+    // Private 1:1 messages keep the word-list fallback: delivered, unlike a listing, which is held.
+    expect(rows('deals')[0]).toMatchObject({ msg: MSG });
+    expect(rows('messages')[0]).toMatchObject({ held: false, source: 'fallback' });
   });
 });

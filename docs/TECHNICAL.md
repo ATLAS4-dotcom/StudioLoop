@@ -56,7 +56,7 @@ Three ideas hold the design together:
 
 - **The browser has no secrets and limited rights.** It holds only the publishable key, so the database's row-level security (RLS) decides every read and write it makes. Anything that must pass Safety first (offers, messages, new listings) has no insert permission from the browser at all and goes through a server route. Only server files that begin with `import 'server-only'` read `ANTHROPIC_API_KEY` (`src/server/ai/claude.ts`) and `SUPABASE_SECRET_KEY` (`src/server/supabase.ts`); Next.js refuses to bundle such a file for the browser.
 - **The model writes words; code decides facts.** Prices, meetup times, places and verdict labels come from deterministic code or fixed lists. Claude's output is always parsed against a zod schema, and anything outside it is discarded.
-- **The demo never breaks.** Every Claude call has a deadline. On a timeout, refusal, API error or invalid output, the route returns the prototype's simulated result, marked `source: 'fallback'`.
+- **The demo never breaks, and public content fails closed.** Every Claude call has a deadline. On a timeout, refusal, API error or invalid output, the route returns the prototype's simulated result, marked `source: 'fallback'`. Safety is the exception that keeps the marketplace safe. When AI review can't run, listings are held for review instead of published. Messages fall back to the word list, a deliberate tradeoff for private 1:1 messages.
 
 How the browser side stays in step with the prototype: `api.ts` functions are synchronous and read browser caches that start as the prototype's mock data, so the server-rendered HTML and the first client render match. Loaders fill the caches after mount and ask the store to re-render. Writes return at once (the prototype's screens move on immediately) and persist in the background.
 
@@ -83,7 +83,7 @@ sequenceDiagram
   alt cannot be sold
     R-->>B: 422 blocked, nothing stored
   else allow, review or another block
-    R->>D: insert with the admin client, in_review when not allow
+    R->>D: insert with the admin client, in_review unless Claude said allow
     R->>D: link your photos with your own client (RLS)
     R-->>B: id and in_review
   end
@@ -93,7 +93,7 @@ Things to notice, with their files:
 
 - The seller comes from the session, never from the request (`src/server/listings.ts`).
 - The fair price range is recomputed on the server from comparable listings (`src/server/pricing.ts`, `src/lib/algo/priceRange.ts`). The browser's range counts only as an estimate.
-- A listing with a "review" verdict is stored with `in_review = true`. RLS hides it from everyone but its seller (`supabase/migrations/20261205130000_listing_review.sql`), and the Posted screen says it went to Safety review.
+- A listing with a "review" verdict, or one Safety couldn't check with Claude (`source: 'fallback'`), is stored with `in_review = true`. RLS hides it from everyone but its seller (`supabase/migrations/20261205130000_listing_review.sql`), and the Posted screen says it went to Safety review.
 - If the route returns 429, 5xx or can't be reached, the browser retries once after 1.5 s (`postWithRetry` in `src/lib/api.ts`). The frozen UI has no error state, so a retry is what keeps a passing hiccup from losing the listing.
 
 ## 3. Data model and row-level security
@@ -194,18 +194,18 @@ The live suite `npm run test:live` checks these rules against the real project w
 | `/api/draft` | Opus 5.5 (vision) | Writes a listing from the seller's photos | 12 s | The prototype's sample draft |
 | `/api/safety` | Haiku 5.5 | Labels listing text while the seller types (debounced 700 ms) | 4 s | Word list only |
 | `/api/loopy` | Opus 5.5 | Drafts the buyer's first message with tools | 20 s | The prototype's message template |
-| `/api/deals` | Haiku 5.5 (Safety) | Stores an offer and its message after Safety | 5 s | Word list only |
-| `/api/listings` | Haiku 5.5 (Safety) | Publishes a listing after Safety | 5 s | Word list only |
+| `/api/deals` | Haiku 5.5 (Safety) | Stores an offer and its message after Safety | 5 s | Word list only (private 1:1 message) |
+| `/api/listings` | Haiku 5.5 (Safety) | Publishes a listing after Safety | 5 s | Saved but held for review (public content fails closed) |
 
 Model IDs live in one place, `src/server/ai/models.ts`. Haiku handles Safety because it runs on every edit and message and must be fast and cheap. Opus handles the two tasks where quality decides money: what a listing says, and what the buyer offers.
 
 Every route runs the same steps (`src/server/ai/guard.ts`):
 
 1. **Session.** `getClaims()` verifies the token's signature (`getSession()` would trust the cookie). No session: 401, before anything costs money.
-2. **Rate limit.** The server logs the call in `ai_usage` and only then counts, so a burst of parallel requests can't all slip under the limit. Limits are per user, per route, per minute and per day, plus a global cap of 5,000 calls a day that bounds spending if someone farms anonymous accounts. If usage can't be read, the route fails closed (503) and Claude is not called. Over the global cap, `/api/deals` and `/api/listings` still save, with the word list as Safety, so a student's offer is never refused because of other people's traffic.
+2. **Rate limit.** The server logs the call in `ai_usage` and only then counts, so a burst of parallel requests can't all slip under the limit. Limits are per user, per route, per minute and per day, plus a global cap of 5,000 calls a day that bounds spending if someone farms anonymous accounts. If usage can't be read, the route fails closed (503) and Claude is not called. Over the global cap, `/api/deals` and `/api/listings` still save without calling Claude, so nothing a student sends is refused because of other people's traffic. When AI review can't run, listings are held for review instead of published. Messages fall back to the word list, a deliberate tradeoff for private 1:1 messages.
 3. **The call, under a deadline** (`runClaude`). An `AbortController` cancels the request at the deadline, so a late call is not left running and billed.
 4. **The output check** (`parseStructured` in `src/server/ai/output.ts`): first `stop_reason` (a refusal or a cut-off reply is never parsed), then JSON, then the full zod schema. The zod schema matters even with structured outputs, because the JSON schema the API enforces drops numeric and length limits.
-5. **Fallback.** Any failure becomes the prototype's behaviour with `source: 'fallback'` and a reason. The log line holds only the route, the reason and the HTTP status, never user text (tested in `guard.test.ts`).
+5. **Fallback.** Any failure becomes the prototype's behaviour with `source: 'fallback'` and a reason, except that a listing Safety couldn't check is held for review rather than published (`src/server/listings.ts`). The log line holds only the route, the reason and the HTTP status, never user text (tested in `guard.test.ts`).
 
 User text never enters a system prompt. It reaches Claude only inside a tagged block in the user turn (`tagged()` in `output.ts`), and any closing tag inside the text is defused so it can't end the block early.
 
@@ -263,7 +263,7 @@ No single layer is trusted on its own.
 | 1 | The prototype's banned-word list | `BANNED` in `src/lib/mock.ts`; review screen and every server route | Clear words ("vape", "fake id") at once, with no model call |
 | 2 | Haiku 5.5 classifier | `src/server/ai/safety.ts` | Meaning: scams, academic dishonesty, weapons and drugs the list misses, off-campus pressure |
 | 3 | Policy after the model | `claudeVerdict()` | A hesitant "review" on a prohibited item becomes "block"; a quoted phrase is shown only if it really occurs in the text |
-| 4 | Server-side gates | `src/server/listings.ts`, `src/server/deals.ts` | Can't-be-sold listings are refused; other non-allow listings wait out of Discover; blocked messages are held from the seller |
+| 4 | Server-side gates | `src/server/listings.ts`, `src/server/deals.ts` | Can't-be-sold listings are refused; other non-allow listings, and any listing Claude couldn't check, wait out of Discover; blocked messages are held from the seller |
 | 5 | Database permissions | migrations | The browser can't insert listings, deals, messages or ratings, or change text Safety already checked |
 | 6 | Database CHECK | `listings_no_banned_words` | The word list again, as the last gate, even if every layer above fell back |
 | 7 | Loopy's draft check | `checkDraft` | AI-drafted messages carry only grounded prices, no links, no phone numbers |
@@ -309,14 +309,14 @@ One rule connects the two columns: a simulated seller reply never reaches a real
 
 ## 8. Tests
 
-`npm test` runs 228 tests in 24 files with Vitest, in under a second. Claude and Supabase are faked, so no keys or network are needed. Two kinds of fakes do most of the work:
+`npm test` runs 229 tests in 24 files with Vitest, in under a second. Claude and Supabase are faked, so no keys or network are needed. Two kinds of fakes do most of the work:
 
 - `test/helpers/fakes.ts` scripts Claude's HTTP replies through the real Anthropic SDK (its `fetch` option), so the SDK's own code path, including the tool runner, runs in tests.
 - `test/helpers/fakeDb.ts` is a small in-memory stand-in for the Supabase query builder. It has no RLS; RLS is tested live.
 
 | Area | Files | Tests | What they pin down |
 |---|---|---|---|
-| Route handlers | `src/app/api/*/route.test.ts` | 42 | Session before everything, rate limits, Safety before any write, fallbacks, the tool loop's round cap, no user text outside tags |
+| Route handlers | `src/app/api/*/route.test.ts` | 43 | Session before everything, rate limits, Safety before any write, fallbacks, the tool loop's round cap, no user text outside tags |
 | AI guard and Loopy tools | `src/server/ai/*.test.ts` | 34 | Deadlines and aborts, fail-closed limits, `stop_reason` → JSON → zod, tag defusing, every `checkDraft` rule |
 | Pure logic | `src/lib/algo/*.test.ts` | 53 | Meetup overlap, price ranges, cheapest path, row mapping, Studio numbers |
 | Browser seam | `src/lib/api.test.ts`, `account.test.ts`, view tests, `sim.test.ts` | 44 | Caches, retries, background saves, holds, the real-seller rule, free-times sync |
@@ -338,6 +338,6 @@ These are deliberate scope limits or scheduled work, not hidden problems.
 - **Ratings for real users (scheduled for B2).** Ratings are server-written only, and nothing writes them yet. B2 makes the server record the rating when a deal reaches "done". Until then a real seller shows "New seller" on Discover.
 - **The meetup slot (scheduled for B2).** The buy sheet still lists the prototype's sample times, so for a real seller the slot stored with an offer can differ from the one the buyer picked. B2 sends the slot's key instead of its position.
 - **No moderator screen.** "Review" verdicts are stored, not acted on (see §6).
-- **Safety's fallback is the prototype's rule.** If Haiku times out or fails, text is checked by the word list and the database CHECK only. The alternative, holding everything for review, would stall the demo whenever the API is slow.
+- **Safety without Claude.** When AI review can't run, listings are held for review instead of published. Messages fall back to the word list, a deliberate tradeoff for private 1:1 messages. A held listing costs its seller a wait; holding every message whenever the API is slow would stall every deal, and a message reaches one person, not all of Discover.
 - **Fair range with few comparable listings.** With fewer than three comps there is no market to check against, so the seller's estimate stands (still capped below the bookstore price for textbooks).
 - **Identity is simulated.** Anonymous sessions stand in for verified CUNY sign-in, so one person can make many accounts. Per-user limits and the global daily cap bound what that costs.
