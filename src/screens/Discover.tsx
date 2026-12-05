@@ -25,6 +25,9 @@ export function Discover({ v }: { v: View }) {
       {v.fEmpty && (
         <div className="state glass"><div className="disc" style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}><SearchIcon size={32} /></div><h2 className="h3">No matches for “{v.qShown}”</h2><p className="sub">Nobody has posted it yet. Loopy can watch and tell you the moment a classmate does.</p><button type="button" className="btn" onClick={v.watch}>{v.watchLabel}</button><button type="button" className="link" onClick={v.clearQ}>Clear search</button></div>
       )}
+      {v.fNone && (
+        <div className="state glass"><div className="disc" style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}><SparkleIcon size={32} /></div><h2 className="h3">Nothing here yet.</h2><p className="sub">Be the first: post something with Loopy from your Studio.</p></div>
+      )}
       {v.fLoad && (
         <div className="grid" aria-busy="true" aria-label="Loading listings">{v.six.map((k, i) => (<div style={{ display: 'flex', flexDirection: 'column', gap: 8 }} key={i}><div className="sk" style={{ aspectRatio: '1/1', borderRadius: 16 }}></div><div className="sk" style={{ height: 16, width: '80%' }}></div><div className="sk" style={{ height: 14, width: '50%' }}></div></div>))}</div>
       )}

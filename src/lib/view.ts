@@ -8,13 +8,18 @@
 // Slice 4: studio (studio, post flow, posted, manage, settings, sign out) and the profile photo sheet.
 
 import { BANNED, DAYS, DEMO_CODE, HOURS, ICON, INTERESTS, KB, KL, LADDER, LOGIN_RE, MAJORS, SAMPLE_PHOTO, SCHOOLS, SPOTS, WHY, type IconKey, type Item, type Kind } from './mock';
-import { codeFrom, getDraft, getListings, getStudio, listingFlag, listingHeld, loopyNote, postPhotoUrl, publishListing, retryStudio, sendOffer, studioMg } from './api';
+import { codeFrom, fallbackListing, followedMakers, getDraft, getListings, getStudio, isSampleListing, listingFlag, listingHeld, listingsReady, loopyNote, postPhotoUrl, publishListing, retryStudio, saveFollow, sendOffer, studioMg } from './api';
+import { demoSellers } from './algo/seed';
 import { collegeProvedBy } from './algo/cunyEmail';
 import { backendConfigured } from './supabase/configured';
 import { specialtyText, studioStats } from './algo/studio';
 import { simKeepOffer, simLeoAccepts, simOfferReply } from './sim';
 import type { Actions } from './actions';
 import type { Deal, DealStage, Mg, Screen, State } from './state';
+
+// Maya L., the one demo maker with a Studio screen and a Follow button. With a backend, st.following
+// holds profile ids, so following her stores her seeded profile id; the pure demo keeps 'maya'.
+const MAYA_ID = demoSellers().get('Maya L.')?.id ?? 'maya';
 
 // The prototype's handlers read e.target.value; React's ChangeEvent fits this shape.
 export type ValEvent = { target: { value: string } };
@@ -72,7 +77,16 @@ export function view(st: State, a: Actions) {
     ladderRows.push({ title: 'BMCC bookstore, new', sub: 'In stock', price: '$' + lad.store, cls: 'p-wait', icon: ICON.store, bg: '#ECE6DA', go: function () { a.say('The bookstore copy costs $' + (lad.store - (cheapest ? cheapest.price : 0)) + ' more.'); } });
   }
   const feedEmpty = ds === 'empty' || list.length === 0;
-  const it0 = a.item(st.item) || getListings()[0];
+  // With a backend, Discover waits for its first load, and with no listings at all (demo sellers
+  // switched off, nobody has posted yet) it says so instead of "No matches".
+  const feedLoading = ds === 'loading' || (real && !listingsReady());
+  const feedNone = real && !feedLoading && ds !== 'error' && all.length === 0 && !q;
+  const mayaKey = real ? MAYA_ID : 'maya', mayaOn = st.following.indexOf(mayaKey) >= 0;
+  const openMakerFrom = function (id: string, x?: Listing) { if (id === mayaKey) { set({ screen: 'maker', makerFrom: 'feed', item: x ? x.id : 'ear' }); } else if (x) { set({ screen: 'item', item: x.id, offer: x.offer, slot: 0, buyEdited: false }); } };
+  const followRow = real
+    ? followedMakers(st.following).map(function (m) { return { label: m.name + ' · ' + m.count + ' new', icon: ICON[m.newest.ic], tile: m.newest.tile, open: function () { openMakerFrom(m.makerId, m.newest as Listing); } }; })
+    : [['maya', 'Maya · 2 new', 'gem', '#EADCF2'], ['leo', 'Leo · 1 new', 'hat', '#E0EAD8'], ['nia', 'Nia · 3 new', 'plant', '#E8E4F4']].filter(function (m) { return m[0] !== 'maya' || mayaOn; }).map(function (m) { return { label: m[1], icon: ICON[m[2] as IconKey], tile: m[3], open: function () { if (m[0] === 'maya') { openMakerFrom('maya'); } else { a.say('Demo: Maya’s Studio is the one built out.'); } } }; });
+  const it0 = a.item(st.item) || fallbackListing();
   const dealFor = function (id: string) { return st.deals[id] || null; };
   // ---------- deals ----------
   const slots = a.slotsFor(st.free);
@@ -180,23 +194,23 @@ export function view(st: State, a: Actions) {
     q: st.q, setQ: function (e: ValEvent) { const v = e.target.value; set({ q: v }); if (/^[a-z]{2,4}\s?\d{3}$/i.test(v.trim()) && LADDER[v.trim().toUpperCase().replace(/^([A-Z]+)\s?(\d+)$/, '$1 $2')]) { a.mark('course'); } },
     clearQ: function () { set({ q: '', ds: 'populated' }); },
     chips: [['All', 'all'], ['DIY', 'diy'], ['Used', 'used'], ['Academics', 'acad']].map(function (c) { return { label: c[0], on: tf(st.chip === c[1]), pick: function () { set({ chip: c[1] }); } }; }),
-    fPop: ds !== 'loading' && ds !== 'error' && !feedEmpty, fEmpty: ds !== 'loading' && ds !== 'error' && feedEmpty, fLoad: ds === 'loading', fErr: ds === 'error',
+    fPop: !feedLoading && ds !== 'error' && !feedEmpty, fEmpty: !feedLoading && ds !== 'error' && feedEmpty && !feedNone, fNone: feedNone, fLoad: feedLoading && ds !== 'error', fErr: ds === 'error',
     ladOn: !!lad, ladCourse: course, ladder: ladderRows,
-    followOn: st.why.indexOf('makers') >= 0 && !q && st.chip === 'all',
-    follows: [['maya', 'Maya · 2 new', 'gem', '#EADCF2'], ['leo', 'Leo · 1 new', 'hat', '#E0EAD8'], ['nia', 'Nia · 3 new', 'plant', '#E8E4F4']].filter(function (m) { return m[0] !== 'maya' || st.following.indexOf('maya') >= 0; }).map(function (m) { return { label: m[1], icon: ICON[m[2] as IconKey], tile: m[3], open: function () { if (m[0] === 'maya') { set({ screen: 'maker', makerFrom: 'feed', item: 'ear' }); } else { a.say('Demo: Maya’s Studio is the one built out.'); } } }; }),
+    followOn: st.why.indexOf('makers') >= 0 && !q && st.chip === 'all' && followRow.length > 0,
+    follows: followRow,
     feedTitle: st.chip === 'acad' && !q ? 'Academics · books and supplies' : course ? list.length + ' listing' + (list.length === 1 ? '' : 's') + ' for ' + course : (st.chip === 'all' && !q ? 'For you · ' + (st.interests.slice(0, 2).join(' and ').toLowerCase() || 'everything') + ' first' : list.length + (list.length === 1 ? ' result' : ' results')),
-    feed: list.map(function (x) { return { title: x.t, meta: x.seller + ' · ' + x.cat, price: '$' + x.price, tile: x.tile, icon: ICON[x.ic], kind: KL[x.k] + (x.course ? ' · ' + x.course : ''), kindBg: KB[x.k], fy: !q && st.chip === 'all' && fy(x), aria: x.t + ', ' + KL[x.k] + ', $' + x.price + ', ' + x.seller, open: function () { if (x.mine) { set({ screen: 'manage', mgId: x.id }); } else { set({ screen: 'item', item: x.id, offer: x.offer, slot: 0, buyEdited: false }); } } }; }),
+    feed: list.map(function (x) { return { title: x.t, meta: x.seller + ' · ' + x.cat, price: '$' + x.price, tile: x.tile, icon: ICON[x.ic], kind: KL[x.k] + (x.course ? ' · ' + x.course : ''), kindBg: KB[x.k], fy: !q && st.chip === 'all' && fy(x), sample: real && !x.mine && isSampleListing(x.id), aria: x.t + ', ' + KL[x.k] + ', $' + x.price + ', ' + x.seller, open: function () { if (x.mine) { set({ screen: 'manage', mgId: x.id }); } else { set({ screen: 'item', item: x.id, offer: x.offer, slot: 0, buyEdited: false }); } } }; }),
     qShown: q || 'CHE 201', watchLabel: st.watching.indexOf(q || 'CHE 201') >= 0 ? '✓ Loopy is watching' : 'Ask Loopy to watch for it',
     watch: function () { const w = q || 'CHE 201'; if (st.watching.indexOf(w) < 0) { set({ watching: st.watching.concat([w]) }); } a.say('Loopy will alert you when a classmate posts ' + w + '.'); },
     six: [1, 2, 3, 4, 5, 6], three: [1, 2, 3], four: [1, 2, 3, 4],
     retry: function () { if (sc === 'studio' && studio.status === 'error') { void retryStudio(); return; } set({ ds: 'loading' }); a.later(900, function () { set({ ds: 'populated' }); }); },
     toFeed: function () { set({ screen: 'feed', ds: 'populated', sheet: '' }); }, toLoopy: function () { a.go('loopy'); }, toStudio: function () { set({ screen: 'studio', ds: 'populated', sheet: '' }); },
-    it: { title: it0.t, price: '$' + it0.price, fair: it0.fair, tile: it0.tile, icon: ICON[it0.ic], kind: KL[it0.k] + (it0.course && it0.k === 'book' ? ' · ' + it0.course : ''), kindBg: KB[it0.k], seller: it0.seller, sellerFirst: it0.seller.split(' ')[0], initials: it0.ini, sellerBg: it0.sbg, sellerMeta: it0.smeta, desc: it0.desc, isDiy: it0.id === 'ear', following: tf(st.following.indexOf('maya') >= 0), followLabel: st.following.indexOf('maya') >= 0 ? '✓ Following' : '+ Follow' },
+    it: { title: it0.t, price: '$' + it0.price, fair: it0.fair, tile: it0.tile, icon: ICON[it0.ic], kind: KL[it0.k] + (it0.course && it0.k === 'book' ? ' · ' + it0.course : ''), kindBg: KB[it0.k], seller: it0.seller, sellerFirst: it0.seller.split(' ')[0], initials: it0.ini, sellerBg: it0.sbg, sellerMeta: it0.smeta, desc: it0.desc, isDiy: it0.id === 'ear', following: tf(mayaOn), followLabel: mayaOn ? '✓ Following' : '+ Follow', sample: real && isSampleListing(it0.id) },
     buyLabel: bd ? 'Open your deal' : 'Get it with Loopy',
     openBuy: function () { if (bd) { set({ screen: bd.stage === 'booked' ? 'ticket' : 'deal' }); } else { set({ sheet: 'buy' }); } },
     openAsk: function () { set({ sheet: 'ask', askQ: 0, askMsg: '' }); }, openCustom: function () { set({ sheet: 'custom' }); }, closeSheet: function () { set({ sheet: '' }); },
-    toggleFollow: function () { const on = st.following.indexOf('maya') >= 0; set({ following: on ? [] : ['maya'] }); a.say(on ? 'Unfollowed Maya.' : 'Following Maya. Her new pieces show at the top of Discover.'); },
-    mayaFollowing: tf(st.following.indexOf('maya') >= 0), makerFollowLabel: st.following.indexOf('maya') >= 0 ? '✓ Following Maya' : 'Follow Maya',
+    toggleFollow: function () { const on = mayaOn; set({ following: on ? st.following.filter(function (m) { return m !== mayaKey; }) : st.following.concat([mayaKey]) }); if (real) { saveFollow(mayaKey, !on); } a.say(on ? 'Unfollowed Maya.' : 'Following Maya. Her new pieces show at the top of Discover.'); },
+    mayaFollowing: tf(mayaOn), makerFollowLabel: mayaOn ? '✓ Following Maya' : 'Follow Maya', makerSample: real,
     openMaker: function () { set({ screen: 'maker', makerFrom: 'item' }); }, backItem: function () { set({ screen: st.makerFrom === 'item' ? 'item' : 'feed' }); },
     makerWorks: [{ t: 'Pearl earrings', m: 'In stock', p: '$15', tile: '#EADCF2' }, { t: 'Beaded bracelet', m: 'Made to order', p: '$12', tile: '#F2E4EA' }, { t: 'Charm necklace', m: 'Sold out', p: '$22', tile: '#E6E0F4' }, { t: 'Ring set', m: '2 left', p: '$10', tile: '#EFE2F2' }],
     // sheets

@@ -18,6 +18,14 @@ import { stateFromAccount, type AccountState, type SavedAccount } from './algo/a
 const CARD_COLS = 'id, kind, title, cat, course, price, lo, hi, tile, ic, tags, descr, suggested_offer, seller_name, seller_ini, seller_bg, seller_college, seller_rating, seller_sold, seller_sold_noun, seller_id';
 let listingCache: Item[] = ITEMS;
 
+// Which listings belong to the seeded demo sellers ("Sample" tags) and who sells each listing (the
+// follows row). Before the first load every listing is one of ITEMS, so every listing is a sample.
+let sampleListings = new Set<string>(ITEMS.map((x) => x.id));
+let listingSellers = new Map<string, string>();
+// Set once the first load has finished, successfully or not: until then a configured app shows
+// Discover's loading skeleton instead of the prototype's ITEMS.
+let listingsLoaded = false;
+
 /** Every Discover listing: other people's live listings (your own come from st.posted). */
 export function getListings(): Item[] {
   return listingCache;
@@ -29,41 +37,84 @@ export function getListing(id: string): Item | undefined {
 }
 
 /**
+ * The listing to show when the one asked for is gone (the item screen needs one to render).
+ * Discover can be empty now (demo sellers switched off, nobody has posted), so this falls back to
+ * the prototype's first item rather than to undefined.
+ * @returns The first Discover listing, else ITEMS[0].
+ */
+export function fallbackListing(): Item {
+  return listingCache[0] || ITEMS[0];
+}
+
+/** Whether the first Discover load has finished (successfully or not). */
+export function listingsReady(): boolean {
+  return listingsLoaded;
+}
+
+/**
+ * Whether a listing belongs to a seeded demo seller, so the card and item page can mark it "Sample".
+ * Real students must be able to tell a sample from a classmate before they make an offer.
+ * @param id The listing id.
+ */
+export function isSampleListing(id: string): boolean {
+  return sampleListings.has(id);
+}
+
+/**
+ * The profile id of a listing's seller, from the last load.
+ * @param id The listing id.
+ * @returns The seller's profile id, or undefined before the first load.
+ */
+export function listingSeller(id: string): string | undefined {
+  return listingSellers.get(id);
+}
+
+/**
  * Loads Discover from Supabase (App.tsx calls it on start and again once you are signed in).
- * Only live listings; RLS already hides paused ones and those waiting for a moderator. Your own
- * listings are left out because Discover shows them from st.posted. On any failure, or an empty
- * result, Discover keeps what it has (the prototype's ITEMS at first).
+ * Only live listings; RLS already hides paused ones, those waiting for a moderator, and the demo
+ * sellers' when app_settings.show_demo_sellers is off. Your own listings are left out because Discover
+ * shows them from st.posted. A successful empty result empties Discover (its "Nothing here yet." state);
+ * on a failure Discover keeps what it has (the prototype's ITEMS at first), so the demo never breaks.
  * @returns A promise that settles when the cache is updated (or left alone).
  */
 export async function loadListings(): Promise<void> {
   const sb = browserSupabase();
   if (!sb) return;
-  const r = await sb.from('listing_cards').select(CARD_COLS).eq('status', 'live').order('created_at');
-  if (r.error || !r.data || r.data.length === 0) return;
-  const rows = (r.data as unknown as (ListingCardRow & { seller_id: string })[]).filter((row) => row.seller_id !== profileId);
-  const reputations = await sellerReputations([...new Set(rows.map((row) => row.seller_id))]);
-  if (!reputations) return;
-  realSellerListings = new Set(rows.filter((row) => reputations.has(row.seller_id)).map((row) => row.id));
-  listingCache = rows.map((row) => rowToItem(withReputation(row, reputations.get(row.seller_id))));
-  listener?.rerender();
+  try {
+    const r = await sb.from('listing_cards').select(CARD_COLS).eq('status', 'live').order('created_at');
+    if (r.error || !r.data) return;
+    const rows = (r.data as unknown as (ListingCardRow & { seller_id: string })[]).filter((row) => row.seller_id !== profileId);
+    const sellers = await sellerReputations([...new Set(rows.map((row) => row.seller_id))]);
+    if (!sellers) return;
+    const { demo, reputations } = sellers;
+    realSellerListings = new Set(rows.filter((row) => reputations.has(row.seller_id)).map((row) => row.id));
+    sampleListings = new Set(rows.filter((row) => demo.has(row.seller_id)).map((row) => row.id));
+    listingSellers = new Map(rows.map((row) => [row.id, row.seller_id]));
+    listingCache = rows.map((row) => rowToItem(withReputation(row, reputations.get(row.seller_id))));
+  } finally {
+    listingsLoaded = true;
+    listener?.rerender();
+  }
 }
 
 /**
- * Each real seller's reputation, from the ratings they received (the ratings table is public).
- * Demo sellers are left out, so their cards keep the seeded rating and sales; a seller the profile
- * lookup can't confirm as a demo seller is treated as real, so the stored 5.0 never shows by mistake.
+ * Each real seller's reputation, from the ratings they received (the ratings table is public), and
+ * which sellers are demo sellers. Demo sellers get no reputation, so their cards keep the seeded
+ * rating and sales; a seller the profile lookup can't confirm as a demo seller is treated as real,
+ * so the stored 5.0 never shows by mistake.
  * @param sellerIds The profile ids on the cards.
- * @returns Reputation by profile id (real sellers only), or null when a lookup fails.
+ * @returns The demo sellers and the reputation of each real seller, or null when a lookup fails.
  */
-async function sellerReputations(sellerIds: string[]): Promise<Map<string, Reputation> | null> {
+async function sellerReputations(sellerIds: string[]): Promise<{ demo: Set<string>; reputations: Map<string, Reputation> } | null> {
   const sb = browserSupabase();
   if (!sb) return null;
+  const reputations = new Map<string, Reputation>();
+  if (sellerIds.length === 0) return { demo: new Set(), reputations };
   const people = await sb.from('profiles').select('id, is_demo').in('id', sellerIds);
   if (people.error || !people.data) return null;
   const demo = new Set((people.data as { id: string; is_demo: boolean }[]).filter((p) => p.is_demo).map((p) => p.id));
   const real = sellerIds.filter((id) => !demo.has(id));
-  const reputations = new Map<string, Reputation>();
-  if (real.length === 0) return reputations;
+  if (real.length === 0) return { demo, reputations };
   const got = await sb.from('ratings').select('ratee_id, stars').in('ratee_id', real);
   if (got.error || !got.data) return null;
   const ratings = got.data as { ratee_id: string; stars: number }[];
@@ -72,7 +123,61 @@ async function sellerReputations(sellerIds: string[]): Promise<Map<string, Reput
     const stars = ratings.filter((x) => x.ratee_id === id).map((x) => x.stars);
     reputations.set(id, { rating: averageRating(stars), sold: stars.length });
   }
-  return reputations;
+  return { demo, reputations };
+}
+
+// ---------- follows (B1) ----------
+// With a backend, st.following holds the profile ids of the makers you follow (public.follows);
+// without one it keeps the prototype's ['maya'].
+
+/**
+ * Loads the makers you follow (App.tsx calls it after the first account sync).
+ * @returns Their profile ids, or null when there is no backend, no profile yet, or the read fails
+ *   (then the app keeps what it has).
+ */
+export async function loadFollows(): Promise<string[] | null> {
+  const sb = browserSupabase();
+  if (!sb || !profileId) return null;
+  const r = await sb.from('follows').select('maker_id').eq('follower_id', profileId);
+  if (r.error || !r.data) return null;
+  return (r.data as { maker_id: string }[]).map((x) => x.maker_id);
+}
+
+/**
+ * Follows or unfollows a maker (the Follow buttons). Runs in the background: the button has already
+ * changed, and a failure only means the choice is not kept after a reload.
+ * @param makerId The maker's profile id.
+ * @param on true to follow, false to unfollow.
+ */
+export function saveFollow(makerId: string, on: boolean): void {
+  const sb = browserSupabase();
+  if (!sb || !profileId) return;
+  const me = profileId;
+  const write = on
+    ? sb.from('follows').insert({ follower_id: me, maker_id: makerId })
+    : sb.from('follows').delete().eq('follower_id', me).eq('maker_id', makerId);
+  void Promise.resolve(write).then(function (r) {
+    // 23505: already following (a second tab, or a tap before the first save came back). Nothing to do.
+    if (r.error && r.error.code !== '23505') console.warn('StudioLoop: follow not saved (' + (r.error.code || 'unknown') + ').');
+  });
+}
+
+/**
+ * The "New from makers you follow" row with real data: each followed maker who has live listings
+ * on Discover, with how many and the newest one (its tile and icon stand for the maker).
+ * @param following The followed makers' profile ids (st.following).
+ * @returns One entry per maker with at least one listing, in the order you followed them.
+ */
+export function followedMakers(following: string[]): { makerId: string; name: string; count: number; newest: Item }[] {
+  const out: { makerId: string; name: string; count: number; newest: Item }[] = [];
+  for (const makerId of following) {
+    // listingCache is ordered oldest first, so the last match is the newest listing.
+    const theirs = listingCache.filter((x) => listingSellers.get(x.id) === makerId);
+    if (theirs.length === 0) continue;
+    const newest = theirs[theirs.length - 1];
+    out.push({ makerId, name: newest.seller.split(' ')[0], count: theirs.length, newest });
+  }
+  return out;
 }
 
 // ---------- your deals (T9) ----------
@@ -133,7 +238,7 @@ export function saveDeal(listingId: string, patch: Partial<Deal>): void {
  */
 export function sendOffer(deal: Deal): Deal {
   const st = listener?.get();
-  const it = st && (getListing(st.item) || getListings()[0]);
+  const it = st && (getListing(st.item) || fallbackListing());
   if (it && deal.msg && browserSupabase()) {
     const req: DealRequest = { listing_id: it.id, offer: deal.offer, message: deal.msg, slot: deal.slot ?? 0 };
     const id = it.id;

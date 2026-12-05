@@ -62,7 +62,7 @@ export function initialState(): State {
     first: real ? '' : 'Jasmine', last: real ? '' : 'Rivera', major: real ? '' : 'Biology (BIO)', nameErr: false, why: real ? [] : ['buy', 'sell', 'makers'], interests: real ? [] : ['Crochet', 'Textbooks'],
     free: real ? {} : { '1-12': 1, '2-12': 1, '1-13': 1, '2-13': 1, '2-14': 1, '3-14': 1, '3-15': 1 }, freeMode: 'onb', notif: { deals: true, books: true, makers: false },
     loginPw: '', loginErr: '', forgot: false,
-    q: '', chip: 'all', watching: [], item: 'bio', following: ['maya'],
+    q: '', chip: 'all', watching: [], item: 'bio', following: real ? [] : ['maya'],
     deals: {}, buyMsg: '', buyEdited: false, offer: 33, slot: 0, askMsg: '', askQ: 0, cWhat: 'Same pearl earrings in silver, for my sister’s birthday', cBudget: 18, cBy: 'Fri, Dec 11',
     photo: '', photoErr: '', leo: 'offer', kim: 'none', scamShown: false, reason: 0, block: true, blocked: 0, reported: false, offCampusSent: false,
     rating: 0, rateTags: ['On time'], rateFor: '', resched: false,

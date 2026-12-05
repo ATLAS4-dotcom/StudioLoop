@@ -8,7 +8,7 @@ import { StoreProvider, useStore } from '@/lib/store';
 import { makeActions } from '@/lib/actions';
 import { view } from '@/lib/view';
 import {
-  currentProfileId, getListings, loadDeals, loadListings, loadStudio, loopyDraft, resetPost, setApiListener, showLoopyDraft, shownLoopyDraft, syncAccount,
+  currentProfileId, fallbackListing, loadDeals, loadFollows, loadListings, loadStudio, loopyDraft, resetPost, saveFollow, setApiListener, showLoopyDraft, shownLoopyDraft, syncAccount,
 } from '@/lib/api';
 import type { State } from '@/lib/state';
 import { TabBar } from '@/components/TabBar';
@@ -89,7 +89,7 @@ function Phone() {
     if (sheet !== 'buy') return;
     const start = loopyStart();
     if (!start) return;
-    const listing = a.item(start.item) || getListings()[0];
+    const listing = a.item(start.item) || fallbackListing();
     let current = true;
     void loopyDraft(listing.id, start.offer).then((draft) => {
       const now = get();
@@ -109,7 +109,7 @@ function Phone() {
   const { offer, buyEdited, buyMsg } = state;
   useEffect(() => {
     if (sheet !== 'buy') return;
-    const listing = a.item(item) || getListings()[0];
+    const listing = a.item(item) || fallbackListing();
     const shown = shownLoopyDraft(listing.id);
     if (!shown || shown.offer === offer) return;
     showLoopyDraft(listing.id, null);
@@ -136,6 +136,13 @@ function Phone() {
         void loadStudio();
         const deals = await loadDeals();
         if (deals) set((s) => ({ deals: { ...deals, ...s.deals } }));
+        // Follows made before the profile existed were kept only on screen; save them now, then
+        // show the saved ones together with them.
+        const saved = await loadFollows();
+        if (!saved) return;
+        const unsaved = get().following.filter((m) => saved.indexOf(m) < 0);
+        for (const m of unsaved) saveFollow(m, true);
+        set({ following: saved.concat(unsaved) });
       });
     }, 800);
     return () => clearTimeout(t);
