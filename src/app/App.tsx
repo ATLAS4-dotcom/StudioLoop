@@ -123,7 +123,7 @@ function Phone({ preview }: { preview: boolean }) {
   // later edits (Settings → free times) all land here; nothing in the screens changes.
   // The first save for a profile also loads its deals (merged under any made this session), your Studio
   // (your own listings and ratings), and reloads Discover without your own listings. A save that ends
-  // with no profile leaves Studio on its error state, with Try again. Opened from a development start URL
+  // with no profile leaves Studio and Loopy on their error states, with Try again. Opened from a development start URL
   // (preview), it never writes the profile or free times: it only looks up the signed-in student's profile.
   const { signed, first, last, major, college, email, why, interests, notif, free } = state;
   const loadedFor = useRef<string | null>(null);
@@ -133,7 +133,7 @@ function Phone({ preview }: { preview: boolean }) {
     const t = setTimeout(() => {
       void syncAccount(get(), { readOnly: preview }).then(async () => {
         const id = currentProfileId();
-        if (!id) { void loadStudio(); return; }
+        if (!id) { void loadStudio(); void loadDeals(); return; }
         if (loadedFor.current === id) return;
         loadedFor.current = id;
         void loadListings();

@@ -8,7 +8,7 @@
 // Slice 4: studio (studio, post flow, posted, manage, settings, sign out) and the profile photo sheet.
 
 import { BANNED, DAYS, DEMO_CODE, HOURS, ICON, INTERESTS, KB, KL, LADDER, LOGIN_RE, MAJORS, SAMPLE_PHOTO, SCHOOLS, SPOTS, WHY, type IconKey, type Item, type Kind } from './mock';
-import { codeFrom, fallbackListing, followedMakers, getDraft, getListings, getStudio, hasPostPhoto, hasVerifiedEmail, heldUntilVerified, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, NO_PHOTO_TOAST, photoFor, postPhotoUrl, publishListing, removePostPhoto, retryStudio, saveFollow, sendOffer, studioMg } from './api';
+import { codeFrom, fallbackListing, followedMakers, listingsFailed, retryListings, getDraft, getListings, getStudio, hasPostPhoto, hasVerifiedEmail, heldUntilVerified, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, NO_PHOTO_TOAST, photoFor, postPhotoUrl, publishListing, removePostPhoto, retryStudio, saveFollow, sendOffer, studioMg } from './api';
 import { demoSellers } from './algo/seed';
 import { collegeProvedBy } from './algo/cunyEmail';
 import { backendConfigured } from './supabase/configured';
@@ -82,7 +82,9 @@ export function view(st: State, a: Actions) {
   // With a backend, Discover waits for its first load, and with no listings at all (demo sellers
   // switched off, nobody has posted yet) it says so instead of "No matches".
   const feedLoading = ds === 'loading' || (real && !listingsReady());
-  const feedNone = real && !feedLoading && ds !== 'error' && all.length === 0 && !q;
+  // Real-only mode: a failed first load is Discover's own error state, never the prototype's ITEMS.
+  const feedErr = ds === 'error' || (real && listingsFailed());
+  const feedNone = real && !feedLoading && !feedErr && all.length === 0 && !q;
   const mayaKey = real ? MAYA_ID : 'maya', mayaOn = st.following.indexOf(mayaKey) >= 0;
   const openMakerFrom = function (id: string, x?: Listing) { if (id === mayaKey) { set({ screen: 'maker', makerFrom: 'feed', item: x ? x.id : 'ear' }); } else if (x) { set({ screen: 'item', item: x.id, offer: x.offer, slot: 0, buyEdited: false }); } };
   const followRow = real
@@ -145,7 +147,9 @@ export function view(st: State, a: Actions) {
   const mine: Work[] = st.posted.map(function (p): Work { return { id: p.id, t: p.t, ic: p.ic, tile: p.tile, k: p.k, views: 0, saves: 0, deals: 0, isNew: true, held: listingHeld(p.id) }; }).concat(BASE);
   const mgOf = function (id: string): Mg { return st.mg[id] || studioMg(id) || { price: 20, mto: false, paused: false, sold: false }; };
   const works = mine.filter(function (w) { const m = mgOf(w.id); return st.stTab === 'sold' ? m.sold : (st.stTab === 'lent' ? false : !m.sold); }).map(function (w) { const m = mgOf(w.id); return { title: w.t, meta: m.sold ? 'Sold' : (w.held ? 'In review' : (m.paused ? 'Paused' : (w.isNew ? 'New · just posted' : (m.mto ? 'Made to order' : 'In stock')))), metaCls: !m.sold && w.held ? 'pill p-wait' : 'meta', price: '$' + m.price, tile: w.tile, icon: ICON[w.ic], photo: photoFor(w.id), kind: KL[w.k], kindBg: KB[w.k], aria: w.t + ', manage listing', open: function () { set({ screen: 'manage', mgId: w.id }); } }; });
-  const mw = mine.filter(function (w) { return w.id === st.mgId; })[0] || BASE[0] || SAMPLE[0], mm = mgOf(mw.id);
+  // Real-only mode: with a backend, a listing that isn't yours (or is gone) shows blank, never the sample hat.
+  const BLANK_WORK: Work = { id: '', t: '', ic: 'bag', tile: '#F1F1F4', k: 'used', views: 0, saves: 0, deals: 0 };
+  const mw = mine.filter(function (w) { return w.id === st.mgId; })[0] || BASE[0] || (demoStudio ? SAMPLE[0] : BLANK_WORK), mm = mgOf(mw.id);
   const stats = studioStats(mine.map(function (w) { return mgOf(w.id); }));
   const stLoad = ds === 'loading' || studio.status === 'loading', stErr = !stLoad && (ds === 'error' || studio.status === 'error');
   const stEmpty = !stLoad && !stErr && (ds === 'empty' || (!demoStudio && mine.length === 0));
@@ -199,7 +203,7 @@ export function view(st: State, a: Actions) {
     q: st.q, setQ: function (e: ValEvent) { const v = e.target.value; set({ q: v }); if (/^[a-z]{2,4}\s?\d{3}$/i.test(v.trim()) && LADDER[v.trim().toUpperCase().replace(/^([A-Z]+)\s?(\d+)$/, '$1 $2')]) { a.mark('course'); } },
     clearQ: function () { set({ q: '', ds: 'populated' }); },
     chips: [['All', 'all'], ['DIY', 'diy'], ['Used', 'used'], ['Academics', 'acad']].map(function (c) { return { label: c[0], on: tf(st.chip === c[1]), pick: function () { set({ chip: c[1] }); } }; }),
-    fPop: !feedLoading && ds !== 'error' && !feedEmpty, fEmpty: !feedLoading && ds !== 'error' && feedEmpty && !feedNone, fNone: feedNone, fLoad: feedLoading && ds !== 'error', fErr: ds === 'error',
+    fPop: !feedLoading && !feedErr && !feedEmpty, fEmpty: !feedLoading && !feedErr && feedEmpty && !feedNone, fNone: feedNone, fLoad: feedLoading && !feedErr, fErr: feedErr,
     ladOn: !!lad, ladCourse: course, ladder: ladderRows,
     followOn: st.why.indexOf('makers') >= 0 && !q && st.chip === 'all' && followRow.length > 0,
     follows: followRow,
@@ -208,7 +212,7 @@ export function view(st: State, a: Actions) {
     qShown: q || 'CHE 201', watchLabel: st.watching.indexOf(q || 'CHE 201') >= 0 ? '✓ Loopy is watching' : 'Ask Loopy to watch for it',
     watch: function () { const w = q || 'CHE 201'; if (st.watching.indexOf(w) < 0) { set({ watching: st.watching.concat([w]) }); } a.say('Loopy will alert you when a classmate posts ' + w + '.'); },
     six: [1, 2, 3, 4, 5, 6], three: [1, 2, 3], four: [1, 2, 3, 4],
-    retry: function () { if (sc === 'studio' && studio.status === 'error') { void retryStudio(); return; } set({ ds: 'loading' }); a.later(900, function () { set({ ds: 'populated' }); }); },
+    retry: function () { if (sc === 'studio' && studio.status === 'error') { void retryStudio(); return; } if (sc === 'feed' && real && listingsFailed()) { void retryListings(); return; } set({ ds: 'loading' }); a.later(900, function () { set({ ds: 'populated' }); }); },
     toFeed: function () { set({ screen: 'feed', ds: 'populated', sheet: '' }); }, toLoopy: function () { a.go('loopy'); }, toStudio: function () { set({ screen: 'studio', ds: 'populated', sheet: '' }); },
     it: { title: it0.t, price: '$' + it0.price, fair: it0.fair, tile: it0.tile, icon: ICON[it0.ic], photo: photoFor(it0.id), kind: KL[it0.k] + (it0.course && it0.k === 'book' ? ' · ' + it0.course : ''), kindBg: KB[it0.k], seller: it0.seller, sellerFirst: it0.seller.split(' ')[0], initials: it0.ini, sellerBg: it0.sbg, sellerMeta: it0.smeta, desc: it0.desc, isDiy: it0.id === 'ear', following: tf(mayaOn), followLabel: mayaOn ? '✓ Following' : '+ Follow', sample: real && isSampleListing(it0.id), verified: !real || isVerifiedSeller(it0.id) },
     buyLabel: bd ? 'Open your deal' : 'Get it with Loopy',

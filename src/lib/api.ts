@@ -1,7 +1,8 @@
 // Backend seam. Every read or write of app data goes through here: Supabase and the AI routes
 // behind the same functions the prototype's mock data had; simulated replies live in sim.ts.
 // Kept synchronous so view() stays pure, like the prototype's renderVals(). Async work (Supabase,
-// the AI routes) runs in the background and never blocks a render; on failure the demo data stays.
+// the AI routes) runs in the background and never blocks a render; on failure the screen keeps what it
+// has, or shows its own error state (never sample data posing as real data).
 
 import { BANNED, DRAFTS, ITEMS, type Draft, type Item, type Kind } from './mock';
 import type { Deal, Mg, Posted, State } from './state';
@@ -32,6 +33,16 @@ let verifiedListings = new Set<string>(ITEMS.map((x) => x.id));
 // Set once the first load has finished, successfully or not: until then a configured app shows
 // Discover's loading skeleton instead of the prototype's ITEMS.
 let listingsLoaded = false;
+// Real-only mode: set once a load has succeeded, and while no load has (the first one failed), so a
+// configured app shows Discover's error state rather than the prototype's ITEMS as if they were live.
+let listingsOk = false;
+let listingsError = false;
+// The demo switch (app_settings.show_demo_sellers) as last read; null until read. Only browser-side
+// samples (Leo, Nia, Maya's quote, the sample draft) follow it: RLS already hides the demo sellers.
+let demoSwitch: boolean | null = null;
+
+// The stand-in for a listing that is gone, with a backend: blank, so no sample person ever shows.
+const BLANK_LISTING: Item = { id: '', k: 'used', t: '', seller: '', ini: '', sbg: '#55555A', smeta: '', cat: '', price: 0, fair: '', lo: 0, hi: 0, tile: '#F1F1F4', ic: 'bag', tags: [], desc: '', offer: 0 };
 
 /** Every Discover listing: other people's live listings (your own come from st.posted). */
 export function getListings(): Item[] {
@@ -44,13 +55,41 @@ export function getListing(id: string): Item | undefined {
 }
 
 /**
- * The listing to show when the one asked for is gone (the item screen needs one to render).
- * Discover can be empty now (demo sellers switched off, nobody has posted), so this falls back to
- * the prototype's first item rather than to undefined.
- * @returns The first Discover listing, else ITEMS[0].
+ * The listing to show when the one asked for is gone (the item screen and buy sheet need one to render).
+ * @returns Without a backend, the first listing (the prototype's ITEMS). With one, the first loaded
+ *   listing, else a blank stand-in: real-only mode must never put a sample seller on screen.
  */
 export function fallbackListing(): Item {
-  return listingCache[0] || ITEMS[0];
+  if (!backendConfigured()) return listingCache[0] || ITEMS[0];
+  return (listingsOk && listingCache[0]) || BLANK_LISTING;
+}
+
+/**
+ * Whether the demo sellers are switched on (app_settings.show_demo_sellers), for the browser-side
+ * samples that RLS cannot hide: Leo's offer, Nia's deal, Maya's custom order, the sample draft.
+ * @returns true without a backend (the prototype). With one, the switch as last read with Discover's
+ *   load; false until it has been read or when the read fails, so nothing fake flashes on a real-only
+ *   production while it loads.
+ */
+export function demoSellersOn(): boolean {
+  if (!backendConfigured()) return true;
+  return demoSwitch === true;
+}
+
+/** Whether Discover's first load failed and none has succeeded since (its error state). */
+export function listingsFailed(): boolean {
+  return listingsError;
+}
+
+/**
+ * Discover's "Try again" with a backend: shows the loading skeleton and loads again.
+ * @returns A promise that settles when the load has finished.
+ */
+export function retryListings(): Promise<void> {
+  listingsError = false;
+  listingsLoaded = false;
+  listener?.rerender();
+  return loadListings();
 }
 
 /** Whether the first Discover load has finished (successfully or not). */
@@ -89,19 +128,27 @@ export function listingSeller(id: string): string | undefined {
  * Loads Discover from Supabase (App.tsx calls it on start and again once you are signed in).
  * Only live listings; RLS already hides paused ones, those waiting for a moderator, and the demo
  * sellers' when app_settings.show_demo_sellers is off. Your own listings are left out because Discover
- * shows them from st.posted. A successful empty result empties Discover (its "Nothing here yet." state);
- * on a failure Discover keeps what it has (the prototype's ITEMS at first), so the demo never breaks.
+ * shows them from st.posted. A successful empty result empties Discover (its "Nothing here yet." state).
+ * On a failure Discover keeps the listings of an earlier successful load; if none has succeeded it shows
+ * its error state (listingsFailed), never the prototype's ITEMS. Also reads the demo switch (demoSellersOn).
  * @returns A promise that settles when the cache is updated (or left alone).
  */
 export async function loadListings(): Promise<void> {
   const sb = browserSupabase();
   if (!sb) return;
+  let ok = false;
   try {
-    const r = await sb.from('listing_cards').select(CARD_COLS).eq('status', 'live').order('created_at');
+    const [r, settings] = await Promise.all([
+      sb.from('listing_cards').select(CARD_COLS).eq('status', 'live').order('created_at'),
+      sb.from('app_settings').select('show_demo_sellers').eq('id', 1).maybeSingle(),
+    ]);
+    // A missing row is the column default (on), as in SQL; a failed read counts as off.
+    demoSwitch = settings.error ? false : (settings.data as { show_demo_sellers?: boolean } | null)?.show_demo_sellers !== false;
     if (r.error || !r.data) return;
     const rows = (r.data as unknown as (ListingCardRow & { seller_id: string; seller_verified?: boolean })[]).filter((row) => row.seller_id !== profileId);
     const sellers = await sellerReputations([...new Set(rows.map((row) => row.seller_id))]);
     if (!sellers) return;
+    ok = true;
     const { demo, reputations } = sellers;
     realSellerListings = new Set(rows.filter((row) => reputations.has(row.seller_id)).map((row) => row.id));
     sampleListings = new Set(rows.filter((row) => demo.has(row.seller_id)).map((row) => row.id));
@@ -110,6 +157,16 @@ export async function loadListings(): Promise<void> {
     listingCache = rows.map((row) => rowToItem(withReputation(row, reputations.get(row.seller_id))));
     void loadPhotos(rows.map((row) => row.id));
   } finally {
+    if (ok) {
+      listingsOk = true;
+      listingsError = false;
+    } else if (!listingsOk) {
+      // No load has worked yet: drop the prototype's ITEMS (they would show as if live) for the error state.
+      listingCache = [];
+      sampleListings = new Set();
+      verifiedListings = new Set();
+      listingsError = true;
+    }
     listingsLoaded = true;
     listener?.rerender();
   }
@@ -247,12 +304,49 @@ const DEAL_COLS = 'listing_id, stage, offer, counter, price, msg, slots, slot, c
  */
 export async function loadDeals(): Promise<Record<string, Deal> | null> {
   const sb = browserSupabase();
-  if (!sb || !profileId) return null;
+  if (!sb) return null;
+  if (!profileId) { setDealsStatus('error'); return null; }
   const r = await sb.from('deals').select(DEAL_COLS).eq('buyer_id', profileId);
-  if (r.error || !r.data) return null;
+  if (r.error || !r.data) {
+    console.warn('StudioLoop: could not load your deals (' + r.error?.code + ').');
+    setDealsStatus('error');
+    return null;
+  }
   const deals: Record<string, Deal> = {};
   for (const row of r.data as unknown as DealRow[]) deals[row.listing_id] = rowToDeal(row);
+  setDealsStatus('ready');
   return deals;
+}
+
+// Whether your deals have loaded, for Loopy's own loading and error states (like Studio's).
+let dealsStatus: 'loading' | 'ready' | 'error' = 'loading';
+
+/**
+ * Where your deals stand.
+ * @returns 'demo' without a backend (the prototype's inbox), else 'loading' until loadDeals() has
+ *   answered, then 'ready' or 'error'.
+ */
+export function getDealsStatus(): 'demo' | 'loading' | 'ready' | 'error' {
+  if (!browserSupabase()) return 'demo';
+  return dealsStatus;
+}
+
+/**
+ * Loopy's "Try again": saves the account again if no profile exists yet, then reloads your deals and
+ * merges them under any made this session (as App.tsx does after sign-in).
+ * @returns A promise that settles when the reload has finished.
+ */
+export async function retryDeals(): Promise<void> {
+  setDealsStatus('loading');
+  const st = listener ? listener.get() : null;
+  if (!profileId && st) await syncAccount(st);
+  const deals = await loadDeals();
+  if (deals && listener?.set) listener.set({ deals: { ...deals, ...listener.get().deals } });
+}
+
+function setDealsStatus(status: 'loading' | 'ready' | 'error'): void {
+  dealsStatus = status;
+  listener?.rerender();
 }
 
 /**
@@ -680,6 +774,7 @@ function forgetAccount(): void {
   studioStatus = 'loading';
   studioWorks = [];
   studioRating = null;
+  dealsStatus = 'loading';
 }
 
 // ---------- app events (T6) ----------
