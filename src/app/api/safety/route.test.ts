@@ -84,6 +84,20 @@ describe('POST /api/safety', () => {
     expect((await call({ kind: 'message', text: 'Send me a $30 gift card first' })).body).toMatchObject({ verdict: 'block', category: 'scam', phrase: '' });
   });
 
+  it('a prohibited item is block, never review; other reviews stay review', async () => {
+    setClaudeForTests(scriptedClaude([jsonReply({ verdict: 'review', category: 'prohibited_item', phrase: 'brass knuckles keychain' })]).client);
+    expect((await call({ kind: 'listing', text: 'Novelty brass knuckles keychain' })).body).toMatchObject({ verdict: 'block', category: 'prohibited_item', phrase: 'brass knuckles keychain' });
+    setClaudeForTests(scriptedClaude([jsonReply({ verdict: 'review', category: 'off_campus', phrase: 'my place' })]).client);
+    expect((await call({ kind: 'listing', text: 'Desk, pick up at my place' })).body).toMatchObject({ verdict: 'review', category: 'off_campus' });
+  });
+
+  it('the policy says weapons and drugs are always block', async () => {
+    const c = scriptedClaude([jsonReply({ verdict: 'allow', category: 'none', phrase: '' })]);
+    setClaudeForTests(c.client);
+    await call({ kind: 'listing', text: 'Crochet hat' });
+    expect((c.requests[0] as { system: string }).system).toContain('Weapons and drugs are always block, never review');
+  });
+
   it('allow always means category none and no phrase', async () => {
     setClaudeForTests(scriptedClaude([jsonReply({ verdict: 'allow', category: 'scam', phrase: 'hat' })]).client);
     expect((await call({ kind: 'listing', text: 'Crochet hat' })).body).toStrictEqual({ source: 'claude', verdict: 'allow', category: 'none', phrase: '' });

@@ -62,8 +62,12 @@ export function dealOutcome(listingId: string): Promise<boolean> {
  * Publishes a listing from the review screen (called by publish in view.ts).
  * @param listing The listing as the post flow built it.
  * @returns The listing as stored. For now it is kept in state only (T9 saves it to Supabase).
+ *   If Safety's verdict on its text is anything but 'allow', it is held back from Discover (listingHeld)
+ *   and the seller sees REVIEW_TOAST; the verdict usually is cached already from the review screen.
  */
 export function publishListing(listing: Posted): Posted {
+  const st = listener ? listener.get() : null;
+  void holdIfReviewed(listing.id, listing.t, st ? st.dDesc : '');
   return listing;
 }
 
@@ -128,13 +132,22 @@ async function postJson<T>(path: string, body: unknown, timeoutMs: number): Prom
   }
 }
 
-// ---------- listing Safety flag (T6) ----------
+// ---------- listing Safety flag (T6) and review hold ----------
 // view.ts: bannedHit = listingFlag(title, desc). Same shape as the prototype's BANNED match:
 // null when clean, otherwise [words] for the banner (“…” can’t be sold on StudioLoop).
 // The BANNED list answers at once; Claude's verdict arrives a moment later (debounced) and is cached
-// per text. Only things that can't be sold raise the banner; other categories are for messages.
+// per text. Only things that can't be sold raise the banner. Anything else that isn't 'allow' (a
+// 'review', or a 'block' for another reason) can be published, but is held back from Discover until
+// a moderator approves it: see publishListing.
 const FLAG_DEBOUNCE_MS = 700;
-const flagCache = new Map<string, string>(); // text → offending words ('' = clean or unchecked)
+export const REVIEW_TOAST = 'Safety is reviewing this listing. It goes live once approved.';
+
+// banner: the words the banner quotes ('' = no banner). held: publish it, but keep it out of Discover.
+type ListingVerdict = { banner: string; held: boolean };
+const CLEAN: ListingVerdict = { banner: '', held: false };
+const flagCache = new Map<string, ListingVerdict>();
+const flagChecks = new Map<string, Promise<ListingVerdict>>();
+const heldListings = new Set<string>();
 let flagWanted = '';
 let flagTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -153,29 +166,64 @@ export function listingFlag(title: string, desc: string): RegExpMatchArray | nul
   if (hit) return hit;
   if (!title.trim() || typeof window === 'undefined' || !browserSupabase()) return null;
   const cached = flagCache.get(text);
-  if (cached !== undefined) return cached ? asMatch(cached, text) : null;
+  if (cached) return cached.banner ? asMatch(cached.banner, text) : null;
   if (flagWanted !== text) {
     flagWanted = text;
     clearTimeout(flagTimer);
-    flagTimer = setTimeout(function () { void checkListing(text); }, FLAG_DEBOUNCE_MS);
+    flagTimer = setTimeout(function () { void checkListing(text, title); }, FLAG_DEBOUNCE_MS);
   }
   return null;
 }
 
-// Asks /api/safety about one text and caches the answer. A failed check counts as clean (the word
-// list already ran) and is cached too, so a broken network never causes a retry loop.
-async function checkListing(text: string): Promise<void> {
-  const r = await postJson<SafetyReply>('/api/safety', { kind: 'listing', text: text.slice(0, 2000) }, 6000);
-  const blocked = !!r && r.verdict === 'block';
-  const cannotBeSold = !!r && (r.category === 'prohibited_item' || r.category === 'academic_dishonesty');
-  const sellable = !(blocked && cannotBeSold);
-  if (flagCache.size > 200) flagCache.clear();
-  flagCache.set(text, sellable ? '' : r.phrase);
-  if (!sellable && r.phrase && flagWanted === text) listener?.rerender();
+// Asks /api/safety about one text and caches the answer (one request per text, even if publish asks
+// while the debounced check is in flight). A failed check counts as clean (the word list already
+// ran) and is cached too, so a broken network never causes a retry loop.
+function checkListing(text: string, title: string): Promise<ListingVerdict> {
+  let pending = flagChecks.get(text);
+  if (pending) return pending;
+  pending = postJson<SafetyReply>('/api/safety', { kind: 'listing', text: text.slice(0, 2000) }, 6000).then(function (r) {
+    const result = toListingVerdict(r, title);
+    if (flagCache.size > 200) { flagCache.clear(); flagChecks.clear(); }
+    flagCache.set(text, result);
+    if (result.banner && flagWanted === text) listener?.rerender();
+    return result;
+  });
+  flagChecks.set(text, pending);
+  return pending;
+}
+
+// What a Safety reply means for a listing. The banner quotes Claude's grounded phrase, or the title
+// when the phrase was dropped (it wasn't in the text), so a block always shows a banner.
+function toListingVerdict(r: SafetyReply | null, title: string): ListingVerdict {
+  if (!r || r.verdict === 'allow') return CLEAN;
+  const cannotBeSold = r.category === 'prohibited_item' || r.category === 'academic_dishonesty';
+  if (r.verdict === 'block' && cannotBeSold) return { banner: r.phrase || title.trim(), held: true };
+  return { banner: '', held: true };
 }
 
 function asMatch(words: string, text: string): RegExpMatchArray {
   return Object.assign([words], { index: Math.max(0, text.indexOf(words)), input: text }) as RegExpMatchArray;
+}
+
+/**
+ * Whether a just-published listing is held back from Discover while Safety reviews it.
+ * @param id The listing id (view.ts filters Discover with it).
+ * @returns true while it waits for a moderator.
+ */
+export function listingHeld(id: string): boolean {
+  return heldListings.has(id);
+}
+
+// Called by publishListing: uses the review screen's cached verdict (or waits for / starts the check)
+// and, when Safety wants a moderator to look, keeps the listing out of Discover and tells the seller.
+async function holdIfReviewed(id: string, title: string, desc: string): Promise<void> {
+  const text = title + ' ' + desc;
+  if (typeof window === 'undefined' || !browserSupabase() || text.match(BANNED)) return;
+  const verdict = flagCache.get(text) || await checkListing(text, title);
+  if (!verdict.held) return;
+  heldListings.add(id);
+  listener?.toast(REVIEW_TOAST);
+  listener?.rerender();
 }
 
 // ---------- post photos and Loopy's draft (T7) ----------

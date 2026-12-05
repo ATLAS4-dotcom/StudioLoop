@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./supabase/client', () => ({ browserSupabase: () => ({}) }));
 
-import { dealOutcome, getDraft, HELD_TOAST, listingFlag, loopyDraft, loopyNote, pickPostPhoto, postPhotoUrl, requestDraft, resetPost, sendOffer, setApiListener, showLoopyDraft } from './api';
+import {
+  dealOutcome, getDraft, HELD_TOAST, listingFlag, listingHeld, loopyDraft, loopyNote, pickPostPhoto, postPhotoUrl, publishListing,
+  requestDraft, resetPost, REVIEW_TOAST, sendOffer, setApiListener, showLoopyDraft,
+} from './api';
 import { DRAFTS } from './mock';
 import { initialState } from './state';
 
@@ -52,6 +55,50 @@ describe('listingFlag (view.ts bannedHit)', () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(fetchMock).toHaveBeenCalledTimes(2); // cached: no retry loop
     expect(rerender).not.toHaveBeenCalled();
+  });
+});
+
+describe('a block with no quotable phrase', () => {
+  it('still raises the banner, quoting the title', async () => {
+    fetchMock.mockResolvedValue(reply({ verdict: 'block', category: 'prohibited_item', phrase: '' }));
+    listingFlag('Leftover pills from my prescription', 'ask me');
+    await vi.advanceTimersByTimeAsync(800);
+    expect(listingFlag('Leftover pills from my prescription', 'ask me')?.[0]).toBe('Leftover pills from my prescription');
+  });
+});
+
+describe('publishListing (Safety review hold)', () => {
+  const post = (id: string, t: string) => ({ id, k: 'used' as const, t, cat: 'Dorm', p: 20, tile: '#fff', ic: 'lamp' as const });
+  const withDraft = (dTitle: string, dDesc: string) => setApiListener({ get: () => ({ ...initialState(), dTitle, dDesc }), rerender, toast });
+
+  it('holds a listing Safety wants reviewed out of Discover, and tells the seller', async () => {
+    fetchMock.mockResolvedValue(reply({ verdict: 'review', category: 'off_campus', phrase: 'my place' }));
+    withDraft('Desk', 'Pick up at my place');
+    listingFlag('Desk', 'Pick up at my place');
+    await vi.advanceTimersByTimeAsync(800);
+    expect(listingFlag('Desk', 'Pick up at my place')).toBeNull(); // publishable: no banner
+    publishListing(post('p1', 'Desk'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(listingHeld('p1')).toBe(true);
+    expect(toast).toHaveBeenCalledWith(REVIEW_TOAST);
+    expect(fetchMock).toHaveBeenCalledTimes(1); // reused the review screen's verdict
+  });
+
+  it('checks at publish when the review screen’s check has not run yet', async () => {
+    fetchMock.mockResolvedValue(reply({ verdict: 'block', category: 'scam', phrase: 'deposit' }));
+    withDraft('Mini fridge', 'Send a deposit to hold it');
+    publishListing(post('p2', 'Mini fridge'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(listingHeld('p2')).toBe(true);
+  });
+
+  it('lets a clean listing straight through', async () => {
+    fetchMock.mockResolvedValue(reply({ verdict: 'allow', category: 'none', phrase: '' }));
+    withDraft('Floor lamp', 'Works fine');
+    publishListing(post('p3', 'Floor lamp'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(listingHeld('p3')).toBe(false);
+    expect(toast).not.toHaveBeenCalled();
   });
 });
 

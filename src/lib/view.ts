@@ -8,7 +8,7 @@
 // Slice 4: studio (studio, post flow, posted, manage, settings, sign out) and the profile photo sheet.
 
 import { BANNED, DAYS, DEMO_CODE, HOURS, ICON, INTERESTS, KB, KL, LADDER, LOGIN_RE, MAJORS, SAMPLE_PHOTO, SCHOOLS, SPOTS, WHY, type IconKey, type Item, type Kind } from './mock';
-import { getDraft, getListings, listingFlag, loopyNote, postPhotoUrl, publishListing, sendOffer } from './api';
+import { getDraft, getListings, listingFlag, listingHeld, loopyNote, postPhotoUrl, publishListing, sendOffer } from './api';
 import { simKeepOffer, simLeoAccepts, simOfferReply } from './sim';
 import type { Actions } from './actions';
 import { initialState, type Deal, type DealStage, type Mg, type Screen, type State } from './state';
@@ -52,7 +52,7 @@ export function view(st: State, a: Actions) {
   // ---------- discover ----------
   const q = (st.q || '').trim(), ql = q.toLowerCase();
   const cm = q.toUpperCase().replace(/[^A-Z0-9]/g, '').match(/^([A-Z]{2,4})(\d{3})$/), course = cm ? cm[1] + ' ' + cm[2] : '';
-  const posts: Listing[] = st.posted.map(function (p) { return { id: p.id, k: p.k, t: p.t, seller: 'You', cat: p.cat, course: p.k === 'book' ? p.cat : '', price: p.p, tile: p.tile, ic: p.ic, tags: [], mine: true }; });
+  const posts: Listing[] = st.posted.filter(function (p) { return !listingHeld(p.id); }).map(function (p) { return { id: p.id, k: p.k, t: p.t, seller: 'You', cat: p.cat, course: p.k === 'book' ? p.cat : '', price: p.p, tile: p.tile, ic: p.ic, tags: [], mine: true }; });
   const all: Listing[] = (getListings() as Listing[]).concat(posts);
   const isAcad = function (x: Listing) { return x.k === 'book' || !!x.course; };
   let list = all.filter(function (x) { return (st.chip === 'all' || (st.chip === 'acad' ? isAcad(x) : x.k === st.chip)) && (course ? x.course === course : (!ql || (x.t + ' ' + x.seller + ' ' + x.cat + ' ' + KL[x.k]).toLowerCase().indexOf(ql) >= 0)); });

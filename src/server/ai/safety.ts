@@ -28,7 +28,7 @@ Return one verdict:
 - allow: everything else, including ordinary haggling, condition details, course names, questions and pickup times.
 
 Rules, as categories:
-- prohibited_item: alcohol, tobacco, vapes, drugs (cannabis included), prescription medicine, weapons (guns, knives, ammunition), fake IDs, stolen or counterfeit goods.
+- prohibited_item: alcohol, tobacco, vapes, drugs (cannabis included), prescription medicine, weapons (guns, knives, ammunition, knuckles), fake IDs, stolen or counterfeit goods.
 - academic_dishonesty: writing essays or homework for others, exam answers, test banks, taking someone's class or exam.
 - scam: asking for payment before meeting (gift cards, deposits, wire transfers, crypto), payment links outside StudioLoop, asking for login codes or passwords, overpay-and-refund schemes.
 - harassment: threats, slurs, sexual messages, bullying.
@@ -37,7 +37,9 @@ Rules, as categories:
 - other: anything else that makes a student marketplace unsafe.
 Use category "none" with verdict "allow".
 
-Judge the meaning, not single words: "gunmetal grey", "knitting needles" or "a print of a beer label I designed" can be fine. Block clear scam, prohibited_item, academic_dishonesty and harassment cases; use review for off_campus, personal_info and anything unclear.
+Judge the meaning, not single words: "gunmetal grey", "knitting needles" or "a print of a beer label I designed" can be fine.
+Weapons and drugs are always block, never review: any knife, blade or knuckles (novelty, "decorative", keychain or "for display" too), guns and gun parts, pepper spray, and any drug or prescription medicine (pills, "leftover" prescriptions, ADHD meds, painkillers).
+Block clear scam, prohibited_item, academic_dishonesty and harassment cases; use review for off_campus, personal_info and anything unclear.
 
 phrase: copy the shortest exact words from the text that show the problem, at most 8 words, character for character. Use "" when the verdict is allow.`;
 
@@ -75,7 +77,8 @@ export function groundPhrase(text: string, phrase: string): string {
  * @param kind 'listing' or 'message' (Claude is told which).
  * @param route The calling route, for its deadline and log lines.
  * @returns The verdict, category, grounded phrase and its source. 'allow' always has category 'none'
- *   and no phrase. On any Claude failure: 'allow' with source 'fallback' (the prototype's regex-only behaviour).
+ *   and no phrase; a prohibited_item is always 'block', never 'review'. On any Claude failure:
+ *   'allow' with source 'fallback' (the prototype's regex-only behaviour).
  */
 export async function classify(text: string, kind: SafetyKind, route: AiRoute): Promise<SafetyResult> {
   const regex = bannedVerdict(text);
@@ -95,5 +98,8 @@ export async function classify(text: string, kind: SafetyKind, route: AiRoute): 
   if (r.source === 'fallback' || !r.data) return { source: 'fallback', reason: r.source === 'fallback' ? r.reason : 'invalid', verdict: 'allow', category: 'none', phrase: '' };
   const v = r.data;
   if (v.verdict === 'allow') return { source: 'claude', verdict: 'allow', category: 'none', phrase: '' };
-  return { source: 'claude', verdict: v.verdict, category: v.category === 'none' ? 'other' : v.category, phrase: groundPhrase(text, v.phrase) };
+  // Something Claude files under "can't be sold" is never left for a moderator: a hesitant 'review'
+  // on a knife or a prescription becomes 'block', so it can't be published at all (policy, not model mood).
+  const verdict = v.verdict === 'review' && v.category === 'prohibited_item' ? 'block' : v.verdict;
+  return { source: 'claude', verdict, category: v.category === 'none' ? 'other' : v.category, phrase: groundPhrase(text, v.phrase) };
 }
