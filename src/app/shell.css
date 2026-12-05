@@ -105,3 +105,23 @@ body {
   flex-direction: column;
   gap: 4px;
 }
+
+/* Approved exception (T3): the review screen's price is typed into the stepper's output. The input
+   looks like the output's text (same font, no box); a dashed underline says it can be edited, and
+   focus shows the accent outline. Its width follows the number of digits (view.ts dPriceWidth). */
+.sl.p0 .price-input {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+  border-bottom: 2px dashed var(--line);
+  border-radius: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 1ch;
+  text-align: left;
+}
+.sl.p0 .price-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}

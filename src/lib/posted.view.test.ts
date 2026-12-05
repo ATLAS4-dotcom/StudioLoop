@@ -5,10 +5,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Patch } from './store';
 import type { State } from './state';
 
-vi.mock('./supabase/client', () => ({ browserSupabase: () => ({}) }));
+import { fakeStorage, stubPhotoEncoding } from '../../test/helpers/photos';
+
+// A signed-in browser whose photo upload succeeds: every listing needs a photo (T1).
+vi.mock('./supabase/client', () => ({ browserSupabase: () => client }));
+let client: unknown = {};
 vi.mock('./account', () => ({ ensureSession: async () => 'u1', syncAccountWith: async () => 'me' }));
 
-beforeEach(() => { vi.stubGlobal('window', {}); });
+beforeEach(() => {
+  vi.stubGlobal('window', {});
+  stubPhotoEncoding();
+  client = { storage: fakeStorage().storage, from: () => ({ insert: async () => ({ error: null }) }) };
+});
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('Posted screen sub-line', () => {
@@ -28,8 +36,11 @@ describe('Posted screen sub-line', () => {
     set({ posted: [posted], lastTitle: 'Hat' });
     expect(view(st, a).postedSub).toBe('“Hat” is in classmates’ feeds now. Loopy tells you when someone wants it.');
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 'l99', in_review: true }))));
+    api.pickPostPhoto(0, new File(['x'], 'p.jpg', { type: 'image/jpeg' }));
+    await new Promise((r) => setTimeout(r, 0));
     api.publishListing(posted);
     await new Promise((r) => setTimeout(r, 0));
+    expect(vi.mocked(fetch)).toHaveBeenCalledWith('/api/listings', expect.anything());
     expect(view(st, a)).toMatchObject({ postedHeading: 'Sent to Safety review. It goes live once approved.', postedSub: 'Loopy tells you when Safety approves it.' });
   });
 });

@@ -12,6 +12,7 @@ import { codeFrom, fallbackListing, followedMakers, getDraft, getListings, getSt
 import { demoSellers } from './algo/seed';
 import { collegeProvedBy } from './algo/cunyEmail';
 import { backendConfigured } from './supabase/configured';
+import { parsePrice, PRICE_MAX, priceNote, stepPrice } from './algo/price';
 import { specialtyText, studioStats } from './algo/studio';
 import { simKeepOffer, simLeoAccepts, simOfferReply } from './sim';
 import type { Actions } from './actions';
@@ -149,6 +150,8 @@ export function view(st: State, a: Actions) {
   const stEmpty = !stLoad && !stErr && (ds === 'empty' || (!demoStudio && mine.length === 0));
   const postedHeld = st.posted.length > 0 && listingHeld(st.posted[0].id);
   const dType = getDraft(st.ptype);
+  // T3: the seller's price is free within $1–$500; outside Loopy's fair range only a note says so.
+  const dNote = priceNote(st.dPrice, dType.lo, dType.hi);
   const bannedHit = listingFlag(st.dTitle, st.dDesc);
   const photoFlag = ds === 'error' && sc === 'post3';
   const star =function (n: number) { const on = st.rating >= n; return { on: tf(st.rating === n), aria: n + (n === 1 ? ' star' : ' stars'), fg: on ? 'var(--star-on-ink)' : 'var(--muted-2)', bg: on ? 'var(--star-on)' : 'var(--surface)', pick: function () { set({ rating: n }); } }; };
@@ -279,12 +282,14 @@ export function view(st: State, a: Actions) {
     dTitle: st.dTitle, setTitle: function (e: ValEvent) { const v = e.target.value; set({ dTitle: v }); if (BANNED.test(v)) { a.mark('safety'); } },
     dDesc: st.dDesc, setDesc: function (e: ValEvent) { set({ dDesc: e.target.value }); },
     dKind: KL[st.ptype], dKindBg: KB[st.ptype], dCat: dType.cat, dRange: '$' + dType.lo + '–$' + dType.hi, dWhy: dType.why,
-    dPrice: String(st.dPrice), priceDown: function () { set({ dPrice: Math.max(dType.lo, st.dPrice - 1) }); }, priceUp: function () { set({ dPrice: Math.min(dType.hi, st.dPrice + 1) }); },
-    publish: function () { if (bannedHit) { return; } if (real && !hasPostPhoto()) { a.say(NO_PHOTO_TOAST); set({ screen: 'post1' }); return; } if (!hasVerifiedEmail()) { a.requireEmail('publish'); return; } const id = 'p' + (st.posted.length + 1); const m = Object.assign({}, st.mg); m[id] = { price: st.dPrice, mto: st.ptype === 'diy', paused: false, sold: false }; const listing = publishListing({ id: id, k: st.ptype, t: st.dTitle, cat: dType.cat, p: st.dPrice, tile: dType.tile, ic: dType.ic }); set({ posted: [listing].concat(st.posted), mg: m, lastTitle: st.dTitle, screen: 'posted' }); a.mark('post'); },
+    dPrice: st.dPrice ? String(st.dPrice) : '', dPriceWidth: Math.max(1, String(st.dPrice || '').length) + 'ch', dPriceNote: dNote.text, dPriceErr: dNote.error,
+    setPrice: function (e: { target: { value: string } }) { const p = parsePrice(e.target.value); if (p !== null) { set({ dPrice: p }); } },
+    priceDown: function () { set({ dPrice: stepPrice(st.dPrice, -1) }); }, priceUp: function () { set({ dPrice: stepPrice(st.dPrice, 1) }); },
+    publish: function () { if (bannedHit || dNote.error) { return; } if (real && !hasPostPhoto()) { a.say(NO_PHOTO_TOAST); set({ screen: 'post1' }); return; } if (!hasVerifiedEmail()) { a.requireEmail('publish'); return; } const id = 'p' + (st.posted.length + 1); const m = Object.assign({}, st.mg); m[id] = { price: st.dPrice, mto: st.ptype === 'diy', paused: false, sold: false }; const listing = publishListing({ id: id, k: st.ptype, t: st.dTitle, cat: dType.cat, p: st.dPrice, tile: dType.tile, ic: dType.ic }); set({ posted: [listing].concat(st.posted), mg: m, lastTitle: st.dTitle, screen: 'posted' }); a.mark('post'); },
     lastTitle: st.lastTitle, postedHeading: postedHeld ? 'Sent to Safety review. It goes live once approved.' : 'Live in Discover.',
     postedSub: postedHeld ? 'Loopy tells you when Safety approves it.' : '“' + st.lastTitle + '” is in classmates’ feeds now. Loopy tells you when someone wants it.',
     mg: { title: mw.t, tile: mw.tile, icon: ICON[mw.ic], photo: photoFor(mw.id), kind: KL[mw.k], kindBg: KB[mw.k], views: String(mw.views), saves: String(mw.saves), deals: String(mw.deals), price: String(mm.price), mto: tf(mm.mto), paused: tf(mm.paused), status: mm.sold ? 'Sold' : (mm.paused ? 'Paused' : 'Live'), cls: mm.sold ? 'p-info' : (mm.paused ? 'p-wait' : 'p-ok') },
-    mgDown: function () { a.patchMg({ price: Math.max(5, mm.price - 1) }); }, mgUp: function () { a.patchMg({ price: mm.price + 1 }); },
+    mgDown: function () { a.patchMg({ price: Math.max(5, mm.price - 1) }); }, mgUp: function () { a.patchMg({ price: Math.min(PRICE_MAX, mm.price + 1) }); },
     mgMto: function () { a.patchMg({ mto: !mm.mto }); }, mgPause: function () { a.patchMg({ paused: !mm.paused }); },
     mgSave: function () { set({ screen: 'studio' }); a.say(mm.paused ? 'Saved. The listing is hidden from Discover.' : 'Saved. Buyers see the new details now.'); },
     mgSold: function () { a.patchMg({ sold: true }); set({ screen: 'studio', stTab: 'sold' }); a.say('Marked as sold. Nice!'); },

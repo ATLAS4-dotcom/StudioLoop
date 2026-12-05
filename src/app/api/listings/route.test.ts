@@ -61,6 +61,21 @@ describe('POST /api/listings', () => {
     expect(claude.requests).toHaveLength(0);
   });
 
+  it('400 bad_price with the rule as its message for a price that isn’t whole dollars from $1 to $500; nothing written', async () => {
+    for (const price of [0, 501, 12.5, -1]) {
+      expect(await call({ ...LISTING, price })).toStrictEqual({ status: 400, body: { error: 'bad_price', message: 'Enter a whole-dollar price from $1 to $500.' } });
+    }
+    expect((await call({ ...LISTING, price: '20' })).body.error).toBe('bad_price');
+    expect(listings()).toHaveLength(0);
+  });
+
+  it('accepts any whole-dollar price from $1 to $500, inside the fair range or not', async () => {
+    setClaudeForTests(scriptedClaude([verdict('allow', 'none'), verdict('allow', 'none')]).client);
+    expect((await call({ ...LISTING, price: 1 })).status).toBe(200);
+    expect((await call({ ...LISTING, price: 500 })).status).toBe(200);
+    expect(listings().map((l) => l.price)).toStrictEqual([1, 500]);
+  });
+
   it('400 for a malformed body (bad range, unknown icon)', async () => {
     expect((await call({ ...LISTING, lo: 40, hi: 30 })).status).toBe(400);
     expect((await call({ ...LISTING, ic: 'skull' })).status).toBe(400);
