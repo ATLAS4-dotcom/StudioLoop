@@ -108,10 +108,13 @@ A few design choices worth knowing:
 - **The demo never breaks.** Every Claude call has a deadline. On a timeout, refusal, bad output or API error, the route returns the prototype's simulated behaviour and says `source: 'fallback'`.
 - **Cheap where it can be.** Safety uses the small, fast model (Haiku 5.5) because it runs while you type; drafting and Loopy use Opus 5.5.
 
+For the full picture (data model, Loopy's tool loop, the Safety layers and eval, tests and known gaps), read [docs/TECHNICAL.md](docs/TECHNICAL.md). [docs/QA-PREP.md](docs/QA-PREP.md) answers the fifteen hardest technical questions about the project.
+
 ## Folder guide
 
 | Folder | What's inside |
 |---|---|
+| `docs/` | The technical guide and the hard-questions Q&A. |
 | `design/` | The approved prototype (`Final-P0.dc.html`), reference screenshots and the port spec. The source of truth for every screen. |
 | `src/screens/`, `src/sheets/` | One React component per screen and bottom sheet, ported from the prototype. Frozen: they only display what `view.ts` gives them. |
 | `src/lib/view.ts` | Turns app state into everything the screens show, like the prototype's `renderVals()`. |
