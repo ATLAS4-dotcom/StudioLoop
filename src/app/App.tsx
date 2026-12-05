@@ -34,6 +34,7 @@ import { Posted } from '@/screens/Posted';
 import { ManageListing } from '@/screens/ManageListing';
 import { Settings } from '@/screens/Settings';
 import { BuySheet } from '@/sheets/BuySheet';
+import { DemoMode } from './DemoMode';
 import { AskSheet } from '@/sheets/AskSheet';
 import { CustomOrderSheet } from '@/sheets/CustomOrderSheet';
 import { ReportSheet } from '@/sheets/ReportSheet';
@@ -109,6 +110,7 @@ function Phone() {
   return (
     <div className="sl p0 app-root">
       <div className="phone app-phone" id="p0-phone">
+        <DemoMode />
         <div className="scroll" ref={scrollRef}>
           {/* ===== ONBOARDING ===== */}
           {v.sWelcome && <Welcome v={v} />}

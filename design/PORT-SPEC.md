@@ -102,6 +102,7 @@ The port is frozen. The backend plugs in only at these seams, so screens and `vi
 | `src/lib/sim.ts` | Simulated counterparty replies, listed under "Demo mode". One backend rule: no seller reply after Safety held your message (`dealOutcome()` from `api.ts`). |
 | `src/lib/actions.ts` | `runDraft` calls `/api/draft`; `slotsFor` reads seller free times from the api cache, falling back to `SELLER_FREE`. |
 | `src/app/App.tsx` effects | Registers `api.ts`'s listener (`setApiListener`: `get`, `rerender` = `set({})`, `toast` = `say`), start-up loads, the Loopy call when the buy sheet opens (and the revert to the template when the offer changes under an untouched Loopy message), the Demo mode pill. The review screen's Safety check is debounced inside `listingFlag()`. |
+| `src/app/DemoMode.tsx` + `shell.css` | The shell's Demo mode pill, in the empty strip above `.scroll` where the status bar was, under the sheet scrim. Tapping it lists what is simulated and what is real. Its open flag is local UI state, not `State`. |
 | `src/lib/supabase/` | Browser Supabase client (publishable key only). |
 | `src/server/` | Server-only code (`import 'server-only'`): Supabase server and admin clients, Claude client, AI guard, tool handlers. |
 | `src/app/api/*/route.ts` | `/api/draft`, `/api/safety`, `/api/loopy`, `/api/deals`. |
