@@ -6,7 +6,7 @@
 import { BANNED, DRAFTS, ITEMS, type Draft, type Item, type Kind } from './mock';
 import type { Deal, Mg, Posted, State } from './state';
 import type { DealRequest, ListingRequest } from './ai/schemas';
-import { dealPatchToRow, mgToListingRow, rowToDeal, rowToItem, type DealRow, type ListingCardRow } from './algo/rows';
+import { dealPatchToRow, mgToListingRow, rowToDeal, rowToItem, withReputation, type DealRow, type ListingCardRow, type Reputation } from './algo/rows';
 import { averageRating, dealCounts, rowToStudioWork, type StudioRow, type StudioWork } from './algo/studio';
 import { browserSupabase } from './supabase/client';
 import { ensureSession, syncAccountWith } from './account';
@@ -39,9 +39,38 @@ export async function loadListings(): Promise<void> {
   if (!sb) return;
   const r = await sb.from('listing_cards').select(CARD_COLS).eq('status', 'live').order('created_at');
   if (r.error || !r.data || r.data.length === 0) return;
-  const rows = r.data as unknown as (ListingCardRow & { seller_id: string })[];
-  listingCache = rows.filter((row) => row.seller_id !== profileId).map(rowToItem);
+  const rows = (r.data as unknown as (ListingCardRow & { seller_id: string })[]).filter((row) => row.seller_id !== profileId);
+  const reputations = await sellerReputations([...new Set(rows.map((row) => row.seller_id))]);
+  if (!reputations) return;
+  listingCache = rows.map((row) => rowToItem(withReputation(row, reputations.get(row.seller_id))));
   listener?.rerender();
+}
+
+/**
+ * Each real seller's reputation, from the ratings they received (the ratings table is public).
+ * Demo sellers are left out, so their cards keep the seeded rating and sales; a seller the profile
+ * lookup can't confirm as a demo seller is treated as real, so the stored 5.0 never shows by mistake.
+ * @param sellerIds The profile ids on the cards.
+ * @returns Reputation by profile id (real sellers only), or null when a lookup fails.
+ */
+async function sellerReputations(sellerIds: string[]): Promise<Map<string, Reputation> | null> {
+  const sb = browserSupabase();
+  if (!sb) return null;
+  const people = await sb.from('profiles').select('id, is_demo').in('id', sellerIds);
+  if (people.error || !people.data) return null;
+  const demo = new Set((people.data as { id: string; is_demo: boolean }[]).filter((p) => p.is_demo).map((p) => p.id));
+  const real = sellerIds.filter((id) => !demo.has(id));
+  const reputations = new Map<string, Reputation>();
+  if (real.length === 0) return reputations;
+  const got = await sb.from('ratings').select('ratee_id, stars').in('ratee_id', real);
+  if (got.error || !got.data) return null;
+  const ratings = got.data as { ratee_id: string; stars: number }[];
+  for (const id of real) {
+    // Each rating closes one finished deal, so the count of ratings is the count of rated sales.
+    const stars = ratings.filter((x) => x.ratee_id === id).map((x) => x.stars);
+    reputations.set(id, { rating: averageRating(stars), sold: stars.length });
+  }
+  return reputations;
 }
 
 // ---------- your deals (T9) ----------

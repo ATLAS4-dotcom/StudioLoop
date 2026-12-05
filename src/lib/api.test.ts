@@ -153,10 +153,33 @@ describe('loadListings / loadDeals / saveDeal / saveListing (Supabase)', () => {
         { listing_id: 'tote', buyer_id: 'someone', stage: 'sent', offer: 27, counter: null, price: null, msg: null, slots: [], slot: 0, counter_seen: false, rating: null },
       ],
       listings: [{ id: 'l9', price: 20, mto: false, status: 'live' }],
+      profiles: ITEMS.map((it) => ({ id: 'seller-' + it.id, is_demo: true })),
     });
     sbCtx.client = db.client;
   });
   afterEach(() => { sbCtx.client = {}; });
+
+  it('a real seller shows “New seller” until rated, then their real average; demo sellers keep the seed', async () => {
+    const fresh = { ...itemToCardRow({ ...ITEMS[3], id: 'new1', t: 'Desk lamp' }), seller_rating: 5, seller_sold: 0, status: 'live', seller_id: 'real-1' };
+    const rated = { ...itemToCardRow({ ...ITEMS[3], id: 'new2', t: 'Floor lamp' }), seller_rating: 5, seller_sold: 0, status: 'live', seller_id: 'real-2' };
+    db.tables.listing_cards.push(fresh, rated);
+    db.tables.profiles.push({ id: 'real-1', is_demo: false }, { id: 'real-2', is_demo: false });
+    db.tables.ratings = [{ ratee_id: 'real-2', stars: 5 }, { ratee_id: 'real-2', stars: 4 }, { ratee_id: 'seller-bio', stars: 1 }];
+    await loadListings();
+    expect(getListing('new1')?.smeta).toBe('BMCC · New seller');
+    expect(getListing('new2')?.smeta).toBe('BMCC · ★ 4.5 · 2 items sold');
+    expect(getListing('bio')).toStrictEqual(ITEMS[0]);
+  });
+
+  it('never shows the stored 5.0: a seller the lookup can’t confirm as demo counts as real; a failed lookup keeps Discover as it was', async () => {
+    db.tables.profiles = [];
+    await loadListings();
+    expect(getListing('bio')?.smeta).toBe('BMCC · New seller');
+    sbCtx.client = fakeDb({ listing_cards: db.tables.listing_cards }, { fail: ['profiles'] }).client;
+    db.tables.profiles = ITEMS.map((it) => ({ id: 'seller-' + it.id, is_demo: true }));
+    await loadListings();
+    expect(getListing('bio')?.smeta).toBe('BMCC · New seller');
+  });
 
   it('swaps Discover to the live rows (which map back to ITEMS) and leaves out your own once signed in', async () => {
     await loadListings();

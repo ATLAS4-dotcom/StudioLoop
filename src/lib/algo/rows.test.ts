@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { ITEMS } from '../mock';
-import { dealPatchToRow, fairRange, itemToCardRow, mgToListingRow, parseSellerMeta, rowToDeal, rowToItem, sellerMeta, type ListingCardRow } from './rows';
+import { dealPatchToRow, fairRange, itemToCardRow, mgToListingRow, parseSellerMeta, rowToDeal, rowToItem, sellerMeta, withReputation, type ListingCardRow } from './rows';
 
 describe('row mapping', () => {
   it('round-trips every mock item exactly (seed rows → screens)', () => {
@@ -55,5 +55,17 @@ describe('deal and listing rows', () => {
     expect(mgToListingRow({ price: 18, mto: true, paused: false, sold: false })).toStrictEqual({ price: 18, mto: true, status: 'live' });
     expect(mgToListingRow({ price: 18, mto: false, paused: true, sold: false }).status).toBe('paused');
     expect(mgToListingRow({ price: 18, mto: false, paused: true, sold: true }).status).toBe('sold');
+  });
+});
+
+describe('seller reputation', () => {
+  it('a seller nobody has rated yet is a “New seller”, never ★ 5.0', () => {
+    expect(sellerMeta({ college: 'BMCC', rating: null, sold: 0, noun: 'items' })).toBe('BMCC · New seller');
+  });
+  it('withReputation replaces the stored values for a real seller and leaves a demo seller alone', () => {
+    const row = itemToCardRow(ITEMS[0]);
+    expect(withReputation(row, undefined)).toBe(row);
+    expect(rowToItem(withReputation(row, { rating: null, sold: 0 })).smeta).toBe('BMCC · New seller');
+    expect(rowToItem(withReputation(row, { rating: '4.5', sold: 2 })).smeta).toBe('BMCC · ★ 4.5 · 2 books sold');
   });
 });

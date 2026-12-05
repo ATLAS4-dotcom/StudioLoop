@@ -10,10 +10,14 @@ export type ListingCardRow = {
   id: string; kind: Kind; title: string; cat: string; course: string | null;
   price: number; lo: number; hi: number; tile: string; ic: IconKey; tags: string[]; descr: string; suggested_offer: number;
   seller_name: string; seller_ini: string; seller_bg: string; seller_college: string;
-  seller_rating: number | string; seller_sold: number; seller_sold_noun: string;
+  seller_rating: number | string | null; seller_sold: number; seller_sold_noun: string;
 };
 
-export type SellerMeta = { college: string; rating: number; sold: number; noun: string };
+// rating null: nobody has rated this seller yet.
+export type SellerMeta = { college: string; rating: number | null; sold: number; noun: string };
+
+/** A real (not demo) seller's reputation from the ratings table: average stars (null: none yet) and rated sales. */
+export type Reputation = { rating: string | null; sold: number };
 
 /**
  * The fair-range label shown on cards.
@@ -26,9 +30,11 @@ export function fairRange(lo: number, hi: number): string {
 /**
  * The seller line shown on cards, built from separate database columns.
  * @param m College, rating, items sold and the noun for them.
- * @returns e.g. "BMCC · ★ 4.9 · 6 books sold", exactly as the prototype writes it.
+ * @returns e.g. "BMCC · ★ 4.9 · 6 books sold", exactly as the prototype writes it, or "BMCC · New seller"
+ *   when nobody has rated the seller yet.
  */
 export function sellerMeta(m: SellerMeta): string {
+  if (m.rating === null) return m.college + ' · New seller';
   return m.college + ' · ★ ' + Number(m.rating).toFixed(1) + ' · ' + m.sold + ' ' + m.noun + ' sold';
 }
 
@@ -68,12 +74,25 @@ export function itemToCardRow(it: Item): ListingCardRow {
 export function rowToItem(r: ListingCardRow): Item {
   const it: Item = {
     id: r.id, k: r.kind, t: r.title, seller: r.seller_name, ini: r.seller_ini, sbg: r.seller_bg,
-    smeta: sellerMeta({ college: r.seller_college, rating: Number(r.seller_rating), sold: r.seller_sold, noun: r.seller_sold_noun }),
+    smeta: sellerMeta({ college: r.seller_college, rating: r.seller_rating === null ? null : Number(r.seller_rating), sold: r.seller_sold, noun: r.seller_sold_noun }),
     cat: r.cat, price: r.price, fair: fairRange(r.lo, r.hi), lo: r.lo, hi: r.hi, tile: r.tile, ic: r.ic, tags: r.tags, desc: r.descr, offer: r.suggested_offer,
   };
   // ITEMS leaves course out entirely when there is none; keep that shape.
   if (r.course) { it.course = r.course; }
   return it;
+}
+
+/**
+ * Puts a real seller's reputation on their card row in place of the stored profile values.
+ * Why: profiles.rating and sold_count start at 5.0 and 0 for every new profile and are only seeded for
+ * the demo sellers, so showing them for a real student would claim a rating nobody gave.
+ * @param row A listing_cards row.
+ * @param rep The seller's reputation, or undefined for a demo seller (who keeps the seeded values).
+ * @returns The row to pass to rowToItem().
+ */
+export function withReputation(row: ListingCardRow, rep: Reputation | undefined): ListingCardRow {
+  if (!rep) return row;
+  return { ...row, seller_rating: rep.rating, seller_sold: rep.sold };
 }
 
 // One row of public.deals as the browser reads it (the buyer's own deals).
