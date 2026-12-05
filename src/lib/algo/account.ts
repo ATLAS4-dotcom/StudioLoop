@@ -66,7 +66,7 @@ export function stateFromAccount(saved: SavedAccount, email: string): AccountSta
   const free: State['free'] = {};
   for (const r of saved.free) if (isSlotKey(r.day + '-' + r.hour)) free[r.day + '-' + r.hour] = 1;
   return {
-    first: p.first_name || '', last: p.last_name || '', major: p.major || 'Undecided', college: p.college, email,
+    first: p.first_name || '', last: p.last_name || '', major: p.major || '', college: p.college, email,
     why: p.why.slice(), interests: p.interests.slice(), notif: { ...p.notif }, free,
   };
 }

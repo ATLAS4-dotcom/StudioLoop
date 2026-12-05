@@ -47,6 +47,9 @@ export function view(st: State, a: Actions) {
   // Backend B1: sign-in is code-only (no passwords); with a backend the code is emailed for real, and only a
   // BMCC student address proves the college (others are "CUNY verified").
   const real = backendConfigured(), createOk = emailOk, collegeOk = !real || collegeProvedBy(st.email || '') === cs[0];
+  // With a backend, onboarding starts empty, so Next waits for the answers the app needs: a first name and
+  // a major, and at least one goal. Interests and free times keep "Skip for now"; only Next needs a pick.
+  const aboutOk = !!(st.first || '').trim() && !!st.major, whyOk = !real || st.why.length > 0;
   const vs = function (ok: boolean, t: string, pend?: boolean) { return { bg: ok ? C.OK : (pend ? C.ACC : C.S2), fg: ok || pend ? 'var(--on-accent)' : C.MUT, mark: ok ? '✓' : '…', text: t }; };
   const freeKeys = Object.keys(st.free).filter(function (k) { return st.free[k]; });
   const home: Screen = st.why.indexOf('buy') >= 0 || !st.why.length ? 'feed' : (st.why.indexOf('sell') >= 0 ? 'studio' : 'feed');
@@ -157,17 +160,17 @@ export function view(st: State, a: Actions) {
     verifyDis: st.code.length !== 6 || st.codeOk,
     verify: function () { if (real) { a.checkCode(); return; } if (st.code !== DEMO_CODE) { set({ codeErr: true }); return; } set({ codeOk: true }); a.later(700, function () { set({ screen: 'about' }); }); },
     first: st.first, last: st.last, setFirst: function (e: ValEvent) { set({ first: e.target.value, nameErr: false }); }, setLast: function (e: ValEvent) { set({ last: e.target.value }); },
-    major: st.major, setMajor: function (e: ValEvent) { set({ major: e.target.value }); }, majors: MAJORS.map(function (m) { return { v: m, sel: m === st.major }; }),
+    major: st.major, majorPlaceholder: !st.major, setMajor: function (e: ValEvent) { set({ major: e.target.value }); }, majors: MAJORS.map(function (m) { return { v: m, sel: m === st.major }; }),
     collegeShort: cs[0], collegePill: collegeOk ? 'Verified' : 'CUNY verified', changeCollege: function () { set({ screen: 'create', codeOk: false, code: '' }); },
-    shownName: ((st.first || '').trim() || 'You') + (st.last ? ' ' + st.last.trim().charAt(0).toUpperCase() + '.' : '') + ' · ' + cs[0] + ' · ' + st.major.split(' (')[0], nameErr: st.nameErr,
-    aboutNext: function () { if (!(st.first || '').trim()) { set({ nameErr: true }); return; } set({ screen: 'why' }); },
+    shownName: ((st.first || '').trim() || 'You') + (st.last ? ' ' + st.last.trim().charAt(0).toUpperCase() + '.' : '') + ' · ' + cs[0] + (st.major ? ' · ' + st.major.split(' (')[0] : ''), nameErr: st.nameErr,
+    aboutDis: real && !aboutOk, aboutNext: function () { if (!(st.first || '').trim()) { set({ nameErr: true }); return; } if (real && !aboutOk) { return; } set({ screen: 'why' }); },
     whyOpts: WHY.map(function (w) { const on = st.why.indexOf(w[0]) >= 0; return { label: w[1], sub: w[2], on: tf(on), tick: on ? '✓' : '', pick: function () { const l = st.why.slice(), n = l.indexOf(w[0]); if (n >= 0) { l.splice(n, 1); } else { l.push(w[0]); } set({ why: l }); } }; }),
-    whyNext: function () { set({ screen: 'interests' }); },
+    whyDis: !whyOk, whyNext: function () { if (!whyOk) { return; } set({ screen: 'interests' }); },
     interestChips: INTERESTS.map(function (x) { const on = st.interests.indexOf(x) >= 0; return { label: x, on: tf(on), pick: function () { const l = st.interests.slice(), n = l.indexOf(x); if (n >= 0) { l.splice(n, 1); } else { l.push(x); } set({ interests: l }); } }; }),
-    goFree: function () { set({ screen: 'free', freeMode: 'onb' }); },
+    interestsDis: real && st.interests.length === 0, goFree: function () { set({ screen: 'free', freeMode: 'onb' }); },
     days: DAYS, freeOnb: st.freeMode === 'onb', freeEdit: st.freeMode !== 'onb',
     freeRows: HOURS.map(function (h) { return { label: (h > 12 ? h - 12 : h) + (h >= 12 ? ' PM' : ' AM'), cells: DAYS.map(function (dname, d) { const k = d + '-' + h, on = !!st.free[k]; return { on: tf(on), mark: on ? '✓' : '', aria: dname + ' ' + h + ':00, ' + (on ? 'free' : 'busy'), toggle: function () { const f = Object.assign({}, st.free); f[k] = !on; set({ free: f }); } }; }) }; }),
-    freeCount: freeKeys.length + (freeKeys.length === 1 ? ' hour' : ' hours') + ' selected', freeBtn: st.freeMode === 'onb' ? 'Next' : 'Save free times',
+    freeCount: freeKeys.length + (freeKeys.length === 1 ? ' hour' : ' hours') + ' selected', freeBtn: st.freeMode === 'onb' ? 'Next' : 'Save free times', freeDis: real && st.freeMode === 'onb' && freeKeys.length === 0,
     freeNext: function () { if (st.freeMode === 'onb') { set({ screen: 'notify' }); } else { set({ screen: 'settings' }); a.say('Saved. Loopy uses these for every meetup.'); } },
     finishOnb: function () { a.signIn(home); a.say('You’re in. Loopy will only notify you about what you picked.'); },
     finishOnbNo: function () { set({ notif: { deals: false, books: false, makers: false } }); a.signIn(home); },

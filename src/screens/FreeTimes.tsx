@@ -12,7 +12,7 @@ export function FreeTimes({ v }: { v: View }) {
       <div className="fg"><span></span>{v.days.map((d, i) => (<span className="meta" style={{ textAlign: 'center', fontSize: 13 }} key={i}>{d}</span>))}</div>
       {v.freeRows.map((fr, i) => (<div className="fg" key={i}><span className="meta" style={{ fontSize: 13 }}>{fr.label}</span>{fr.cells.map((fc, j) => (<button type="button" className="fcell" aria-pressed={fc.on === 'true'} aria-label={fc.aria} onClick={fc.toggle} key={j}>{fc.mark}</button>))}</div>))}
       <div className="meta">{v.freeCount}</div>
-      <button type="button" className="btn" onClick={v.freeNext}>{v.freeBtn}</button>
+      <button type="button" className="btn" disabled={v.freeDis} onClick={v.freeNext}>{v.freeBtn}</button>
       {v.freeOnb && (<button type="button" className="link" onClick={v.freeNext} style={{ alignSelf: 'center', color: 'var(--ink)' }}>Skip for now</button>)}
     </div>
   );

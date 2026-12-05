@@ -52,12 +52,15 @@ export type State = {
 };
 
 export function initialState(): State {
-  // Backend B1: with real emailed codes the address starts empty, so nobody taps Next and sends a code to
-  // the prototype's sample address (a real CUNY mailbox could have it). The pure demo keeps the prototype's.
+  // Backend B1: with a backend, a real person is signing up, so the onboarding answers start empty
+  // (no sample name, major, goals, interests or free hours that could be saved as theirs), and so does the
+  // email, so nobody taps Next and sends a code to the prototype's sample address (a real CUNY mailbox
+  // could have it). The pure demo keeps the prototype's answers.
+  const real = backendConfigured();
   return { screen: 'welcome', prev: 'feed', ds: 'populated', sheet: '', toast: '', signed: false,
-    college: 'BMCC', email: backendConfigured() ? '' : 'jasmine.rivera31@login.cuny.edu', pw: '', pw2: '', emailErr: false, code: '', codeErr: false, codeOk: false, resent: false,
-    first: 'Jasmine', last: 'Rivera', major: 'Biology (BIO)', nameErr: false, why: ['buy', 'sell', 'makers'], interests: ['Crochet', 'Textbooks'],
-    free: { '1-12': 1, '2-12': 1, '1-13': 1, '2-13': 1, '2-14': 1, '3-14': 1, '3-15': 1 }, freeMode: 'onb', notif: { deals: true, books: true, makers: false },
+    college: 'BMCC', email: real ? '' : 'jasmine.rivera31@login.cuny.edu', pw: '', pw2: '', emailErr: false, code: '', codeErr: false, codeOk: false, resent: false,
+    first: real ? '' : 'Jasmine', last: real ? '' : 'Rivera', major: real ? '' : 'Biology (BIO)', nameErr: false, why: real ? [] : ['buy', 'sell', 'makers'], interests: real ? [] : ['Crochet', 'Textbooks'],
+    free: real ? {} : { '1-12': 1, '2-12': 1, '1-13': 1, '2-13': 1, '2-14': 1, '3-14': 1, '3-15': 1 }, freeMode: 'onb', notif: { deals: true, books: true, makers: false },
     loginPw: '', loginErr: '', forgot: false,
     q: '', chip: 'all', watching: [], item: 'bio', following: ['maya'],
     deals: {}, buyMsg: '', buyEdited: false, offer: 33, slot: 0, askMsg: '', askQ: 0, cWhat: 'Same pearl earrings in silver, for my sister’s birthday', cBudget: 18, cBy: 'Fri, Dec 11',
