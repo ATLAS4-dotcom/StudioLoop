@@ -101,3 +101,11 @@ body {
   outline: 2px solid var(--accent);
   outline-offset: 4px;
 }
+
+/* Issue #4 (approved exception): a failure toast keeps the prototype's dark toast and swaps the ✓ for an
+   alert icon in a light red. #FF8A80 on the toast's #1D1D1F is about 7:1, so the icon reads clearly;
+   the app's --danger (#B3261E) would be too dark on that background. */
+.sl.p0 .toast-error svg {
+  color: #FF8A80;
+  flex: none;
+}
