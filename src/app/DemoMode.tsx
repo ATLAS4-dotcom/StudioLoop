@@ -9,13 +9,13 @@ import { useEffect, useState } from 'react';
 const SIMULATED = [
   'Your college, unless you sign in with a BMCC student email (@stu-mail.bmcc.cuny.edu or @stu.bmcc.cuny.edu). Other CUNY emails show “CUNY verified”.',
   'Seller replies: counter-offers, acceptances, Leo’s and Maya’s messages.',
-  'The sample students already on Discover, their listings and ratings.',
+  'The sample students on Discover, marked Sample: their listings and ratings.',
   'The “photos found online” check.',
   'Bookstore prices and library reserves.',
   'Share, notifications and “Loopy is watching” alerts.',
 ];
 
-const REAL = 'Real: your CUNY email sign-in (a 6-digit code), your account and free times, photo uploads, Loopy’s listing drafts and messages, the Safety checks, the listings you publish, your Studio (your listings, sales and ratings), and your deals and messages, saved in Supabase.';
+const REAL = 'Real: your CUNY email sign-in (a 6-digit code), your account and free times, the makers you follow, photo uploads, Loopy’s listing drafts and messages, the Safety checks, the listings you publish, your Studio (your listings, sales and ratings), and your deals and messages, saved in Supabase.';
 
 /**
  * The shell's Demo mode pill and the list it opens.
