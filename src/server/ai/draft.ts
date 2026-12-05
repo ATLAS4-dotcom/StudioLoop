@@ -9,7 +9,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { DRAFTS, INTERESTS, KL, type Draft, type Kind } from '@/lib/mock';
 import { DraftOutput, type DraftRequest, type Source } from '@/lib/ai/schemas';
-import { draftCategory, toDraft } from '@/lib/algo/draft';
+import { toDraft } from '@/lib/algo/draft';
 import { pricingData } from '../pricing';
 import { claude } from './claude';
 import { json, runClaude, type FallbackReason, type Session } from './guard';
