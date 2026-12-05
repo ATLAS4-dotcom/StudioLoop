@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { StoreProvider, useStore } from '@/lib/store';
 import { makeActions } from '@/lib/actions';
 import { view } from '@/lib/view';
-import { syncAccount } from '@/lib/api';
+import { setApiListener, syncAccount } from '@/lib/api';
 import type { State } from '@/lib/state';
 import { TabBar } from '@/components/TabBar';
 import { Toast } from '@/components/Toast';
@@ -50,6 +50,12 @@ function Phone() {
   useEffect(() => {
     if (scrollRef.current) { scrollRef.current.scrollTop = 0; }
   }, [state.screen]);
+
+  // Backend: async results (a Safety verdict, a held message) reach the screen through api.ts's listener.
+  useEffect(() => {
+    setApiListener({ get, rerender: () => set({}), toast: a.say });
+    return () => setApiListener(null);
+  }, [get, set, a]);
 
   // Backend: once signed in, save the profile and free times (debounced). Onboarding answers and
   // later edits (Settings → free times) all land here; nothing in the screens changes.

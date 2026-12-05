@@ -99,9 +99,9 @@ The port is frozen. The backend plugs in only at these seams, so screens and `vi
 | Seam | Role |
 |---|---|
 | `src/lib/api.ts` | Stays synchronous. Reads browser-only caches that start as the mock data, so the server HTML and the first client render match. Async loaders fill the caches after mount, then call `set({})` to re-render. Writes return at once and persist in the background. |
-| `src/lib/sim.ts` | Simulated counterparty replies. Unchanged; listed under "Demo mode". |
+| `src/lib/sim.ts` | Simulated counterparty replies, listed under "Demo mode". One backend rule: no seller reply after Safety held your message (`dealOutcome()` from `api.ts`). |
 | `src/lib/actions.ts` | `runDraft` calls `/api/draft`; `slotsFor` reads seller free times from the api cache, falling back to `SELLER_FREE`. |
-| `src/app/App.tsx` effects | Start-up loads, the Loopy call when the buy sheet opens, the debounced safety check on the review screen, the Demo mode pill. |
+| `src/app/App.tsx` effects | Registers `api.ts`'s listener (`setApiListener`: `get`, `rerender` = `set({})`, `toast` = `say`), start-up loads, the Loopy call when the buy sheet opens, the Demo mode pill. The review screen's Safety check is debounced inside `listingFlag()`. |
 | `src/lib/supabase/` | Browser Supabase client (publishable key only). |
 | `src/server/` | Server-only code (`import 'server-only'`): Supabase server and admin clients, Claude client, AI guard, tool handlers. |
 | `src/app/api/*/route.ts` | `/api/draft`, `/api/safety`, `/api/loopy`, `/api/deals`. |

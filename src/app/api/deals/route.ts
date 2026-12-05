@@ -1,0 +1,16 @@
+// POST /api/deals {listing_id, offer, message, slot} → {deal_id, held, verdict, category, source, slots}
+// Session, then rate limit, then Safety on the message, then the deal and message rows (server only).
+
+import { DealRequest } from '@/lib/ai/schemas';
+import { guard, json } from '@/server/ai/guard';
+import { createDeal } from '@/server/deals';
+
+export const maxDuration = 30;
+
+export async function POST(request: Request): Promise<Response> {
+  const g = await guard('deals');
+  if (!g.ok) return g.response;
+  const body = DealRequest.safeParse(await request.json().catch(() => null));
+  if (!body.success) return json({ error: 'bad_request' }, 400);
+  return createDeal(g.session, body.data);
+}

@@ -8,7 +8,7 @@
 // Slice 4: studio (studio, post flow, posted, manage, settings, sign out) and the profile photo sheet.
 
 import { BANNED, DAYS, DEMO_CODE, DRAFTS, HOURS, ICON, INTERESTS, KB, KL, LADDER, LOGIN_RE, MAJORS, SAMPLE_PHOTO, SCHOOLS, SPOTS, WHY, type IconKey, type Item, type Kind } from './mock';
-import { getListings, publishListing, sendOffer } from './api';
+import { getListings, listingFlag, publishListing, sendOffer } from './api';
 import { simKeepOffer, simLeoAccepts, simOfferReply } from './sim';
 import type { Actions } from './actions';
 import { initialState, type Deal, type DealStage, type Mg, type Screen, type State } from './state';
@@ -124,7 +124,7 @@ export function view(st: State, a: Actions) {
   const works = mine.filter(function (w) { const m = mgOf(w.id); return st.stTab === 'sold' ? m.sold : (st.stTab === 'lent' ? false : !m.sold); }).map(function (w) { const m = mgOf(w.id); return { title: w.t, meta: m.sold ? 'Sold' : (m.paused ? 'Paused' : (w.isNew ? 'New · just posted' : (m.mto ? 'Made to order' : 'In stock'))), price: '$' + m.price, tile: w.tile, icon: ICON[w.ic], kind: KL[w.k], kindBg: KB[w.k], aria: w.t + ', manage listing', open: function () { set({ screen: 'manage', mgId: w.id }); } }; });
   const mw = mine.filter(function (w) { return w.id === st.mgId; })[0] || BASE[0], mm = mgOf(mw.id);
   const dType = DRAFTS[st.ptype] || DRAFTS.diy;
-  const bannedHit = (st.dTitle + ' ' + st.dDesc).match(BANNED);
+  const bannedHit = listingFlag(st.dTitle, st.dDesc);
   const photoFlag = ds === 'error' && sc === 'post3';
   const star =function (n: number) { const on = st.rating >= n; return { on: tf(st.rating === n), aria: n + (n === 1 ? ' star' : ' stars'), fg: on ? 'var(--star-on-ink)' : 'var(--muted-2)', bg: on ? 'var(--star-on)' : 'var(--surface)', pick: function () { set({ rating: n }); } }; };
   const mkTab = function (k: 'feed' | 'loopy' | 'studio') { const map: Partial<Record<Screen, string>> = { feed: 'feed', item: 'feed', maker: 'feed', loopy: 'loopy', deal: 'loopy', ticket: 'loopy', studio: 'studio', post1: 'studio', post2: 'studio', post3: 'studio', posted: 'studio', manage: 'studio', settings: 'studio', free: 'studio' }; const b = k === 'loopy' && pendingN > 0; return { cur: (map[sc] === k ? 'page' : 'false') as 'page' | 'false', hasBadge: b, badge: String(pendingN), badgeAria: pendingN + ' waiting for your OK', go: function () { set({ screen: k, sheet: '' }); } }; };

@@ -15,6 +15,8 @@ export const SAFETY_CATEGORIES = [
 
 // What Claude must return for one piece of text. `phrase` is the shortest offending words, quoted
 // exactly from the input ('' if none). The route drops it unless it really occurs in the input.
+export type SafetyCategory = (typeof SAFETY_CATEGORIES)[number];
+
 export const SafetyVerdict = z.object({
   verdict: z.enum(SAFETY_VERDICTS),
   category: z.enum(SAFETY_CATEGORIES),
@@ -67,8 +69,9 @@ export type LoopyRequest = z.infer<typeof LoopyRequest>;
 export const DealRequest = z.object({
   listing_id: z.string().min(1).max(64),
   offer: dollars,
-  message: z.string().max(1000),
-  slot_key: z.string().max(8).optional(),
+  message: z.string().trim().min(1).max(1000),
+  // Index into the meetup slots the buy sheet showed (st.slot).
+  slot: z.number().int().min(0).max(9).default(0),
 });
 export type DealRequest = z.infer<typeof DealRequest>;
 

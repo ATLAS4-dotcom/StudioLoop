@@ -3,11 +3,14 @@
 
 import type { Item } from './mock';
 import type { Actions } from './actions';
+import { dealOutcome } from './api';
 
 // sendBuy: 2.2 s after you send, the seller counters ($1 more, capped at the price) or accepts.
+// Backend: if Safety held your message (api.ts dealOutcome), the seller never saw it, so no reply comes.
 export function simOfferReply(a: Actions, buyItem: Item, off: number) {
   const id = buyItem.id;
-  a.later(2200, function () { const d = a.get().deals[id]; if (d && d.stage === 'sent') { if (off < buyItem.price - 1) { a.setDeal(id, { stage: 'counter', counter: Math.min(buyItem.price, off + 1) }); a.say(buyItem.seller.split(' ')[0] + ' countered $' + Math.min(buyItem.price, off + 1) + '.'); } else { a.setDeal(id, { stage: 'accepted', price: off }); a.say(buyItem.seller.split(' ')[0] + ' accepted. Confirm the meetup.'); } } });
+  a.later(2200, function () { void dealOutcome(id).then(function (held) { if (!held) { reply(); } }); });
+  const reply = function () { const d = a.get().deals[id]; if (d && d.stage === 'sent') { if (off < buyItem.price - 1) { a.setDeal(id, { stage: 'counter', counter: Math.min(buyItem.price, off + 1) }); a.say(buyItem.seller.split(' ')[0] + ' countered $' + Math.min(buyItem.price, off + 1) + '.'); } else { a.setDeal(id, { stage: 'accepted', price: off }); a.say(buyItem.seller.split(' ')[0] + ' accepted. Confirm the meetup.'); } } };
 }
 
 // keepOffer: 1.8 s after you keep your offer, the seller accepts it.

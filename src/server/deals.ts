@@ -1,0 +1,54 @@
+import 'server-only';
+
+// /api/deals: an offer and its first message. The browser has no insert permission on deals or
+// messages, so every message passes Safety here first. A blocked message is stored as held
+// (only its sender can read it) and the seller gets the offer without it.
+
+import type { DealRequest, SafetyCategory, Source } from '@/lib/ai/schemas';
+import type { Slot } from '@/lib/state';
+import { adminSupabase } from './supabase';
+import { classify } from './ai/safety';
+import { json, type Session } from './ai/guard';
+import { meetupSlots } from './meetup';
+
+export type DealResponse = {
+  deal_id: string; held: boolean; verdict: 'allow' | 'review' | 'block'; category: SafetyCategory; source: Source; slots: Slot[];
+};
+
+export async function createDeal({ sb, uid }: Session, req: DealRequest): Promise<Response> {
+  const me = await sb.from('profiles').select('id').eq('user_id', uid).maybeSingle();
+  if (me.error) return json({ error: 'unavailable' }, 503);
+  if (!me.data) return json({ error: 'no_profile' }, 409);
+  const buyerId = me.data.id as string;
+
+  const admin = adminSupabase();
+  const l = await admin.from('listings').select('id, seller_id, price, lo, status').eq('id', req.listing_id).maybeSingle();
+  if (l.error) return json({ error: 'unavailable' }, 503);
+  if (!l.data || l.data.status === 'paused') return json({ error: 'not_found' }, 404);
+  if (l.data.status === 'sold') return json({ error: 'sold' }, 409);
+  if (l.data.seller_id === buyerId) return json({ error: 'own_listing' }, 409);
+  // The buy sheet's own bounds: $2 under the fair low, up to the asking price.
+  if (req.offer < Math.max(1, l.data.lo - 2) || req.offer > l.data.price) return json({ error: 'offer_out_of_range' }, 400);
+
+  const [v, slots] = await Promise.all([
+    classify(req.message, 'message', 'deals'),
+    meetupSlots(admin, buyerId, l.data.seller_id).catch(() => [] as Slot[]),
+  ]);
+  const held = v.verdict === 'block';
+
+  const deal = await admin.from('deals').upsert({
+    listing_id: req.listing_id, buyer_id: buyerId, seller_id: l.data.seller_id, stage: 'sent', offer: req.offer,
+    msg: held ? null : req.message, slots, slot: Math.min(req.slot, Math.max(0, slots.length - 1)),
+    counter: null, price: null, counter_seen: false, updated_at: new Date().toISOString(),
+  }, { onConflict: 'listing_id,buyer_id' }).select('id').single();
+  if (deal.error) return json({ error: 'unavailable' }, 503);
+
+  const msg = await admin.from('messages').insert({
+    deal_id: deal.data.id, sender_id: buyerId, body: req.message, verdict: v.verdict,
+    category: v.category, source: v.source, held,
+  });
+  if (msg.error) return json({ error: 'unavailable' }, 503);
+
+  const body: DealResponse = { deal_id: deal.data.id as string, held, verdict: v.verdict, category: v.category, source: v.source, slots };
+  return json(body);
+}
