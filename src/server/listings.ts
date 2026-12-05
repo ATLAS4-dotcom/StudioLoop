@@ -8,7 +8,9 @@ import 'server-only';
 import type { Kind } from '@/lib/mock';
 import type { ListingRequest, SafetyCategory, Source } from '@/lib/ai/schemas';
 import { normCourse } from '@/lib/algo/cheapestPath';
+import { priceRange } from '@/lib/algo/priceRange';
 import { adminSupabase } from './supabase';
+import { pricingData } from './pricing';
 import { classify } from './ai/safety';
 import { json, type Session } from './ai/guard';
 
@@ -27,7 +29,10 @@ const CANNOT_BE_SOLD: SafetyCategory[] = ['prohibited_item', 'academic_dishonest
  * @param req The listing as the review screen shows it, plus its uploaded photo paths.
  * @returns ListingResponse (200); 422 {error: 'blocked'} for something that can't be sold; 409 without
  *   a profile; 503 when the database fails.
- * Security: seller_id comes from the session, never from the request. The insert uses the admin
+ * Security: seller_id comes from the session, never from the request, and the fair range (lo, hi) is
+ * computed here from comparable listings: the browser's range counts only as the estimate, the way
+ * Claude's does in /api/draft, and a textbook's stays under the bookstore price (review finding 7).
+ * The insert uses the admin
  * client because API roles can't insert listings at all; the photo links use the caller's own client,
  * so RLS lets them link only photos they uploaded.
  */
@@ -39,10 +44,13 @@ export async function publishListingFor({ sb, uid, aiOff }: Session, req: Listin
   const v = await classify(req.title + ' ' + req.descr, 'listing', 'listings', { skipClaude: aiOff });
   if (v.verdict === 'block' && CANNOT_BE_SOLD.includes(v.category)) return json({ error: 'blocked', phrase: v.phrase }, 422);
   const inReview = v.verdict !== 'allow';
+  const course = req.kind === 'book' ? normCourse(req.cat) || null : null;
+  const { comps, storePrice } = await pricingData(req.kind, course ?? req.cat);
+  const fair = priceRange(comps, { low: req.lo, high: req.hi }, storePrice);
 
   const ins = await adminSupabase().from('listings').insert({
-    seller_id: me.data.id, kind: req.kind, title: req.title, cat: req.cat, course: req.kind === 'book' ? normCourse(req.cat) || null : null,
-    price: req.price, lo: req.lo, hi: req.hi, tile: req.tile, ic: req.ic, tags: KIND_TAGS[req.kind], descr: req.descr,
+    seller_id: me.data.id, kind: req.kind, title: req.title, cat: req.cat, course,
+    price: req.price, lo: fair.lo, hi: fair.hi, tile: req.tile, ic: req.ic, tags: KIND_TAGS[req.kind], descr: req.descr,
     suggested_offer: req.price, mto: req.mto, status: 'live', in_review: inReview,
   }).select('id').single();
   // 23514: a CHECK failed; the BANNED words are one of them (the final gate if Safety fell back).

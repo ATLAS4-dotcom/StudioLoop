@@ -85,6 +85,19 @@ describe('POST /api/listings', () => {
     expect((await call(LISTING)).body.error).toBe('no_profile');
   });
 
+  it('stores the fair range the server computes, not the one the browser sent', async () => {
+    setClaudeForTests(scriptedClaude([verdict('allow', 'none'), verdict('allow', 'none')]).client);
+    // Comparable copies decide: their middle half ($30, $32, $34, $36 → $32–$35), whatever the request says.
+    db.tables.listings = [30, 32, 34, 36].map((price, i) => ({ id: 'c' + i, kind: 'book', course: 'BIO 210', price }));
+    db.tables.books = [{ course: 'BIO 210', store_price: 142 }];
+    await call({ ...LISTING, price: 90, lo: 85, hi: 120 });
+    expect(listings()[0]).toMatchObject({ price: 90, lo: 32, hi: 35 });
+    // Without enough comps the browser's range is only the estimate, and a used textbook stays under the bookstore price.
+    db.tables.listings = [];
+    await call({ ...LISTING, cat: 'BIO 210', price: 90, lo: 85, hi: 160 });
+    expect(listings()[1]).toMatchObject({ lo: 85, hi: 141 });
+  });
+
   it('counts against its own “listings” budget, not Safety’s typing checks', async () => {
     setClaudeForTests(scriptedClaude([verdict('allow', 'none')]).client);
     await call(LISTING);

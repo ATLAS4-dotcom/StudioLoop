@@ -10,7 +10,7 @@ import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { DRAFTS, INTERESTS, KL, type Draft, type Kind } from '@/lib/mock';
 import { DraftOutput, type DraftRequest, type Source } from '@/lib/ai/schemas';
 import { draftCategory, toDraft } from '@/lib/algo/draft';
-import { adminSupabase } from '../supabase';
+import { pricingData } from '../pricing';
 import { claude } from './claude';
 import { json, runClaude, type FallbackReason, type Session } from './guard';
 import { EFFORT, MODELS } from './models';
@@ -88,21 +88,4 @@ export async function draftListing({ sb, uid }: Session, req: DraftRequest): Pro
   const d = toDraft(out, comps, storePrice);
   const body: DraftResponse = { source: 'claude', kind: d.kind, draft: d.draft, tags: out.tags, basis: d.basis, n: d.n, photo_concerns: out.photo_concerns };
   return json(body);
-}
-
-// Comparable listings (same kind and category or course, any status: sold ones are real sales) and,
-// for textbooks, the bookstore's new price. Read with the admin client because paused and sold
-// listings are hidden by RLS but still count as price data. Errors mean no comps: the estimate is used.
-async function pricingData(kind: Kind, category: string): Promise<{ comps: number[]; storePrice?: number }> {
-  const admin = adminSupabase();
-  const cat = draftCategory(kind, category);
-  const q = admin.from('listings').select('price').eq('kind', kind);
-  const [l, b] = await Promise.all([
-    (kind === 'book' ? q.eq('course', cat) : q.eq('cat', cat)).limit(50),
-    kind === 'book' ? admin.from('books').select('store_price').eq('course', cat).maybeSingle() : Promise.resolve({ data: null, error: null }),
-  ]);
-  return {
-    comps: l.error ? [] : (l.data ?? []).map((x) => Number(x.price)),
-    storePrice: b.data?.store_price ? Number(b.data.store_price) : undefined,
-  };
 }
