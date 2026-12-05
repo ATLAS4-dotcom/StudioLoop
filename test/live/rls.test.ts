@@ -8,9 +8,11 @@ import { ITEMS } from '@/lib/mock';
 import { rowToItem, type ListingCardRow } from '@/lib/algo/rows';
 import { ensureSession, syncAccountWith } from '@/lib/account';
 import { initialState } from '@/lib/state';
+import { assertDevTarget } from './target';
 
 const LIVE = process.env.RUN_LIVE === '1';
 if (LIVE && existsSync('.env.local')) process.loadEnvFile('.env.local');
+if (LIVE) assertDevTarget(process.env.NEXT_PUBLIC_SUPABASE_URL);
 
 const env = (k: string) => { const v = process.env[k]; if (!v) throw new Error('Missing env var ' + k); return v; };
 const CARD_COLS = 'id, kind, title, cat, course, price, lo, hi, tile, ic, tags, descr, suggested_offer, seller_name, seller_ini, seller_bg, seller_college, seller_rating, seller_sold, seller_sold_noun';

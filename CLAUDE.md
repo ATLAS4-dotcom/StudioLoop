@@ -42,11 +42,18 @@ Approved exceptions to the frozen UI (nothing else): an invisible file input ove
 - `ANTHROPIC_API_KEY` and `SUPABASE_SECRET_KEY` are read only on the server, in files under `src/server/` that begin with `import 'server-only'`. Never prefix them `NEXT_PUBLIC_`.
 - The browser gets only `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
 
+### Environments
+- **Dev**: Supabase project `studioloop-dev` (ref `ygacqgvdesbteppeulnq`). `.env.local` points at it and the Supabase CLI is linked to it (`npx supabase link --project-ref ygacqgvdesbteppeulnq`). All local work runs here: `npm run dev`, `npm test`, `npm run test:live`, every `npx supabase db push --remote`.
+- **Production**: Supabase project `yuzgsoemkvbowikkomsw`, reached by the app only through Vercel's env vars. Never put its values in `.env.local`.
+- A production push is always explicit: `./scripts/supabase-prod.sh dry-run`, show the user the output, and only after they approve it in that conversation, `CONFIRM_PROD=yuzgsoemkvbowikkomsw ./scripts/supabase-prod.sh apply`. The script links production for that one command and relinks dev afterwards. Never run `supabase link` to production by hand.
+- New migrations go to dev first (dry-run, approval, `--yes`, then `npm run test:live`), and to production only after the user has tested on dev.
+- `test/live` refuses to run when `NEXT_PUBLIC_SUPABASE_URL` is production's (`test/live/target.ts`).
+
 ### Database
-- Schema changes only as new files in `supabase/migrations/`, applied with `npx supabase db push --remote`. Never edit an applied migration.
+- Schema changes only as new files in `supabase/migrations/`, applied with `npx supabase db push --remote` (dev; production via `scripts/supabase-prod.sh`). Never edit an applied migration.
 - Every table: RLS enabled and a policy per allowed operation, in the same migration. Write `(select auth.uid())` and always give a `TO` role.
 - `supabase/seed.sql` is generated from `src/lib/mock.ts` by `npm run gen:seed` (`src/lib/algo/seed.ts`). Do not edit it by hand.
-- `npm run test:live` checks RLS against the linked project. Run it after every migration.
+- `npm run test:live` checks RLS against the linked dev project. Run it after every migration.
 
 ### AI
 - Model IDs live in `src/server/ai/models.ts`: Opus 5.5 for `/api/draft` and `/api/loopy`, Haiku 5.5 for `/api/safety`. Exact IDs, no date suffixes.
@@ -77,6 +84,7 @@ Append an entry whenever you solve a problem that came up twice or would cost th
 - **A changed `NEXT_PUBLIC_*` value has no effect on Vercel** → inlined at build time → redeploy.
 - **Supabase project paused** → free-tier inactivity → unpause it in the dashboard before a demo.
 - **`npx supabase db push` tries 127.0.0.1:54322** → CLI 3.x targets the local stack by default → add `--remote` (the linked project).
+- **`db push --remote` changes the wrong project** → it targets whatever `supabase/.temp/project-ref` says, and before B1 that was production → keep the CLI linked to dev; production only through `scripts/supabase-prod.sh`. The CLI labels every hosted project "production" in its output: check the ref, not the label.
 - **`db push` fails with HostedMutationConsentRequiredError** → the CLI asks for consent in agent mode → dry-run first (`--dry-run`), show the user, then rerun with `--yes` only after approval.
 - **`select('*')` on `profiles` fails with 42501** → API roles have column-level grants only → always name the columns; private columns are never readable through the API.
 - **`signInAnonymously()` returns `anonymous_provider_disabled`** → the Auth setting is off for this project → Dashboard → Authentication → Sign In / Providers → Allow anonymous sign-ins → Save. `npm run test:live` checks it.
@@ -87,7 +95,7 @@ Append an entry whenever you solve a problem that came up twice or would cost th
 - **AI text runs past a frozen field (title, description, buy-sheet message)** → the prototype's fields show about 3 lines at 390 px and the UI can't change → give the prompt a character limit sized to the field (title < 40, description and Loopy message < 150) and check it in the browser.
 - **A child component's effect reads old state through `get()`** → `store.tsx` updates the ref behind `get()` in its own effect, which runs after the child's → in an effect, read the rendered `state` (list the fields in the deps), not `get()`.
 - **A real seller's card says "★ 5.0 · 0 items sold"** → `profiles.rating` and `sold_count` start at 5.0 and 0 and are only seeded for demo sellers → never show them for a non-demo profile; use the `ratings` table (`averageRating()`, `withReputation()`), and “New seller” when there are none.
-- **Test profiles appear in production after a dev run** → `?jump=` and the prototype's defaults sign up as jasmine.rivera31 in the linked (production) project → for UI checks, onboard with a `claude.checkNN@login.cuny.edu` email, then ask the user before deleting it: remove its Storage files first (they don't cascade), then `auth.admin.deleteUser` (cascades to profile, listings, deals, photo rows).
+- **Test profiles pile up in dev after UI checks** → `?jump=` and the prototype's defaults sign up as jasmine.rivera31 in the dev project → for UI checks, onboard with a `claude.checkNN@login.cuny.edu` email, then ask the user before deleting it: remove its Storage files first (they don't cascade), then `auth.admin.deleteUser` (cascades to profile, listings, deals, photo rows).
 - **playwright-cli: `getByRole('button', { name: 'Next' })` clicks nothing in dev** → it also matches “Open Next.js Dev Tools” → pass `exact: true`.
 - **playwright-cli: every command hangs after clicking a photo slot** → the native file chooser is open → close the browser and reopen; to add a photo without a file, `eval "document.querySelector('.slot').click()"`.
 - **A toast is gone before you can check it** → toasts last 2.8 s → check the outcome that stays (the database row, the Posted heading) instead.
@@ -129,9 +137,10 @@ The CSS assumes everything sits inside `.phone` inside `.sl.p0`. Render the app 
 - `npm run build`: must pass before every commit
 - `npm test`: Vitest, once (`npm run test:watch` to watch)
 - `npm run lint`: ESLint
-- `npx supabase db push --remote`: apply new migrations to the linked project (dry-run first)
+- `npx supabase db push --remote`: apply new migrations to the linked dev project (dry-run first)
+- `./scripts/supabase-prod.sh dry-run|apply`: the only way to push migrations to production (see Environments)
 - `npm run gen:seed`: regenerate `supabase/seed.sql`
-- `npm run test:live`: live RLS checks against the linked project
+- `npm run test:live`: live RLS checks against the dev project
 - `npm run eval:safety`: live Safety eval (one Haiku call per case in `test/eval/safetyCases.ts`); writes `test/eval/safety-report.md`
 - `vercel deploy --prod --yes`: deploy to Vercel project `studioloop` (production: https://studioloop-rouge.vercel.app)
 - Test in Chrome DevTools device mode, iPhone 14 Pro (390 × 844).
