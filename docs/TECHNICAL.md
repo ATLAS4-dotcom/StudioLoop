@@ -321,7 +321,7 @@ How to read it:
 
 ## 7. Real and simulated
 
-This is a hackathon build. The shell's "Demo mode" pill (`src/app/DemoMode.tsx`) lists the same items in the app.
+This is a hackathon build. "About this demo" (`src/app/AboutDemo.tsx`; Studio → Settings, and once after sign-up) lists the same items in the app.
 
 | Real (saved in Supabase or computed on the server) | Simulated |
 |---|---|

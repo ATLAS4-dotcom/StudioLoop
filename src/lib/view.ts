@@ -13,6 +13,7 @@ import { demoSellers } from './algo/seed';
 import { collegeProvedBy } from './algo/cunyEmail';
 import { backendConfigured } from './supabase/configured';
 import { parsePrice, PRICE_MAX, priceNote, stepPrice } from './algo/price';
+import { openDemoNote } from './demoNote';
 import { specialtyText, studioStats } from './algo/studio';
 import { simKeepOffer, simLeoAccepts, simOfferReply } from './sim';
 import type { Actions } from './actions';
@@ -270,7 +271,7 @@ export function view(st: State, a: Actions) {
     stTabs: ([['Listings', 'listings'], ['Sold', 'sold'], ['Lent', 'lent']] as [string, State['stTab']][]).map(function (c) { return { label: c[0], on: tf(st.stTab === c[1]), pick: function () { set({ stTab: c[1] }); } }; }),
     works: works, worksNone: works.length === 0, worksNoneText: st.stTab === 'lent' ? 'Nothing lent out. Lend a textbook from its listing; Loopy books the return meetup.' : 'Nothing here yet.',
     shareLabel: st.shared ? 'Copied' : 'Share', share: function () { set({ shared: true }); a.say('Link copied: studioloop.app/' + (st.first || 'me').toLowerCase()); },
-    toSettings: function () { set({ screen: 'settings', sheet: '' }); },
+    toSettings: function () { set({ screen: 'settings', sheet: '' }); }, openDemo: openDemoNote,
     startPost: function () { set({ screen: 'post1', photos: 0, ptype: 'diy', ds: 'populated' }); },
     photoSlots: [0, 1, 2].map(function (n) { const has = st.photos > n, photoUrl = has ? postPhotoUrl(n) : ''; return { add: function () { if (!has && !real) { set({ photos: Math.min(3, st.photos + 1) }); } }, removable: !!photoUrl, remove: function () { removePostPhoto(n); }, removeAria: 'Remove photo ' + (n + 1), cell: { gridRow: 1, gridColumn: n + 1 }, empty: !has, label: has ? 'Photo ' + (n + 1) : (n === st.photos ? 'Add photo' : ''), aria: has ? 'Photo ' + (n + 1) + ' added' : 'Add photo ' + (n + 1), style: photoUrl ? 'border:none;background-color:' + dType.tile + ';background-image:linear-gradient(to top, rgba(0,0,0,0.45), rgba(0,0,0,0) 50%),url("' + photoUrl + '");background-repeat:no-repeat;background-position:center;background-size:cover;justify-content:flex-end;padding-bottom:8px;color:#FFFFFF' : has ? 'border:none;background-color:' + dType.tile + ';background-image:' + ICON[dType.ic] + ';background-repeat:no-repeat;background-position:center 40%;background-size:40px;justify-content:flex-end;padding-bottom:8px;color:#1D1D1F' : '' }; }),
     photoCount: st.photos === 0 ? 'Add at least 1 photo. 3 gives Loopy the best draft.' : st.photos + ' of 3 photos added',
