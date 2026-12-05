@@ -19,8 +19,8 @@ User text never enters a system prompt: it reaches Claude only inside a tagged b
 **5. What does another student see about me, and what stays private?**
 Your email, real name and onboarding answers can't be read through the API by anyone, including you (column grants in `20261205070100_rls.sql`), and visitors can't even see the auth user id behind a profile. Your free times are readable only by you; the server computes the overlap with a seller and only that overlap leaves it (`src/server/meetup.ts`). Photos sit in a private Storage bucket where each user can read and write only their own folder (`20261205070200_storage.sql`).
 
-**6. "Verified CUNY students," but sign-in is anonymous. Isn't that a hole?**
-Yes, and the app says so: the emailed code is simulated (always `481029`), and each visitor gets an anonymous Supabase session so RLS still gives them their own rows (`ensureSession` in `src/lib/account.ts`). The database already refuses any email that isn't in CUNY Login's format (the `profiles_cuny_email` CHECK), so real verification means swapping the simulated code for a real email sign-in. Until then, one person can make many accounts, and the per-user limits plus a global daily cap bound what that can cost.
+**6. "Verified CUNY students": how do you know?**
+Sign-in is a real 6-digit code that Supabase emails to a CUNY address (`@login.cuny.edu`, `@cuny.edu`, or a BMCC student address). Someone who browsed anonymously first is converted in place, so what they made stays theirs. The browser can't write its own email: a database trigger takes it from the verified claim in the user's signed token (`20261205210000_email_signin.sql`). Only a BMCC student address proves the college; the other CUNY addresses prove CUNY, and the app says "CUNY verified". The limits: anonymous browsing still exists (per-user limits and a global daily cap bound it), and the sender is a personal Gmail until it moves to a dedicated sender before launch.
 
 ## AI design
 

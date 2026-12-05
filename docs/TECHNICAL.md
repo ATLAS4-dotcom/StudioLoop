@@ -39,7 +39,7 @@ flowchart LR
   end
 
   subgraph Supabase
-    AU["Auth<br/>anonymous sessions"]
+    AU["Auth<br/>emailed 6-digit codes<br/>anonymous sessions"]
     DB[("Postgres<br/>row-level security")]
     ST["Storage<br/>private listing-photos bucket"]
   end
@@ -98,7 +98,7 @@ Things to notice, with their files:
 
 ## 3. Data model and row-level security
 
-Six migrations in `supabase/migrations/` build the schema. They are applied in order and never edited afterwards. `supabase/seed.sql` is generated from the prototype's mock data (`npm run gen:seed`), so the database's sample students match the prototype exactly.
+Seven migrations in `supabase/migrations/` build the schema. They are applied in order and never edited afterwards. `supabase/seed.sql` is generated from the prototype's mock data (`npm run gen:seed`), so the database's sample students match the prototype exactly.
 
 ```mermaid
 erDiagram
@@ -118,7 +118,8 @@ erDiagram
     uuid user_id FK "null for demo sellers"
     boolean is_demo
     text display_name "public"
-    text cuny_email "private, CUNY Login format"
+    text cuny_email "private, set from the verified sign-in"
+    boolean college_verified "public, set by the database"
     text_array interests "private"
   }
   listings {
@@ -176,7 +177,7 @@ RLS (row-level security) is a Postgres feature: every query a browser makes thro
 
 | Table | Browser may | Who writes the rest |
 |---|---|---|
-| `profiles` | read public columns; create and edit your own (not `rating`, `sold_count`, `is_demo`) | seed (demo sellers) |
+| `profiles` | read public columns; create and edit your own (not `rating`, `sold_count`, `is_demo`, `cuny_email`, `college_verified`) | seed (demo sellers); the `profiles_verified_email` trigger (email and college proof) |
 | `listings` | read live, not-in-review listings and your own; update `price`, `status`, `mto` of your own; delete your own | `/api/listings` inserts, after Safety |
 | `deals` | read and update deals you are in (`stage`, `counter`, `price`, `counter_seen`, `slot`, `rating`) | `/api/deals` inserts, after Safety |
 | `messages` | read messages in your deals; held ones only if you sent them | `/api/deals`, after Safety |
@@ -185,7 +186,17 @@ RLS (row-level security) is a Postgres feature: every query a browser makes thro
 | `ai_usage` | read your own | server only (`guard.ts`) |
 | `listing_photos`, Storage | your own rows and your own folder (`<user id>/…`) | — |
 
-The live suite `npm run test:live` checks these rules against the real project with real signed-in users: for example, that you can't insert a deal, approve your own listing, read someone's free times, insert a usage row or forge a rating.
+The live suite `npm run test:live` checks these rules against the dev project with real signed-in users: for example, that you can't insert a deal, approve your own listing, read someone's free times, insert a usage row, forge a rating or claim an email address.
+
+### Sign-in with an emailed code
+
+There are no passwords. A student types a CUNY address, Supabase Auth emails a 6-digit code, and the Verify screen checks it (`src/lib/account.ts`, called through `src/lib/api.ts`). Four domains are accepted, because since April 2026 they reach the same mailbox: `@login.cuny.edu`, `@cuny.edu`, `@stu-mail.bmcc.cuny.edu` and `@stu.bmcc.cuny.edu` (`LOGIN_RE` in `src/lib/mock.ts`).
+
+- **Converting, not replacing.** If the browser already has an anonymous session (someone who looked around and maybe posted before signing up), the code is sent with `updateUser({ email })` and checked as an `email_change` code. The auth user keeps its id, so the profile, free times, listings and photos made before signing up stay theirs. Otherwise the code comes from `signInWithOtp`, which also signs in on a new device. An address that already has an account signs into that account; the anonymous session's data is not merged into it.
+- **The email is written by the database, not the browser.** The browser has no right to write `profiles.cuny_email`. A trigger (`profiles_verified_email`, migration `20261205210000_email_signin.sql`) fills it in on every profile save from the `email` claim of the user's JWT. Supabase signs that token, so a user can't edit the claim the way they can edit `user_metadata`. The trigger runs with the caller's rights (no `security definer`), in a `private` schema the Data API doesn't expose.
+- **What an address proves.** Only the BMCC student domains prove a college, so only they set `college_verified` (and only while the profile says BMCC). `@login.cuny.edu` and `@cuny.edu` prove someone is at CUNY, not which college, so the About you screen says "CUNY verified" instead of "Verified" (`collegeProvedBy` in `src/lib/algo/cunyEmail.ts`).
+- **Restoring an account.** Private profile columns can't be read through the API, not even your own, so after a code (or a reload) `GET /api/account` returns the caller's own onboarding answers and free times. It checks the session with `getClaims()` and filters by that user id (`src/server/account.ts`).
+- **Email delivery.** Codes go out through custom SMTP set in the Supabase dashboard. The templates hold only the code (`{{ .Token }}`), no link, because Microsoft 365 link scanners open links in email and would use up a one-time link.
 
 ## 4. The AI routes and their guard
 
@@ -297,11 +308,11 @@ This is a hackathon build. The shell's "Demo mode" pill (`src/app/DemoMode.tsx`)
 
 | Real (saved in Supabase or computed on the server) | Simulated |
 |---|---|
-| Your account (an anonymous Supabase session), profile and free times | The emailed code (always `481029`) and the CUNY enrollment check; no email is sent |
+| Your CUNY email sign-in (a 6-digit code from Supabase Auth), your account, profile and free times | Your college, unless you sign in with a BMCC student email; other CUNY emails show “CUNY verified” |
 | Photo uploads to a private Storage bucket | Seller replies: counter-offers, acceptances, Leo's and Maya's messages (`src/lib/sim.ts`) |
 | Listing drafts from your photos (Opus 5.5) | The sample students on Discover, their listings and ratings (seeded) |
 | Safety checks on listings and messages (Haiku 5.5) | The "photos found online" check |
-| Loopy's message drafts with its tools (Opus 5.5) | Signing in again after signing out (it restores the demo account) |
+| Loopy's message drafts with its tools (Opus 5.5) | |
 | Listings you publish, and your Studio (your listings, sales, ratings) | Bookstore prices and library reserves (seeded reference data) |
 | Your deals and messages, with meetup slots computed from both calendars | Share, notifications, "Loopy is watching" alerts |
 
@@ -309,23 +320,23 @@ One rule connects the two columns: a simulated seller reply never reaches a real
 
 ## 8. Tests
 
-`npm test` runs 229 tests in 24 files with Vitest, in under a second. Claude and Supabase are faked, so no keys or network are needed. Two kinds of fakes do most of the work:
+`npm test` runs 291 tests in 29 files with Vitest, in under a second. Claude and Supabase are faked, so no keys or network are needed. Two kinds of fakes do most of the work:
 
 - `test/helpers/fakes.ts` scripts Claude's HTTP replies through the real Anthropic SDK (its `fetch` option), so the SDK's own code path, including the tool runner, runs in tests.
 - `test/helpers/fakeDb.ts` is a small in-memory stand-in for the Supabase query builder. It has no RLS; RLS is tested live.
 
 | Area | Files | Tests | What they pin down |
 |---|---|---|---|
-| Route handlers | `src/app/api/*/route.test.ts` | 43 | Session before everything, rate limits, Safety before any write, fallbacks, the tool loop's round cap, no user text outside tags |
+| Route handlers | `src/app/api/*/route.test.ts` | 47 | Session before everything, rate limits, Safety before any write, fallbacks, the tool loop's round cap, no user text outside tags, `/api/account` returns only your own fields |
 | AI guard and Loopy tools | `src/server/ai/*.test.ts` | 34 | Deadlines and aborts, fail-closed limits, `stop_reason` → JSON → zod, tag defusing, every `checkDraft` rule |
-| Pure logic | `src/lib/algo/*.test.ts` | 53 | Meetup overlap, price ranges, cheapest path, row mapping, Studio numbers |
-| Browser seam | `src/lib/api.test.ts`, `account.test.ts`, view tests, `sim.test.ts` | 44 | Caches, retries, background saves, holds, the real-seller rule, free-times sync |
-| Prototype fidelity | `src/lib/mock.test.ts`, `src/lib/ai/schemas.test.ts` | 43 | The mock data and schemas match the prototype |
-| Generated and SQL files | `test/seed.test.ts`, `test/sql.test.ts`, `test/eval/metrics.test.ts` | 12 | The seed matches `mock.ts`; SQL copies of the rules match the TypeScript; RLS on every table; the eval's metric math |
+| Pure logic | `src/lib/algo/*.test.ts` | 68 | Meetup overlap, price ranges, cheapest path, row mapping, Studio numbers, CUNY domains and college proof, restoring an account |
+| Browser seam | `src/lib/api.test.ts`, `account*.test.ts`, view tests, `sim.test.ts` | 68 | Caches, retries, background saves, holds, the real-seller rule, free-times sync, every sign-in branch (convert, sign in, wrong code, resend timer, sign out) |
+| Prototype fidelity | `src/lib/mock.test.ts`, `src/lib/ai/schemas.test.ts` | 58 | The mock data and schemas match the prototype; the four CUNY email domains and their look-alikes |
+| Generated and SQL files | `test/seed.test.ts`, `test/sql.test.ts`, `test/eval/metrics.test.ts`, `test/live/target.test.ts` | 16 | The seed matches `mock.ts`; SQL copies of the rules match the TypeScript; RLS on every table; the eval's metric math; live tests refuse production |
 
 Two suites are skipped in `npm test` because they need the real services:
 
-- `npm run test:live` (20 tests): RLS, grants and Storage policies against the linked Supabase project, with real anonymous users who are deleted afterwards.
+- `npm run test:live` (32 tests): RLS, grants, Storage policies and sign-in against the dev Supabase project (`studioloop-dev`; the suite refuses to run against production), with real users who are deleted afterwards. The sign-in tests (`test/live/auth.test.ts`) convert an anonymous user, sign in on a second client with a code from the admin API (no email is sent), and check the verified email, the college proof and RLS on the converted user.
 - `npm run eval:safety`: the S1 Safety eval above, one Haiku call per case.
 
 Before every commit, `npm run lint`, `npm test` and `npm run build` must pass, and `test:live` runs after every migration.
@@ -340,4 +351,7 @@ These are deliberate scope limits or scheduled work, not hidden problems.
 - **No moderator screen.** "Review" verdicts are stored, not acted on (see §6).
 - **Safety without Claude.** When AI review can't run, listings are held for review instead of published. Messages fall back to the word list, a deliberate tradeoff for private 1:1 messages. A held listing costs its seller a wait; holding every message whenever the API is slow would stall every deal, and a message reaches one person, not all of Discover.
 - **Fair range with few comparable listings.** With fewer than three comps there is no market to check against, so the seller's estimate stands (still capped below the bookstore price for textbooks).
-- **Identity is simulated.** Anonymous sessions stand in for verified CUNY sign-in, so one person can make many accounts. Per-user limits and the global daily cap bound what that costs.
+- **The email sender is a personal Gmail account.** Codes go out through Gmail SMTP with an app password. It must move to a dedicated account or Resend with a domain before any real launch.
+- **Anonymous sessions still exist.** Browsing, the dev journeys and the pure demo still use them, so one person can make many anonymous accounts. Per-user limits and the global daily cap bound what that costs.
+- **A non-CUNY email can be confirmed through the Auth API directly.** The app only sends codes to CUNY addresses, but someone calling Supabase Auth by hand could confirm any address. Such a user gets `cuny_email` null and `college_verified` false; a "Before User Created" Auth hook can refuse them later.
+- **No merge of accounts.** Signing up with an address that already has an account signs you into that account; what the anonymous session made is not merged into it.

@@ -7,6 +7,9 @@
 #   CONFIRM_PROD=yuzgsoemkvbowikkomsw ./scripts/supabase-prod.sh apply  # push, after a person approved the dry-run
 #
 # Add --include-seed after the mode to include supabase/seed.sql.
+#
+# For each pending migration with a file scripts/prod-checks/<migration>.sql, the dry-run also runs that
+# file read-only against production and prints the result (e.g. how many rows a cleanup would change).
 set -euo pipefail
 
 PROD_REF="yuzgsoemkvbowikkomsw"
@@ -39,7 +42,18 @@ echo "Linking the CLI to PRODUCTION ($PROD_REF) for this command only."
 npx supabase link --project-ref "$PROD_REF" >/dev/null
 
 echo "Dry run against production:"
-npx supabase db push --remote --dry-run ${SEED_FLAG:+"$SEED_FLAG"}
+DRY_RUN_OUTPUT="$(npx supabase db push --remote --dry-run ${SEED_FLAG:+"$SEED_FLAG"} 2>&1)"
+echo "$DRY_RUN_OUTPUT"
+
+# Read-only previews of what the pending migrations would change.
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+for MIGRATION in $(echo "$DRY_RUN_OUTPUT" | grep -oE '[0-9]{14}_[a-z0-9_]+\.sql' | sort -u); do
+  CHECK="$SCRIPT_DIR/prod-checks/$MIGRATION"
+  if [[ -f "$CHECK" ]]; then
+    echo "Read-only preview for $MIGRATION:"
+    npx supabase db query --remote --read-only -f "$CHECK"
+  fi
+done
 
 if [[ "$MODE" == "apply" ]]; then
   echo "Pushing to production."

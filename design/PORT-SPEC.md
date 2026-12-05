@@ -83,14 +83,14 @@ Reference PNGs include the black phone frame. The port has no frame, so compare 
 
 ## 5. Acceptance journeys (run after slice 5)
 
-1. Sign up: college → CUNY Login email → strong password → code via "From Mail" → about → why → interests → free times → notifications → Discover.
+1. Sign up: college → CUNY email → the emailed 6-digit code (with no backend: "From Mail") → about → why → interests → free times → notifications → Discover.
 2. Search "BIO 210" → cheapest-way ladder → Andre's copy.
 3. Get it with Loopy → Approve & send → Andre counters $34 → Accept.
 4. Show the hidden scam → Report → Confirm meetup → handoff → 5-star rating → Done.
 5. Reply to Leo's offer (seller) → Leo accepts.
 6. Post with Loopy → photos → type → draft → publish → appears in Studio and Discover.
 7. Type "vape" in a draft title → Safety blocks Publish.
-8. Studio → profile photo upload → Settings → free times → Sign out → Sign in.
+8. Studio → profile photo upload → Settings → free times → Sign out → Sign in with an emailed code → your account comes back.
 
 ## 6. Backend seams (backend phase)
 

@@ -48,6 +48,12 @@ Approved exceptions to the frozen UI (nothing else): an invisible file input ove
 - A production push is always explicit: `./scripts/supabase-prod.sh dry-run`, show the user the output, and only after they approve it in that conversation, `CONFIRM_PROD=yuzgsoemkvbowikkomsw ./scripts/supabase-prod.sh apply`. The script links production for that one command and relinks dev afterwards. Never run `supabase link` to production by hand.
 - New migrations go to dev first (dry-run, approval, `--yes`, then `npm run test:live`), and to production only after the user has tested on dev.
 - `test/live` refuses to run when `NEXT_PUBLIC_SUPABASE_URL` is production's (`test/live/target.ts`).
+- A migration that changes existing rows gets a read-only preview, `scripts/prod-checks/<migration>.sql` (row counts, rows a new CHECK would reject). The production dry-run prints it, so the user sees the counts before approving.
+
+### Email (sign-in codes)
+- Sign-in is a 6-digit code from Supabase Auth (email OTP); there are no passwords. Both projects send through custom SMTP, set in the Supabase dashboard by the user (Authentication → Emails → SMTP Settings). SMTP credentials never go in the repo, `.env.local` or Vercel.
+- The sender is currently the user's personal Gmail (sender name "StudioLoop", app password). **It must move to a dedicated account or Resend with a domain before any real launch.**
+- The Magic Link, Confirm signup and Change Email Address templates contain `{{ .Token }}` and no link: Microsoft 365 link scanners open links in email and would use up a one-time link.
 
 ### Database
 - Schema changes only as new files in `supabase/migrations/`, applied with `npx supabase db push --remote` (dev; production via `scripts/supabase-prod.sh`). Never edit an applied migration.
@@ -102,6 +108,9 @@ Append an entry whenever you solve a problem that came up twice or would cost th
 - **A test sees another test's api.ts cache** → listings, Studio and Safety caches are module state → `vi.resetModules()` and `await import('./api')` per test (see `studio.view.test.ts`).
 - **A Safety route test fails with "system prompt must not contain …"** → the policy text used a word from a test listing, so the "user text never reaches the system prompt" check matched it → keep policy examples different from the test inputs.
 - **Signing in again shows Jasmine R. and the prototype interests** → sign-in is simulated and restores the prototype's state, which the next account sync saves → expected (Demo mode lists it); don't test profile data after a sign-out.
+- **`npx supabase migration new` names the file with the current time, which can sort before migrations already applied** (they were named ahead of time) → `db push` refuses an out-of-order file → rename it to a timestamp after the latest one in `supabase/migrations/`, before it is applied anywhere.
+- **Live tests need sign-in codes but must not send email** → `admin.auth.admin.generateLink({ type: 'magiclink', email })` returns `properties.email_otp`; `verifyOtp({ type: 'email' })` accepts it. No email is sent (`test/live/auth.test.ts`).
+- **A signed-out client gets 42501, not `[]`, on `free_times`** → without a session it is the `anon` role, which has no grant on the table → assert the error code.
 - **A new line of text wraps in a frozen layout at 390 px** → the CSS can't change and the words are given → keep the words; join them with no-break spaces (`\u00a0`) so the line stays whole, and check it in the browser.
 
 ## Translating the prototype's template
@@ -140,7 +149,7 @@ The CSS assumes everything sits inside `.phone` inside `.sl.p0`. Render the app 
 - `npx supabase db push --remote`: apply new migrations to the linked dev project (dry-run first)
 - `./scripts/supabase-prod.sh dry-run|apply`: the only way to push migrations to production (see Environments)
 - `npm run gen:seed`: regenerate `supabase/seed.sql`
-- `npm run test:live`: live RLS checks against the dev project
+- `npm run test:live`: live RLS and sign-in checks against the dev project
 - `npm run eval:safety`: live Safety eval (one Haiku call per case in `test/eval/safetyCases.ts`); writes `test/eval/safety-report.md`
 - `vercel deploy --prod --yes`: deploy to Vercel project `studioloop` (production: https://studioloop-rouge.vercel.app)
 - Test in Chrome DevTools device mode, iPhone 14 Pro (390 × 844).
