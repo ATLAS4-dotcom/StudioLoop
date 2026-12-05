@@ -244,8 +244,10 @@ describe.skipIf(!LIVE)('live: account sync (T3)', () => {
   it('signs in anonymously, then creates and updates one profile with its free times', async () => {
     uid = await ensureSession(user);
     expect(await ensureSession(user)).toBe(uid); // reuses the session, no second sign-in
-    const id1 = await syncAccountWith(user, uid, initialState());
-    const id2 = await syncAccountWith(user, uid, { ...initialState(), first: 'Jas', free: { '4-15': 1 } });
+    // With a backend, onboarding starts empty (initialState), so the answers are filled in here.
+    const answered = { ...initialState(), first: 'Jasmine', last: 'Rivera', interests: ['Crochet', 'Textbooks'] };
+    const id1 = await syncAccountWith(user, uid, answered);
+    const id2 = await syncAccountWith(user, uid, { ...answered, first: 'Jas', free: { '4-15': 1 } });
     expect(id2).toBe(id1);
     expect((await user.from('profiles').select('display_name, ini').eq('id', id1)).data).toStrictEqual([{ display_name: 'Jas R.', ini: 'JR' }]);
     expect((await user.from('free_times').select('day, hour')).data).toStrictEqual([{ day: 4, hour: 15 }]);

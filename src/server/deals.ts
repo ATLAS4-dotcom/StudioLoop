@@ -36,6 +36,10 @@ export async function createDeal({ sb, uid, aiOff }: Session, req: DealRequest):
   if (l.error) return json({ error: 'unavailable' }, 503);
   // A paused listing, or one waiting for a moderator, is hidden from buyers: treat it as missing.
   if (!l.data || l.data.status === 'paused' || l.data.in_review) return json({ error: 'not_found' }, 404);
+  // RLS decides what a buyer may see (e.g. demo sellers switched off): no offer on a listing you can't read.
+  const visible = await sb.from('listings').select('id').eq('id', req.listing_id).maybeSingle();
+  if (visible.error) return json({ error: 'unavailable' }, 503);
+  if (!visible.data) return json({ error: 'not_found' }, 404);
   if (l.data.status === 'sold') return json({ error: 'sold' }, 409);
   if (l.data.seller_id === buyerId) return json({ error: 'own_listing' }, 409);
   // The buy sheet's own bounds: $2 under the fair low, up to the asking price.
