@@ -15,13 +15,16 @@ import { stateFromAccount, type AccountState, type SavedAccount } from './algo/a
 // ---------- Discover listings (T9) ----------
 // Starts as the prototype's ITEMS, so the server HTML and the first browser render match; loadListings()
 // then swaps in the live rows from listing_cards (the seeded rows map back to ITEMS exactly).
-const CARD_COLS = 'id, kind, title, cat, course, price, lo, hi, tile, ic, tags, descr, suggested_offer, seller_name, seller_ini, seller_bg, seller_college, seller_rating, seller_sold, seller_sold_noun, seller_id';
+const CARD_COLS = 'id, kind, title, cat, course, price, lo, hi, tile, ic, tags, descr, suggested_offer, seller_name, seller_ini, seller_bg, seller_college, seller_rating, seller_sold, seller_sold_noun, seller_id, seller_verified';
 let listingCache: Item[] = ITEMS;
 
 // Which listings belong to the seeded demo sellers ("Sample" tags) and who sells each listing (the
 // follows row). Before the first load every listing is one of ITEMS, so every listing is a sample.
 let sampleListings = new Set<string>(ITEMS.map((x) => x.id));
 let listingSellers = new Map<string, string>();
+// Listings whose seller has a verified CUNY email (profiles.email_verified): their item page shows
+// "CUNY verified". Before the first load these are the prototype's ITEMS, which all show it.
+let verifiedListings = new Set<string>(ITEMS.map((x) => x.id));
 // Set once the first load has finished, successfully or not: until then a configured app shows
 // Discover's loading skeleton instead of the prototype's ITEMS.
 let listingsLoaded = false;
@@ -61,6 +64,15 @@ export function isSampleListing(id: string): boolean {
 }
 
 /**
+ * Whether a listing's seller signed in with a verified CUNY email, for the item page's "CUNY verified"
+ * pill. The pill must not claim more than the database knows.
+ * @param id The listing id.
+ */
+export function isVerifiedSeller(id: string): boolean {
+  return verifiedListings.has(id);
+}
+
+/**
  * The profile id of a listing's seller, from the last load.
  * @param id The listing id.
  * @returns The seller's profile id, or undefined before the first load.
@@ -83,13 +95,14 @@ export async function loadListings(): Promise<void> {
   try {
     const r = await sb.from('listing_cards').select(CARD_COLS).eq('status', 'live').order('created_at');
     if (r.error || !r.data) return;
-    const rows = (r.data as unknown as (ListingCardRow & { seller_id: string })[]).filter((row) => row.seller_id !== profileId);
+    const rows = (r.data as unknown as (ListingCardRow & { seller_id: string; seller_verified?: boolean })[]).filter((row) => row.seller_id !== profileId);
     const sellers = await sellerReputations([...new Set(rows.map((row) => row.seller_id))]);
     if (!sellers) return;
     const { demo, reputations } = sellers;
     realSellerListings = new Set(rows.filter((row) => reputations.has(row.seller_id)).map((row) => row.id));
     sampleListings = new Set(rows.filter((row) => demo.has(row.seller_id)).map((row) => row.id));
     listingSellers = new Map(rows.map((row) => [row.id, row.seller_id]));
+    verifiedListings = new Set(rows.filter((row) => row.seller_verified === true).map((row) => row.id));
     listingCache = rows.map((row) => rowToItem(withReputation(row, reputations.get(row.seller_id))));
   } finally {
     listingsLoaded = true;
@@ -441,6 +454,40 @@ export function syncAccount(st: State): Promise<void> {
 export const RESEND_MS = 60_000;
 export const SEND_FAILED_TOAST = 'We couldn’t send the code. Try again in a minute.';
 
+// Whether this device's session has a verified CUNY email: true after a code is accepted or when a
+// reload finds an email session; false after Sign out or for an anonymous session; null until known.
+// Publishing and offering need it (the server answers 401 email_required otherwise), so the app sends
+// an unverified student to Create first and finishes what they started after Verify.
+let emailSession: boolean | null = null;
+type AfterVerify = 'publish' | 'offer';
+let afterVerify: { kind: AfterVerify; screen: State['screen']; sheet: State['sheet'] } | null = null;
+
+/** Whether this session has a verified CUNY email (always true without a backend: the pure demo). */
+export function hasVerifiedEmail(): boolean {
+  return !browserSupabase() || emailSession === true;
+}
+
+/**
+ * Remembers what a student was doing when they had to verify their email first, so checkCode can
+ * take them back and finish it. The draft or offer itself stays in State, which the detour keeps.
+ * @param kind 'publish' (the review screen's Publish) or 'offer' (the buy sheet's Send).
+ * @param screen The screen to come back to.
+ * @param sheet The sheet to come back to ('' for none).
+ */
+export function holdUntilVerified(kind: AfterVerify, screen: State['screen'], sheet: State['sheet']): void {
+  afterVerify = { kind, screen, sheet };
+}
+
+/**
+ * Takes the held action, if any, once (checkCode calls it after a code is accepted).
+ * @returns The action and where to resume it, or null.
+ */
+export function takeAfterVerify(): { kind: AfterVerify; screen: State['screen']; sheet: State['sheet'] } | null {
+  const held = afterVerify;
+  afterVerify = null;
+  return held;
+}
+
 type CodeRequest = { email: string; from: 'create' | 'login'; sentAt: number; sending: Promise<CodeSent> };
 let codeRequest: CodeRequest | null = null;
 let checkingCode = false;
@@ -499,6 +546,7 @@ export async function verifyCode(code: string): Promise<'ok' | 'wrong' | 'busy'>
     const kind = sent.ok ? sent.kind : 'email';
     const checked = await checkCodeWith(sb, codeRequest.email, code, kind).catch(() => ({ ok: false as const, error: 'network' }));
     if (!checked.ok) return 'wrong';
+    emailSession = true;
     // A sign-in code may switch to another auth user: nothing cached for the previous one may carry over.
     if (kind === 'email') forgetAccount();
     return 'ok';
@@ -516,6 +564,7 @@ export async function restoreAccount(): Promise<AccountState | null> {
   const sb = browserSupabase();
   if (!sb) return null;
   const email = await sessionEmailWith(sb).catch(() => null);
+  emailSession = !!email;
   if (!email) return null;
   try {
     const r = await fetch('/api/account', { signal: AbortSignal.timeout(8000) });
@@ -534,6 +583,8 @@ export async function restoreAccount(): Promise<AccountState | null> {
 export async function signOutAccount(): Promise<void> {
   signOuts += 1;
   codeRequest = null;
+  emailSession = false;
+  afterVerify = null;
   forgetAccount();
   const sb = browserSupabase();
   if (!sb) return;

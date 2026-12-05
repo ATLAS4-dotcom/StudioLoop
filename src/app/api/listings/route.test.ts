@@ -6,11 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeDb } from '../../../../test/helpers/fakeDb';
 import { hang, httpError, jsonReply, scriptedClaude } from '../../../../test/helpers/fakes';
 
-const ctx = vi.hoisted(() => ({ db: null as unknown, uid: 'u1' as string | null }));
+const ctx = vi.hoisted(() => ({ db: null as unknown, uid: 'u1' as string | null, email: 'ana.perez@login.cuny.edu' as string | null }));
 vi.mock('@/server/supabase', () => ({
   serverSupabase: async () => ctx.db,
   adminSupabase: () => ctx.db,
   currentUserId: async () => ctx.uid,
+  currentUser: async () => (ctx.uid ? { uid: ctx.uid, email: ctx.email } : null),
 }));
 
 import { POST } from './route';
@@ -29,7 +30,7 @@ beforeEach(() => {
     profiles: [{ id: 'me', user_id: 'u1' }],
     listing_photos: [{ path: 'u1/a.jpg', owner: 'u1', listing_id: null }, { path: 'u2/b.jpg', owner: 'u2', listing_id: null }],
   }, { defaults: { ai_usage: { user_id: 'u1' } } });
-  ctx.db = db.client; ctx.uid = 'u1';
+  ctx.db = db.client; ctx.uid = 'u1'; ctx.email = 'ana.perez@login.cuny.edu';
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 afterEach(() => { setClaudeForTests(null); vi.restoreAllMocks(); });
@@ -45,6 +46,17 @@ describe('POST /api/listings', () => {
     ctx.uid = null;
     expect((await call(LISTING)).status).toBe(401);
     expect(db.writes).toHaveLength(0);
+  });
+
+  it('401 email_required for an anonymous or unverified session, before any Claude call; nothing written', async () => {
+    const claude = scriptedClaude([]);
+    setClaudeForTests(claude.client);
+    ctx.email = null;
+    const r = await call(LISTING);
+    expect(r.status).toBe(401);
+    expect(r.body).toStrictEqual({ error: 'email_required' });
+    expect(db.writes).toHaveLength(0);
+    expect(claude.requests).toHaveLength(0);
   });
 
   it('400 for a malformed body (bad range, unknown icon)', async () => {

@@ -8,7 +8,7 @@
 // Slice 4: studio (studio, post flow, posted, manage, settings, sign out) and the profile photo sheet.
 
 import { BANNED, DAYS, DEMO_CODE, HOURS, ICON, INTERESTS, KB, KL, LADDER, LOGIN_RE, MAJORS, SAMPLE_PHOTO, SCHOOLS, SPOTS, WHY, type IconKey, type Item, type Kind } from './mock';
-import { codeFrom, fallbackListing, followedMakers, getDraft, getListings, getStudio, isSampleListing, listingFlag, listingHeld, listingsReady, loopyNote, postPhotoUrl, publishListing, retryStudio, saveFollow, sendOffer, studioMg } from './api';
+import { codeFrom, fallbackListing, followedMakers, getDraft, getListings, getStudio, hasVerifiedEmail, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, postPhotoUrl, publishListing, retryStudio, saveFollow, sendOffer, studioMg } from './api';
 import { demoSellers } from './algo/seed';
 import { collegeProvedBy } from './algo/cunyEmail';
 import { backendConfigured } from './supabase/configured';
@@ -205,7 +205,7 @@ export function view(st: State, a: Actions) {
     six: [1, 2, 3, 4, 5, 6], three: [1, 2, 3], four: [1, 2, 3, 4],
     retry: function () { if (sc === 'studio' && studio.status === 'error') { void retryStudio(); return; } set({ ds: 'loading' }); a.later(900, function () { set({ ds: 'populated' }); }); },
     toFeed: function () { set({ screen: 'feed', ds: 'populated', sheet: '' }); }, toLoopy: function () { a.go('loopy'); }, toStudio: function () { set({ screen: 'studio', ds: 'populated', sheet: '' }); },
-    it: { title: it0.t, price: '$' + it0.price, fair: it0.fair, tile: it0.tile, icon: ICON[it0.ic], kind: KL[it0.k] + (it0.course && it0.k === 'book' ? ' · ' + it0.course : ''), kindBg: KB[it0.k], seller: it0.seller, sellerFirst: it0.seller.split(' ')[0], initials: it0.ini, sellerBg: it0.sbg, sellerMeta: it0.smeta, desc: it0.desc, isDiy: it0.id === 'ear', following: tf(mayaOn), followLabel: mayaOn ? '✓ Following' : '+ Follow', sample: real && isSampleListing(it0.id) },
+    it: { title: it0.t, price: '$' + it0.price, fair: it0.fair, tile: it0.tile, icon: ICON[it0.ic], kind: KL[it0.k] + (it0.course && it0.k === 'book' ? ' · ' + it0.course : ''), kindBg: KB[it0.k], seller: it0.seller, sellerFirst: it0.seller.split(' ')[0], initials: it0.ini, sellerBg: it0.sbg, sellerMeta: it0.smeta, desc: it0.desc, isDiy: it0.id === 'ear', following: tf(mayaOn), followLabel: mayaOn ? '✓ Following' : '+ Follow', sample: real && isSampleListing(it0.id), verified: !real || isVerifiedSeller(it0.id) },
     buyLabel: bd ? 'Open your deal' : 'Get it with Loopy',
     openBuy: function () { if (bd) { set({ screen: bd.stage === 'booked' ? 'ticket' : 'deal' }); } else { set({ sheet: 'buy' }); } },
     openAsk: function () { set({ sheet: 'ask', askQ: 0, askMsg: '' }); }, openCustom: function () { set({ sheet: 'custom' }); }, closeSheet: function () { set({ sheet: '' }); },
@@ -220,6 +220,7 @@ export function view(st: State, a: Actions) {
     offerLabel: '$' + st.offer, offerDown: function () { set({ offer: Math.max(buyItem.lo - 2, st.offer - 1) }); }, offerUp: function () { set({ offer: Math.min(buyItem.price, st.offer + 1) }); },
     noSlots: slots.length === 0, slots: slots.map(function (s, n) { return { when: s.when, where: s.where, on: tf(st.slot === n), pick: function () { set({ slot: n }); } }; }),
     sendBuy: function () {
+      if (!hasVerifiedEmail()) { a.requireEmail('offer'); return; }
       const id = buyItem.id, off = st.offer, msg = st.buyEdited ? st.buyMsg : defaultMsg;
       a.setDeal(id, sendOffer({ stage: 'sent', offer: off, msg: msg, slots: slots, slot: st.slot }));
       set({ sheet: '', screen: 'loopy', ds: 'populated' }); a.mark('send'); a.say('Sent to ' + buyItem.seller.split(' ')[0] + '. Approved by you.');
@@ -278,7 +279,7 @@ export function view(st: State, a: Actions) {
     dDesc: st.dDesc, setDesc: function (e: ValEvent) { set({ dDesc: e.target.value }); },
     dKind: KL[st.ptype], dKindBg: KB[st.ptype], dCat: dType.cat, dRange: '$' + dType.lo + '–$' + dType.hi, dWhy: dType.why,
     dPrice: String(st.dPrice), priceDown: function () { set({ dPrice: Math.max(dType.lo, st.dPrice - 1) }); }, priceUp: function () { set({ dPrice: Math.min(dType.hi, st.dPrice + 1) }); },
-    publish: function () { if (bannedHit) { return; } const id = 'p' + (st.posted.length + 1); const m = Object.assign({}, st.mg); m[id] = { price: st.dPrice, mto: st.ptype === 'diy', paused: false, sold: false }; const listing = publishListing({ id: id, k: st.ptype, t: st.dTitle, cat: dType.cat, p: st.dPrice, tile: dType.tile, ic: dType.ic }); set({ posted: [listing].concat(st.posted), mg: m, lastTitle: st.dTitle, screen: 'posted' }); a.mark('post'); },
+    publish: function () { if (bannedHit) { return; } if (!hasVerifiedEmail()) { a.requireEmail('publish'); return; } const id = 'p' + (st.posted.length + 1); const m = Object.assign({}, st.mg); m[id] = { price: st.dPrice, mto: st.ptype === 'diy', paused: false, sold: false }; const listing = publishListing({ id: id, k: st.ptype, t: st.dTitle, cat: dType.cat, p: st.dPrice, tile: dType.tile, ic: dType.ic }); set({ posted: [listing].concat(st.posted), mg: m, lastTitle: st.dTitle, screen: 'posted' }); a.mark('post'); },
     lastTitle: st.lastTitle, postedHeading: postedHeld ? 'Sent to Safety review. It goes live once approved.' : 'Live in Discover.',
     postedSub: postedHeld ? 'Loopy tells you when Safety approves it.' : '“' + st.lastTitle + '” is in classmates’ feeds now. Loopy tells you when someone wants it.',
     mg: { title: mw.t, tile: mw.tile, icon: ICON[mw.ic], kind: KL[mw.k], kindBg: KB[mw.k], views: String(mw.views), saves: String(mw.saves), deals: String(mw.deals), price: String(mm.price), mto: tf(mm.mto), paused: tf(mm.paused), status: mm.sold ? 'Sold' : (mm.paused ? 'Paused' : 'Live'), cls: mm.sold ? 'p-info' : (mm.paused ? 'p-wait' : 'p-ok') },

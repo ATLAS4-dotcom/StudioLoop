@@ -6,11 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeDb } from '../../../../test/helpers/fakeDb';
 import { hang, message, scriptedClaude } from '../../../../test/helpers/fakes';
 
-const ctx = vi.hoisted(() => ({ db: null as unknown, uid: 'u1' as string | null }));
+const ctx = vi.hoisted(() => ({ db: null as unknown, uid: 'u1' as string | null, email: 'ana.perez@login.cuny.edu' as string | null }));
 vi.mock('@/server/supabase', () => ({
   serverSupabase: async () => ctx.db,
   adminSupabase: () => ctx.db,
   currentUserId: async () => ctx.uid,
+  currentUser: async () => (ctx.uid ? { uid: ctx.uid, email: ctx.email } : null),
 }));
 
 import { POST } from './route';

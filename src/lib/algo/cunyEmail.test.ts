@@ -1,6 +1,6 @@
 // Tests for CUNY domain detection and college proof (the rules behind the "Verified" pill).
 import { describe, expect, it } from 'vitest';
-import { BMCC_STUDENT_DOMAINS, collegeProvedBy, cunyDomain } from './cunyEmail';
+import { BMCC_STUDENT_DOMAINS, collegeProvedBy, cunyDomain, verifiedCunyEmail } from './cunyEmail';
 
 describe('cunyDomain', () => {
   it.each([
@@ -32,5 +32,17 @@ describe('collegeProvedBy', () => {
   it('a look-alike proves nothing', () => {
     expect(collegeProvedBy('jrivera@bmcc.cuny.edu')).toBeNull();
     expect(collegeProvedBy('jrivera@stu.bmcc.cuny.edu.evil.com')).toBeNull();
+  });
+});
+
+describe('verifiedCunyEmail (the publish and offer rule)', () => {
+  it('a signed-in CUNY email counts; anonymous sessions, missing or non-CUNY emails do not', () => {
+    expect(verifiedCunyEmail({ is_anonymous: false, email: 'Ana.Perez@login.cuny.edu' })).toBe('ana.perez@login.cuny.edu');
+    expect(verifiedCunyEmail({ email: 'jdoe@stu.bmcc.cuny.edu' })).toBe('jdoe@stu.bmcc.cuny.edu');
+    expect(verifiedCunyEmail({ is_anonymous: true, email: 'ana.perez@login.cuny.edu' })).toBeNull();
+    expect(verifiedCunyEmail({ is_anonymous: true })).toBeNull();
+    expect(verifiedCunyEmail({ is_anonymous: false, email: '' })).toBeNull();
+    expect(verifiedCunyEmail({ is_anonymous: false, email: 'ana@gmail.com' })).toBeNull();
+    expect(verifiedCunyEmail({ is_anonymous: false, email: 42 })).toBeNull();
   });
 });

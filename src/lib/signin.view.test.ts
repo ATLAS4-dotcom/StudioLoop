@@ -237,3 +237,62 @@ describe('without a backend (the pure prototype demo)', () => {
     expect(auth.signInWithOtp).not.toHaveBeenCalled();
   });
 });
+
+describe('verified email first: publishing and offering (T5)', () => {
+  const review: Partial<State> = { signed: true, screen: 'post3', ptype: 'diy', photos: 2, dTitle: 'Crochet bucket hat', dDesc: 'Soft cotton, one size.', dPrice: 24 };
+
+  it('an anonymous session goes to Create with the draft kept, and Publish finishes after Verify', async () => {
+    user = { id: 'anon-1', is_anonymous: true };
+    const { v, get, set, flush, runTimers } = await app(review);
+    v().publish();
+    expect(get()).toMatchObject({ screen: 'create', dTitle: 'Crochet bucket hat', dPrice: 24, posted: [] });
+    set({ email: 'ana.perez@login.cuny.edu' });
+    v().createNext();
+    expect(get().screen).toBe('verify');
+    // The anonymous user is converted in place, so what they made stays theirs.
+    await vi.waitFor(() => expect(auth.updateUser).toHaveBeenCalledWith({ email: 'ana.perez@login.cuny.edu' }));
+    set({ code: '123456' });
+    v().verify();
+    await vi.waitFor(() => expect(get().codeOk).toBe(true));
+    await flush();
+    runTimers(700);
+    expect(get().screen).toBe('posted');
+    expect(get().posted.map((p) => p.t)).toStrictEqual(['Crochet bucket hat']);
+    await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls.some((c) => c[0] === '/api/listings')).toBe(true));
+  });
+
+  it('Send on the buy sheet waits for Verify too, then sends the same offer', async () => {
+    user = { id: 'anon-2', is_anonymous: true };
+    const { v, get, set, flush, runTimers } = await app({ signed: true, screen: 'item', item: 'bio', sheet: 'buy', offer: 31, slot: 0 });
+    v().sendBuy();
+    expect(get()).toMatchObject({ screen: 'create', sheet: '', offer: 31 });
+    expect(get().deals.bio).toBeUndefined();
+    set({ email: 'ana.perez@login.cuny.edu' });
+    v().createNext();
+    set({ code: '123456' });
+    v().verify();
+    await vi.waitFor(() => expect(get().codeOk).toBe(true));
+    await flush();
+    runTimers(700);
+    expect(get().screen).toBe('loopy');
+    expect(get().deals.bio).toMatchObject({ stage: 'sent', offer: 31 });
+  });
+
+  it('a wrong code keeps the action waiting; a verified session publishes at once', async () => {
+    user = { id: 'anon-3', is_anonymous: true };
+    const first = await app(review);
+    first.v().publish();
+    first.set({ email: 'ana.perez@login.cuny.edu' });
+    first.v().createNext();
+    first.set({ code: '000000' });
+    first.v().verify();
+    await vi.waitFor(() => expect(first.get().codeErr).toBe(true));
+    expect(first.get().posted).toStrictEqual([]);
+
+    user = { id: 'u-5', email: 'ana.perez@login.cuny.edu' };
+    const second = await app(review);
+    await second.api.restoreAccount();
+    second.v().publish();
+    expect(second.get().screen).toBe('posted');
+  });
+});

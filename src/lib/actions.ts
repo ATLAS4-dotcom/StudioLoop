@@ -4,8 +4,9 @@
 import { DRAFTS, SELLER_FREE, type Item } from './mock';
 import { overlapSlots } from './algo/slots';
 import {
-  canResend, getDraft, getListing, requestCode, requestDraft, resendCode as resendCodeNow, restoreAccount, RESEND_MS, saveDeal, saveListing, SEND_FAILED_TOAST, signOutAccount, studioMg, verifyCode,
+  canResend, getDraft, getListing, holdUntilVerified, requestCode, requestDraft, resendCode as resendCodeNow, restoreAccount, RESEND_MS, saveDeal, saveListing, SEND_FAILED_TOAST, signOutAccount, studioMg, takeAfterVerify, verifyCode,
 } from './api';
+import { view } from './view';
 import { collegeProvedBy } from './algo/cunyEmail';
 import { initialState, type Deal, type Mg, type Screen, type Slot, type State } from './state';
 import type { Store } from './store';
@@ -78,14 +79,29 @@ export function makeActions(store: Pick<Store, 'get' | 'set' | 'later' | 'clearT
       if (r === 'wrong') { if (get().code === st.code) { set({ codeErr: true }); } return; }
       const proved = collegeProvedBy(st.email);
       set(proved ? { codeOk: true, college: proved } : { codeOk: true });
+      const held = takeAfterVerify();
       const saved = await restoreAccount();
       later(700, function () {
         if (get().screen !== 'verify') return;
+        if (held) {
+          // Back to the review screen or the buy sheet, with the draft or offer as it was, and finish it.
+          set(Object.assign({}, saved || {}, proved ? { college: proved } : {}, { screen: held.screen, sheet: held.sheet, signed: true }));
+          const v = view(get(), self);
+          if (held.kind === 'publish') { v.publish(); } else { v.sendBuy(); }
+          return;
+        }
         if (!saved) { set({ screen: 'about' }); return; }
         set(proved ? Object.assign({}, saved, { college: proved }) : saved);
         signIn('feed');
       });
     });
+  };
+  // Publishing and offering need a verified CUNY email (the server checks it too). An anonymous
+  // session goes to Create first; State keeps the draft or offer, and checkCode finishes the action.
+  const requireEmail = (kind: 'publish' | 'offer') => {
+    const st = get();
+    holdUntilVerified(kind, st.screen, st.sheet);
+    set({ screen: 'create', sheet: '', emailErr: false, code: '', codeErr: false, codeOk: false, resent: false });
   };
   // A reload with a signed-in email session goes straight home with the saved account.
   const resumeSession = () => {
@@ -115,7 +131,8 @@ export function makeActions(store: Pick<Store, 'get' | 'set' | 'later' | 'clearT
     if (k === 'safety') { set(Object.assign(base, { screen: 'post3', ptype: 'diy', photos: 2, dTitle: 'Crochet bucket hat + vape pen case', dDesc: DRAFTS.diy.d, dPrice: 26 })); mark('safety'); return; }
   };
 
-  return { get, set, later, clearTimers, say, mark, go, setDeal, item, slotsFor, signIn, runDraft, patchMg, jump, sendCode, resendCode, checkCode, resumeSession, signOut };
+  const self = { get, set, later, clearTimers, say, mark, go, setDeal, item, slotsFor, signIn, runDraft, patchMg, jump, sendCode, resendCode, checkCode, requireEmail, resumeSession, signOut };
+  return self;
 }
 
 export type Actions = ReturnType<typeof makeActions>;

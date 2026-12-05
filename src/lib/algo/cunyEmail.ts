@@ -29,3 +29,18 @@ export function collegeProvedBy(email: string): 'BMCC' | null {
   const domain = cunyDomain(email);
   return domain !== null && BMCC_STUDENT_DOMAINS.includes(domain) ? 'BMCC' : null;
 }
+
+/**
+ * The verified CUNY email of a session, from its signed token's claims; null when there is none.
+ * Publishing and offering require one (/api/listings, /api/deals). Same rule as the profiles email
+ * trigger: an anonymous session has no verified email, and a session's email claim is only set once
+ * Supabase has checked the emailed code (an address waiting for its code stays out of the token).
+ * Security: the claims must come from getClaims(), which checks the token's signature.
+ * @param claims The token's claims (is_anonymous, email).
+ * @returns The lower-cased email, or null.
+ */
+export function verifiedCunyEmail(claims: { is_anonymous?: unknown; email?: unknown }): string | null {
+  if (claims.is_anonymous === true || typeof claims.email !== 'string') return null;
+  const email = claims.email.trim().toLowerCase();
+  return cunyDomain(email) ? email : null;
+}

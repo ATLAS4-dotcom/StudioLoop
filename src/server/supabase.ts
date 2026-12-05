@@ -9,6 +9,7 @@ import 'server-only';
 import { createServerClient } from '@supabase/ssr';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { cookies } from 'next/headers';
+import { verifiedCunyEmail } from '@/lib/algo/cunyEmail';
 
 function need(name: string, v: string | undefined): string {
   if (!v) throw new Error('Missing env var ' + name);
@@ -68,7 +69,17 @@ export function adminSupabase(): SupabaseClient {
  * @returns The auth user id, or null when there is no valid session.
  */
 export async function currentUserId(sb: SupabaseClient): Promise<string | null> {
+  return (await currentUser(sb))?.uid ?? null;
+}
+
+/**
+ * The signed-in user's id and verified CUNY email, from a verified session token.
+ * Security: as currentUserId(); the email comes from the signed claims, never from the request body.
+ * @param sb A client from serverSupabase().
+ * @returns {uid, email}, email null for an anonymous session; or null when there is no valid session.
+ */
+export async function currentUser(sb: SupabaseClient): Promise<{ uid: string; email: string | null } | null> {
   const { data, error } = await sb.auth.getClaims();
   if (error || !data?.claims?.sub) return null;
-  return data.claims.sub;
+  return { uid: data.claims.sub, email: verifiedCunyEmail(data.claims) };
 }

@@ -6,11 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeDb } from '../../../../test/helpers/fakeDb';
 import { httpError, jsonReply, scriptedClaude } from '../../../../test/helpers/fakes';
 
-const ctx = vi.hoisted(() => ({ db: null as unknown, uid: 'u1' as string | null }));
+const ctx = vi.hoisted(() => ({ db: null as unknown, uid: 'u1' as string | null, email: 'ana.perez@login.cuny.edu' as string | null }));
 vi.mock('@/server/supabase', () => ({
   serverSupabase: async () => ctx.db,
   adminSupabase: () => ctx.db,
   currentUserId: async () => ctx.uid,
+  currentUser: async () => (ctx.uid ? { uid: ctx.uid, email: ctx.email } : null),
 }));
 
 import { POST } from './route';
@@ -37,7 +38,7 @@ const call = async (body: unknown) => {
 };
 const rows = (t: string) => db.writes.filter((w) => w.table === t).map((w) => w.row);
 
-beforeEach(() => { db = seed(); ctx.db = db.client; ctx.uid = 'u1'; vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+beforeEach(() => { db = seed(); ctx.db = db.client; ctx.uid = 'u1'; ctx.email = 'ana.perez@login.cuny.edu'; vi.spyOn(console, 'warn').mockImplementation(() => {}); });
 afterEach(() => { setClaudeForTests(null); vi.restoreAllMocks(); });
 
 describe('POST /api/deals', () => {
@@ -45,6 +46,17 @@ describe('POST /api/deals', () => {
     ctx.uid = null;
     expect((await call({ listing_id: 'bio', offer: 33, message: MSG })).status).toBe(401);
     expect(db.writes).toHaveLength(0);
+  });
+
+  it('401 email_required for an anonymous or unverified session, before any Claude call; nothing written', async () => {
+    const claude = scriptedClaude([]);
+    setClaudeForTests(claude.client);
+    ctx.email = null;
+    const r = await call({ listing_id: 'bio', offer: 33, message: MSG });
+    expect(r.status).toBe(401);
+    expect(r.body).toStrictEqual({ error: 'email_required' });
+    expect(db.writes).toHaveLength(0);
+    expect(claude.requests).toHaveLength(0);
   });
 
   it('a clean message: the deal and message are stored, with meetup slots computed on the server', async () => {

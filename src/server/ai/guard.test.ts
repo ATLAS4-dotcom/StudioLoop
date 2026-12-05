@@ -5,11 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fakeUsageDb, hang, httpError, jsonReply, message, scriptedClaude } from '../../../test/helpers/fakes';
 
-const db = vi.hoisted(() => ({ user: null as unknown, admin: null as unknown, uid: null as string | null }));
+const db = vi.hoisted(() => ({ user: null as unknown, admin: null as unknown, uid: null as string | null, email: 'ana.perez@login.cuny.edu' as string | null }));
 vi.mock('../supabase', () => ({
   serverSupabase: async () => db.user,
   adminSupabase: () => { if (!db.admin) throw new Error('Missing env var SUPABASE_SECRET_KEY'); return db.admin; },
   currentUserId: async () => db.uid,
+  currentUser: async () => (db.uid ? { uid: db.uid, email: db.email } : null),
 }));
 
 import { AiFallback, guard, LIMITS, runClaude, takeQuota } from './guard';
@@ -28,6 +29,18 @@ describe('guard: session, then rate limit', () => {
     expect(g.ok).toBe(false);
     if (!g.ok) expect(g.response.status).toBe(401);
     expect(f.inserted).toHaveLength(0);
+  });
+
+  it('401 email_required on a route that saves data when the session has no verified email, before the quota', async () => {
+    const f = fakeUsageDb({});
+    Object.assign(db, { user: f.user, admin: f.admin, uid: 'u1', email: null });
+    const g = await guard('listings', { savesData: true });
+    expect(g.ok).toBe(false);
+    if (!g.ok) expect(await g.response.json()).toStrictEqual({ error: 'email_required' });
+    expect(f.inserted).toHaveLength(0);
+    // Routes that save nothing (drafts, Safety checks while typing, Loopy) still serve the session.
+    expect((await guard('draft')).ok).toBe(true);
+    db.email = 'ana.perez@login.cuny.edu';
   });
 
   it('logs the call and lets it through under the limit', async () => {

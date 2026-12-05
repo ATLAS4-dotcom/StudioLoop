@@ -8,7 +8,7 @@ import 'server-only';
 // The demo must never break, so step 3 never throws to the route.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { adminSupabase, currentUserId, serverSupabase } from '../supabase';
+import { adminSupabase, currentUser, serverSupabase } from '../supabase';
 
 export type AiRoute = 'draft' | 'safety' | 'loopy' | 'deals' | 'listings';
 
@@ -62,9 +62,11 @@ export function json(body: unknown, status = 200): Response {
  * @param route Which route is being called; each has its own limits.
  * @param opts.savesData For routes that store a user's offer or listing (deals, listings): over the
  *   global daily cap they go on without Claude (session.aiOff) instead of answering 429. The user's
- *   own per-minute and per-day limits still apply.
+ *   own per-minute and per-day limits still apply. These routes also require a verified CUNY email:
+ *   what they save is shown to other students, so it must come from a real, reachable student.
  * @returns {ok: true, session} to continue, or {ok: false, response} to send as is
- *   (401 no session, 429 over a limit, 503 when the limit cannot be checked).
+ *   (401 'sign_in_required' with no session, 401 'email_required' for an anonymous or unverified
+ *   session on a route that saves data, 429 over a limit, 503 when the limit cannot be checked).
  * Security: the session is checked before anything else, and the limit before any Claude call,
  * so an anonymous or over-limit request never costs money.
  */
@@ -75,8 +77,11 @@ export async function guard(route: AiRoute, opts: { savesData?: boolean } = {}):
   } catch {
     return { ok: false, response: json({ error: 'unavailable' }, 503) };
   }
-  const uid = await currentUserId(sb);
-  if (!uid) return { ok: false, response: json({ error: 'sign_in_required' }, 401) };
+  const user = await currentUser(sb);
+  if (!user) return { ok: false, response: json({ error: 'sign_in_required' }, 401) };
+  // Checked before the rate limit, so an anonymous session can't use up anyone's quota either.
+  if (opts.savesData && !user.email) return { ok: false, response: json({ error: 'email_required' }, 401) };
+  const uid = user.uid;
   let admin: SupabaseClient;
   try {
     admin = adminSupabase();
