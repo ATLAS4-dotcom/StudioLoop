@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./supabase/client', () => ({ browserSupabase: () => ({}) }));
 
-import { dealOutcome, getDraft, HELD_TOAST, listingFlag, requestDraft, resetPost, sendOffer, setApiListener } from './api';
+import { dealOutcome, getDraft, HELD_TOAST, listingFlag, loopyDraft, requestDraft, resetPost, sendOffer, setApiListener } from './api';
 import { DRAFTS } from './mock';
 import { initialState } from './state';
 
@@ -84,5 +84,21 @@ describe('getDraft / requestDraft (view.ts dType)', () => {
     expect(await requestDraft('diy')).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(getDraft('diy')).toBe(DRAFTS.diy);
+  });
+});
+
+describe('loopyDraft (buy sheet)', () => {
+  it('asks once per listing and offer, and returns Claude’s message', async () => {
+    fetchMock.mockResolvedValue(reply({ source: 'claude', message: 'Hi Kiara! Would you take $27?', offer: 27, slot_key: '1-12' }));
+    const a = loopyDraft('tote', 27), b = loopyDraft('tote', 27);
+    expect(await a).toStrictEqual({ message: 'Hi Kiara! Would you take $27?', offer: 27, slot_key: '1-12' });
+    expect(await b).toStrictEqual(await a);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a fallback or a failure leaves the prototype’s message (null)', async () => {
+    fetchMock.mockResolvedValueOnce(reply({ source: 'fallback', message: null, offer: 14, slot_key: null })).mockRejectedValueOnce(new Error('offline'));
+    expect(await loopyDraft('eng', 14)).toBeNull();
+    expect(await loopyDraft('ear', 15)).toBeNull();
   });
 });

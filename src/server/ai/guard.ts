@@ -22,8 +22,10 @@ export const LIMITS: Record<AiRoute, { perMin: number; perDay: number }> = {
 // All users, all routes, per rolling 24 h. Caps spend if anonymous accounts are farmed.
 export const GLOBAL_DAILY_CAP = 5000;
 
-// Per route. The draft deadline sits inside the drafting animation the screen already shows.
-export const DEADLINE_MS: Record<AiRoute, number> = { draft: 12_000, safety: 4_000, loopy: 10_000, deals: 5_000 };
+// Per route. Safety and deals are short because a person is waiting on them; the draft runs behind
+// the drafting animation; Loopy runs a few model rounds while the buy sheet already shows the
+// prototype's message, so it can take longer without making anyone wait.
+export const DEADLINE_MS: Record<AiRoute, number> = { draft: 12_000, safety: 4_000, loopy: 20_000, deals: 5_000 };
 
 export type FallbackReason = 'timeout' | 'refusal' | 'stopped' | 'invalid' | 'error' | 'unavailable';
 

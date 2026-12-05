@@ -84,6 +84,7 @@ Append an entry whenever you solve a problem that came up twice or would cost th
 - **`next dev` exits with "Another next dev server is already running"** → Next.js 16 allows one dev server per folder → use the running one, or test a production build with `npm run build && npx next start -p 3100`.
 - **`vercel link` adds `VERCEL_OIDC_TOKEN` to `.env.local`** → the CLI's default → harmless and gitignored; leave it.
 - **Secrets uploaded by `vercel deploy`** → the CLI uploads the working folder → `.vercelignore` excludes `.env*`. Env values live in the Vercel project (Production); add them with `vercel env add NAME production`, piping the value in, never typing it into a command line.
+- **AI text runs past a frozen field (title, description, buy-sheet message)** → the prototype's fields show about 3 lines at 390 px and the UI can't change → give the prompt a character limit sized to the field (title < 40, description and Loopy message < 150) and check it in the browser.
 
 ## Translating the prototype's template
 

@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { StoreProvider, useStore } from '@/lib/store';
 import { makeActions } from '@/lib/actions';
 import { view } from '@/lib/view';
-import { resetPost, setApiListener, syncAccount } from '@/lib/api';
+import { getListings, loopyDraft, resetPost, setApiListener, syncAccount } from '@/lib/api';
 import type { State } from '@/lib/state';
 import { TabBar } from '@/components/TabBar';
 import { Toast } from '@/components/Toast';
@@ -62,6 +62,25 @@ function Phone() {
   useEffect(() => {
     if (screen === 'post1' && photos === 0) resetPost();
   }, [screen, photos]);
+
+  // Backend: when the buy sheet opens with the prototype's untouched message, Loopy drafts a better one.
+  // It replaces the message only if nothing changed meanwhile (same sheet, same offer, not edited) and its
+  // meetup slot is one the sheet shows; otherwise the buyer keeps what they see. Nothing is sent here.
+  const { sheet, item } = state;
+  useEffect(() => {
+    if (sheet !== 'buy' || get().buyEdited) return;
+    const start = get();
+    const listing = a.item(start.item) || getListings()[0];
+    let current = true;
+    void loopyDraft(listing.id, start.offer).then((draft) => {
+      const now = get();
+      if (!current || !draft || now.sheet !== 'buy' || now.buyEdited || now.offer !== draft.offer) return;
+      const slotIndex = draft.slot_key === null ? now.slot : a.slotsFor(now.free).findIndex((s) => s.key === draft.slot_key);
+      if (slotIndex < 0) return;
+      set({ buyMsg: draft.message, buyEdited: true, slot: slotIndex });
+    });
+    return () => { current = false; };
+  }, [sheet, item, get, set, a]);
 
   // Backend: once signed in, save the profile and free times (debounced). Onboarding answers and
   // later edits (Settings → free times) all land here; nothing in the screens changes.

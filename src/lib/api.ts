@@ -220,3 +220,33 @@ export async function requestDraft(kind: Kind): Promise<{ kind: Kind; draft: Dra
 export function getDraft(kind: Kind): Draft {
   return drafted && drafted.kind === kind ? drafted.draft : DRAFTS[kind] || DRAFTS.diy;
 }
+
+// ---------- Loopy's message draft (T8) ----------
+/** A message Loopy drafted for the buy sheet, already checked on the server (offer, slot, Safety words). */
+export type LoopyMessage = { message: string; offer: number; slot_key: string | null };
+type LoopyReply = { source: string; message: string | null; offer: number; slot_key: string | null };
+
+const loopyDrafts = new Map<string, Promise<LoopyMessage | null>>();
+
+/**
+ * Asks /api/loopy to draft the buyer's first message. App.tsx calls it when the buy sheet opens with
+ * the prototype's untouched message.
+ * @param listingId The listing in the buy sheet.
+ * @param offer The offer the sheet shows; the draft states exactly this amount.
+ * @returns Loopy's message, or null on any failure (the sheet then keeps the prototype's template).
+ *   One request per listing and offer: reopening the sheet, or React running the effect twice in
+ *   development, reuses it instead of paying for another agent run.
+ */
+export function loopyDraft(listingId: string, offer: number): Promise<LoopyMessage | null> {
+  if (!browserSupabase()) return Promise.resolve(null);
+  const key = listingId + ':' + offer;
+  let pending = loopyDrafts.get(key);
+  if (!pending) {
+    pending = postJson<LoopyReply>('/api/loopy', { listing_id: listingId, offer }, 25000).then(function (r) {
+      if (!r || r.source !== 'claude' || !r.message) return null;
+      return { message: r.message, offer: r.offer, slot_key: r.slot_key };
+    });
+    loopyDrafts.set(key, pending);
+  }
+  return pending;
+}
