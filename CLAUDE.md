@@ -71,6 +71,9 @@ Append an entry whenever you solve a problem that came up twice or would cost th
 - **`select('*')` on `profiles` fails with 42501** → API roles have column-level grants only → always name the columns; private columns are never readable through the API.
 - **`signInAnonymously()` returns `anonymous_provider_disabled`** → the Auth setting is off for this project → Dashboard → Authentication → Sign In / Providers → Allow anonymous sign-ins → Save. `npm run test:live` checks it.
 - **Seed out of date after editing `mock.ts`** → `supabase/seed.sql` is generated → `npm run gen:seed`, then `npx supabase db push --remote --include-seed`. `npm test` fails while they differ.
+- **`next dev` exits with "Another next dev server is already running"** → Next.js 16 allows one dev server per folder → use the running one, or test a production build with `npm run build && npx next start -p 3100`.
+- **`vercel link` adds `VERCEL_OIDC_TOKEN` to `.env.local`** → the CLI's default → harmless and gitignored; leave it.
+- **Secrets uploaded by `vercel deploy`** → the CLI uploads the working folder → `.vercelignore` excludes `.env*`. Env values live in the Vercel project (Production); add them with `vercel env add NAME production`, piping the value in, never typing it into a command line.
 
 ## Translating the prototype's template
 
@@ -108,4 +111,5 @@ The CSS assumes everything sits inside `.phone` inside `.sl.p0`. Render the app 
 - `npx supabase db push --remote`: apply new migrations to the linked project (dry-run first)
 - `npm run gen:seed`: regenerate `supabase/seed.sql`
 - `npm run test:live`: live RLS checks against the linked project
+- `vercel deploy --prod --yes`: deploy to Vercel project `studioloop` (production: https://studioloop-rouge.vercel.app)
 - Test in Chrome DevTools device mode, iPhone 14 Pro (390 × 844).

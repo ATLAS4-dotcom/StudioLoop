@@ -1,0 +1,9 @@
+# Never upload local secrets or build output with `vercel deploy`. Env vars live in the Vercel project.
+.env*
+!.env.example
+.next
+node_modules
+coverage
+.playwright-cli
+*.tsbuildinfo
+supabase/.temp
