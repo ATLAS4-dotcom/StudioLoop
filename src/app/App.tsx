@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { StoreProvider, useStore } from '@/lib/store';
 import { makeActions } from '@/lib/actions';
 import { view } from '@/lib/view';
+import { syncAccount } from '@/lib/api';
 import type { State } from '@/lib/state';
 import { TabBar } from '@/components/TabBar';
 import { Toast } from '@/components/Toast';
@@ -49,6 +50,15 @@ function Phone() {
   useEffect(() => {
     if (scrollRef.current) { scrollRef.current.scrollTop = 0; }
   }, [state.screen]);
+
+  // Backend: once signed in, save the profile and free times (debounced). Onboarding answers and
+  // later edits (Settings → free times) all land here; nothing in the screens changes.
+  const { signed, first, last, major, college, email, why, interests, notif, free } = state;
+  useEffect(() => {
+    if (!signed) return;
+    const t = setTimeout(() => { void syncAccount(get()); }, 800);
+    return () => clearTimeout(t);
+  }, [signed, first, last, major, college, email, why, interests, notif, free, get]);
 
   return (
     <div className="sl p0 app-root">

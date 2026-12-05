@@ -6,6 +6,8 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ITEMS } from '@/lib/mock';
 import { rowToItem, type ListingCardRow } from '@/lib/algo/rows';
+import { ensureSession, syncAccountWith } from '@/lib/account';
+import { initialState } from '@/lib/state';
 
 const LIVE = process.env.RUN_LIVE === '1';
 if (LIVE && existsSync('.env.local')) process.loadEnvFile('.env.local');
@@ -106,5 +108,33 @@ describe.skipIf(!LIVE)('live RLS: signed-in user (anonymous sign-in)', () => {
     expect((await user.storage.from('listing-photos').upload(uid + '/t.png', png, { contentType: 'image/png' })).error).toBeNull();
     expect((await user.storage.from('listing-photos').upload(DEMO_SELLER + '/t.png', png, { contentType: 'image/png' })).error).not.toBeNull();
     await admin.storage.from('listing-photos').remove([uid + '/t.png']);
+  });
+});
+
+describe.skipIf(!LIVE)('live: account sync (T3)', () => {
+  let user: SupabaseClient, admin: SupabaseClient;
+  let uid = '';
+
+  beforeAll(() => {
+    const opts = { auth: { persistSession: false, autoRefreshToken: false } };
+    user = createClient(env('NEXT_PUBLIC_SUPABASE_URL'), env('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY'), opts);
+    admin = createClient(env('NEXT_PUBLIC_SUPABASE_URL'), env('SUPABASE_SECRET_KEY'), opts);
+  });
+
+  afterAll(async () => {
+    if (uid) await admin.auth.admin.deleteUser(uid);
+  });
+
+  it('signs in anonymously, then creates and updates one profile with its free times', async () => {
+    uid = await ensureSession(user);
+    expect(await ensureSession(user)).toBe(uid); // reuses the session, no second sign-in
+    const id1 = await syncAccountWith(user, uid, initialState());
+    const id2 = await syncAccountWith(user, uid, { ...initialState(), first: 'Jas', free: { '4-15': 1 } });
+    expect(id2).toBe(id1);
+    expect((await user.from('profiles').select('display_name, ini').eq('id', id1)).data).toStrictEqual([{ display_name: 'Jas R.', ini: 'JR' }]);
+    expect((await user.from('free_times').select('day, hour')).data).toStrictEqual([{ day: 4, hour: 15 }]);
+    // Private fields reached the database (checked with the secret key, since the API cannot read them back).
+    const priv = await admin.from('profiles').select('cuny_email, first_name, interests').eq('id', id1).single();
+    expect(priv.data).toStrictEqual({ cuny_email: 'jasmine.rivera31@login.cuny.edu', first_name: 'Jas', interests: ['Crochet', 'Textbooks'] });
   });
 });
