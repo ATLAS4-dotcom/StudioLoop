@@ -1,0 +1,110 @@
+// Live checks against the linked Supabase project. Run with `npm run test:live` (skipped in `npm test`).
+// Uses only the publishable key as the client would, plus the secret key to clean up the test user.
+// Never prints env values.
+import { existsSync } from 'node:fs';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ITEMS } from '@/lib/mock';
+import { rowToItem, type ListingCardRow } from '@/lib/algo/rows';
+
+const LIVE = process.env.RUN_LIVE === '1';
+if (LIVE && existsSync('.env.local')) process.loadEnvFile('.env.local');
+
+const env = (k: string) => { const v = process.env[k]; if (!v) throw new Error('Missing env var ' + k); return v; };
+const CARD_COLS = 'id, kind, title, cat, course, price, lo, hi, tile, ic, tags, descr, suggested_offer, seller_name, seller_ini, seller_bg, seller_college, seller_rating, seller_sold, seller_sold_noun';
+const DEMO_SELLER = '5eed0000-0000-4000-8000-000000000001';
+
+describe.skipIf(!LIVE)('live: public data (no session)', () => {
+  let anon: SupabaseClient;
+  beforeAll(() => { anon = createClient(env('NEXT_PUBLIC_SUPABASE_URL'), env('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY'), { auth: { persistSession: false } }); });
+
+  it('anyone can read Discover cards, and they map exactly to ITEMS', async () => {
+    const { data, error } = await anon.from('listing_cards').select(CARD_COLS).order('created_at');
+    expect(error).toBeNull();
+    const seeded = (data as unknown as ListingCardRow[]).filter((r) => ITEMS.some((x) => x.id === r.id)).map(rowToItem);
+    expect(seeded).toStrictEqual(ITEMS);
+  });
+
+  it('anyone can read books and campus spots', async () => {
+    expect((await anon.from('books').select('course').order('course')).data?.map((b) => b.course)).toStrictEqual(['BIO 210', 'ENG 101', 'MAT 206']);
+    expect((await anon.from('campus_spots').select('name').order('sort')).data).toHaveLength(3);
+  });
+
+  it('no one can read private profile columns or write without a session', async () => {
+    expect((await anon.from('profiles').select('cuny_email')).error?.code).toBe('42501');
+    expect((await anon.from('listings').insert({ title: 'x' })).error?.code).toBe('42501');
+  });
+});
+
+describe.skipIf(!LIVE)('live RLS: signed-in user (anonymous sign-in)', () => {
+  let anon: SupabaseClient, user: SupabaseClient, admin: SupabaseClient;
+  let uid = '', profileId = '';
+
+  beforeAll(async () => {
+    const url = env('NEXT_PUBLIC_SUPABASE_URL'), pub = env('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY');
+    const opts = { auth: { persistSession: false, autoRefreshToken: false } };
+    anon = createClient(url, pub, opts);
+    user = createClient(url, pub, opts);
+    admin = createClient(url, env('SUPABASE_SECRET_KEY'), opts);
+    const { data, error } = await user.auth.signInAnonymously();
+    expect(error).toBeNull();
+    uid = data.user!.id;
+    const ins = await user.from('profiles').insert({ user_id: uid, display_name: 'Test U.', ini: 'TU', cuny_email: 'test.user1@login.cuny.edu' }).select('id').single();
+    expect(ins.error).toBeNull();
+    profileId = ins.data!.id;
+  });
+
+  afterAll(async () => {
+    if (uid) await admin.auth.admin.deleteUser(uid); // cascades to the profile and everything it owns
+  });
+
+  it('private profile columns are not readable, even your own', async () => {
+    expect((await anon.from('profiles').select('cuny_email')).error?.code).toBe('42501');
+    expect((await user.from('profiles').select('cuny_email').eq('id', profileId)).error?.code).toBe('42501');
+    expect((await user.from('profiles').select('display_name').eq('id', profileId)).data).toStrictEqual([{ display_name: 'Test U.' }]);
+  });
+
+  it('you cannot raise your own rating or create a demo profile', async () => {
+    expect((await user.from('profiles').update({ rating: 1 }).eq('id', profileId)).error?.code).toBe('42501');
+    expect((await user.from('profiles').insert({ user_id: uid, is_demo: true, display_name: 'X', ini: 'X' })).error).not.toBeNull();
+  });
+
+  it('a non-CUNY email is rejected by the database', async () => {
+    expect((await user.from('profiles').update({ cuny_email: 'someone@gmail.com' }).eq('id', profileId)).error?.code).toBe('23514');
+  });
+
+  it('deals and messages cannot be inserted from the client', async () => {
+    expect((await user.from('deals').insert({ listing_id: 'bio', buyer_id: profileId, seller_id: DEMO_SELLER, offer: 33 })).error?.code).toBe('42501');
+    expect((await user.from('messages').insert({ deal_id: '00000000-0000-4000-8000-000000000000', sender_id: profileId, body: 'hi', verdict: 'allow', source: 'regex' })).error?.code).toBe('42501');
+  });
+
+  it('a listing with a banned word is rejected; a clean one is accepted', async () => {
+    const base = { seller_id: profileId, kind: 'diy', cat: 'Crochet', price: 26, lo: 22, hi: 30, tile: '#DCEBD8', ic: 'hat', descr: 'Hand-crocheted.', suggested_offer: 26 };
+    expect((await user.from('listings').insert({ ...base, title: 'Crochet bucket hat + vape pen case' })).error?.code).toBe('23514');
+    expect((await user.from('listings').insert({ ...base, title: 'Crochet bucket hat, sage green' })).error).toBeNull();
+  });
+
+  it('you cannot post as someone else', async () => {
+    const r = await user.from('listings').insert({ seller_id: DEMO_SELLER, kind: 'diy', title: 'Not mine', cat: 'Crochet', price: 10, lo: 8, hi: 12, tile: '#DCEBD8', ic: 'hat', suggested_offer: 10 });
+    expect(r.error?.code).toBe('42501');
+  });
+
+  it('other people’s free times are hidden; your own are writable', async () => {
+    expect((await user.from('free_times').select('day').eq('profile_id', DEMO_SELLER)).data).toStrictEqual([]);
+    expect((await user.from('free_times').insert({ profile_id: profileId, day: 1, hour: 12 })).error).toBeNull();
+    expect((await user.from('free_times').select('day, hour')).data).toStrictEqual([{ day: 1, hour: 12 }]);
+  });
+
+  it('AI usage rows can be added and read but not deleted', async () => {
+    expect((await user.from('ai_usage').insert({ route: 'safety' })).error).toBeNull();
+    expect((await user.from('ai_usage').select('route')).data).toStrictEqual([{ route: 'safety' }]);
+    expect((await user.from('ai_usage').delete().eq('route', 'safety')).error?.code).toBe('42501');
+  });
+
+  it('photos go only into your own storage folder', async () => {
+    const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    expect((await user.storage.from('listing-photos').upload(uid + '/t.png', png, { contentType: 'image/png' })).error).toBeNull();
+    expect((await user.storage.from('listing-photos').upload(DEMO_SELLER + '/t.png', png, { contentType: 'image/png' })).error).not.toBeNull();
+    await admin.storage.from('listing-photos').remove([uid + '/t.png']);
+  });
+});
