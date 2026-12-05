@@ -82,6 +82,14 @@ describe('Studio for a seller', () => {
     expect(v().works.map((w) => w.title)).toStrictEqual(['Granny-square cardigan']);
   });
 
+  it('a listing Safety holds shows the “In review” tag (pill p-wait) in place of its stock line', async () => {
+    db.tables.listings.push({ ...listing('l4', 'Vintage lamp', 'live', 30), mto: false, in_review: true });
+    const { v } = await app(true);
+    const cards = v().works.map((w) => [w.title, w.meta, w.metaCls]);
+    expect(cards).toContainEqual(['Vintage lamp', 'In review', 'pill p-wait']);
+    expect(cards).toContainEqual(['Beaded bracelet', 'Made to order', 'meta']);
+  });
+
   it('Manage starts from the saved row and saves changes to it', async () => {
     const { v, get } = await app(true);
     v().works[0].open();

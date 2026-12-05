@@ -210,7 +210,7 @@ export function saveListing(localId: string, m: Mg): void {
 // "loading" until the first account sync has a profile; "error" when that or a read fails (the
 // prototype's "Your Studio didn't load" state, whose Try again calls retryStudio()).
 export type StudioStatus = 'demo' | 'loading' | 'error' | 'ready';
-const STUDIO_COLS = 'id, kind, title, price, tile, ic, status, mto';
+const STUDIO_COLS = 'id, kind, title, price, tile, ic, status, mto, in_review';
 let studioStatus: Exclude<StudioStatus, 'demo'> = 'loading';
 let studioWorks: StudioWork[] = [];
 let studioRating: string | null = null;

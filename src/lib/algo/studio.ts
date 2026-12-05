@@ -8,12 +8,12 @@ import type { Mg } from '../state';
 /** The columns api.ts reads from your own listings (RLS lets you read all of yours, held ones too). */
 export type StudioRow = {
   id: string; kind: Kind; title: string; price: number; tile: string; ic: IconKey;
-  status: 'live' | 'paused' | 'sold'; mto: boolean;
+  status: 'live' | 'paused' | 'sold'; mto: boolean; in_review: boolean;
 };
 
-/** One of your listings as Studio shows it: the card fields plus the Manage screen's controls. */
+/** One of your listings as Studio shows it: the card fields plus the Manage screen's controls. held: Safety holds it for review. */
 export type StudioWork = {
-  id: string; t: string; ic: IconKey; tile: string; k: Kind; views: number; saves: number; deals: number; mg: Mg;
+  id: string; t: string; ic: IconKey; tile: string; k: Kind; views: number; saves: number; deals: number; held: boolean; mg: Mg;
 };
 
 /**
@@ -24,7 +24,7 @@ export type StudioWork = {
  */
 export function rowToStudioWork(row: StudioRow, deals: number): StudioWork {
   return {
-    id: row.id, t: row.title, ic: row.ic, tile: row.tile, k: row.kind, views: 0, saves: 0, deals,
+    id: row.id, t: row.title, ic: row.ic, tile: row.tile, k: row.kind, views: 0, saves: 0, deals, held: row.in_review,
     mg: { price: row.price, mto: row.mto, paused: row.status === 'paused', sold: row.status === 'sold' },
   };
 }

@@ -5,12 +5,13 @@ import { averageRating, dealCounts, rowToStudioWork, specialtyText, studioStats 
 
 describe('rowToStudioWork', () => {
   it('maps a sold or paused row to the Manage flags, with no invented views or saves', () => {
-    const row = { id: 'l1', kind: 'diy' as const, title: 'Beaded bracelet', price: 12, tile: '#F3E2D2', ic: 'gem' as const, status: 'sold' as const, mto: true };
+    const row = { id: 'l1', kind: 'diy' as const, title: 'Beaded bracelet', price: 12, tile: '#F3E2D2', ic: 'gem' as const, status: 'sold' as const, mto: true, in_review: false };
     expect(rowToStudioWork(row, 2)).toStrictEqual({
-      id: 'l1', t: 'Beaded bracelet', ic: 'gem', tile: '#F3E2D2', k: 'diy', views: 0, saves: 0, deals: 2,
+      id: 'l1', t: 'Beaded bracelet', ic: 'gem', tile: '#F3E2D2', k: 'diy', views: 0, saves: 0, deals: 2, held: false,
       mg: { price: 12, mto: true, paused: false, sold: true },
     });
     expect(rowToStudioWork({ ...row, status: 'paused' }, 0).mg).toMatchObject({ paused: true, sold: false });
+    expect(rowToStudioWork({ ...row, in_review: true }, 0).held).toBe(true);
   });
 });
 

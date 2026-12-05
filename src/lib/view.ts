@@ -30,7 +30,7 @@ type DealView = {
 };
 
 // One of your works in Studio (BASE or a post), as built in renderVals().
-type Work = { id: string; t: string; ic: IconKey; tile: string; k: Kind; views: number; saves: number; deals: number; isNew?: boolean };
+type Work = { id: string; t: string; ic: IconKey; tile: string; k: Kind; views: number; saves: number; deals: number; isNew?: boolean; held?: boolean };
 
 type Listing = { id: string; k: Kind; t: string; seller: string; cat: string; course?: string; price: number; tile: string; ic: IconKey; tags: string[]; mine?: boolean; fair?: string; offer?: number };
 
@@ -122,9 +122,9 @@ export function view(st: State, a: Actions) {
   const studio = getStudio(), demoStudio = studio.status === 'demo';
   const SAMPLE: Work[] = [{ id: 'hat', t: 'Crochet bucket hat', ic: 'hat', tile: '#E0EAD8', k: 'diy', views: 48, saves: 5, deals: 2 }, { id: 'tote', t: 'Crochet market tote', ic: 'bag', tile: '#F3E2D2', k: 'diy', views: 31, saves: 3, deals: 1 }, { id: 'plant', t: 'Macramé plant hanger', ic: 'plant', tile: '#E8E4F4', k: 'diy', views: 22, saves: 1, deals: 1 }];
   const BASE: Work[] = demoStudio ? SAMPLE : studio.works;
-  const mine: Work[] = st.posted.map(function (p): Work { return { id: p.id, t: p.t, ic: p.ic, tile: p.tile, k: p.k, views: 0, saves: 0, deals: 0, isNew: true }; }).concat(BASE);
+  const mine: Work[] = st.posted.map(function (p): Work { return { id: p.id, t: p.t, ic: p.ic, tile: p.tile, k: p.k, views: 0, saves: 0, deals: 0, isNew: true, held: listingHeld(p.id) }; }).concat(BASE);
   const mgOf = function (id: string): Mg { return st.mg[id] || studioMg(id) || { price: 20, mto: false, paused: false, sold: false }; };
-  const works = mine.filter(function (w) { const m = mgOf(w.id); return st.stTab === 'sold' ? m.sold : (st.stTab === 'lent' ? false : !m.sold); }).map(function (w) { const m = mgOf(w.id); return { title: w.t, meta: m.sold ? 'Sold' : (m.paused ? 'Paused' : (w.isNew ? 'New · just posted' : (m.mto ? 'Made to order' : 'In stock'))), price: '$' + m.price, tile: w.tile, icon: ICON[w.ic], kind: KL[w.k], kindBg: KB[w.k], aria: w.t + ', manage listing', open: function () { set({ screen: 'manage', mgId: w.id }); } }; });
+  const works = mine.filter(function (w) { const m = mgOf(w.id); return st.stTab === 'sold' ? m.sold : (st.stTab === 'lent' ? false : !m.sold); }).map(function (w) { const m = mgOf(w.id); return { title: w.t, meta: m.sold ? 'Sold' : (w.held ? 'In review' : (m.paused ? 'Paused' : (w.isNew ? 'New · just posted' : (m.mto ? 'Made to order' : 'In stock')))), metaCls: !m.sold && w.held ? 'pill p-wait' : 'meta', price: '$' + m.price, tile: w.tile, icon: ICON[w.ic], kind: KL[w.k], kindBg: KB[w.k], aria: w.t + ', manage listing', open: function () { set({ screen: 'manage', mgId: w.id }); } }; });
   const mw = mine.filter(function (w) { return w.id === st.mgId; })[0] || BASE[0] || SAMPLE[0], mm = mgOf(mw.id);
   const stats = studioStats(mine.map(function (w) { return mgOf(w.id); }));
   const stLoad = ds === 'loading' || studio.status === 'loading', stErr = !stLoad && (ds === 'error' || studio.status === 'error');
