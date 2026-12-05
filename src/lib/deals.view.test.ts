@@ -213,6 +213,29 @@ describe('Studio after a sale', () => {
     await api.loadDeals();
     expect(view(st, a)).toMatchObject({ nSold: '1', earned: '$22' });
   });
+
+  // Found while recording the launch video: a maker with three finished sales saw "0 sold · $0 earned",
+  // because a handmade piece stays live after each sale and Studio only counted listings marked sold.
+  it("a handmade piece's finished sales count while it stays listed, from the Studio load alone", async () => {
+    const hat = { id: 'lamp', seller_id: 'me', kind: 'diy', title: 'Crochet hat', price: 26, tile: '#E0EAD8', ic: 'hat', status: 'live', mto: true, in_review: false };
+    sbCtx.client = db([deal({ id: 'd1', stage: 'done', price: 26, rating: 5 }), deal({ id: 'd2', stage: 'done', price: 24, rating: 5 }), deal({ id: 'd3', stage: 'sent' })], [], [hat]).client;
+    vi.resetModules();
+    const api = await import('./api');
+    const { makeActions } = await import('./actions');
+    const { view } = await import('./view');
+    const { initialState } = await import('./state');
+    let st: State = { ...initialState(), screen: 'studio', signed: true };
+    const get = () => st;
+    const set = (p: Patch) => { st = { ...st, ...(typeof p === 'function' ? p(st) : p) }; };
+    const a = makeActions({ get, set, later: () => {}, clearTimers: () => {} });
+    api.setApiListener({ get, set, rerender: () => {}, toast: () => {} });
+    await api.syncAccount(st);
+    await api.loadStudio();
+    expect(view(st, a)).toMatchObject({ nListed: '1', nSold: '2', earned: '$50' });
+    // The deals poll holds the same two sales: they still count once each.
+    await api.loadDeals();
+    expect(view(st, a)).toMatchObject({ nListed: '1', nSold: '2', earned: '$50' });
+  });
 });
 
 // Found in the two-student browser check on dev: Studio didn't follow a finished deal, and an offer
