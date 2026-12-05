@@ -36,6 +36,10 @@ describe.skipIf(!LIVE)('live: public data (no session)', () => {
     expect((await anon.from('profiles').select('cuny_email')).error?.code).toBe('42501');
     expect((await anon.from('listings').insert({ title: 'x' })).error?.code).toBe('42501');
   });
+
+  it('the RLS event-trigger function is not callable through the API', async () => {
+    expect((await anon.rpc('rls_auto_enable')).error?.code).toBe('42501');
+  });
 });
 
 describe.skipIf(!LIVE)('live RLS: signed-in user (anonymous sign-in)', () => {
@@ -73,6 +77,10 @@ describe.skipIf(!LIVE)('live RLS: signed-in user (anonymous sign-in)', () => {
 
   it('a non-CUNY email is rejected by the database', async () => {
     expect((await user.from('profiles').update({ cuny_email: 'someone@gmail.com' }).eq('id', profileId)).error?.code).toBe('23514');
+  });
+
+  it('the RLS event-trigger function is not callable by a signed-in user', async () => {
+    expect((await user.rpc('rls_auto_enable')).error?.code).toBe('42501');
   });
 
   it('deals and messages cannot be inserted from the client', async () => {
