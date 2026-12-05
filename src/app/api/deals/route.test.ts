@@ -91,12 +91,14 @@ describe('POST /api/deals', () => {
     expect(db.tables.deals[0].offer).toBe(34);
   });
 
-  it('rejects offers outside the buy sheet’s range, your own listing, and unknown listings', async () => {
+  it('rejects offers outside the buy sheet’s range, your own listing, and unknown or in-review listings', async () => {
     setClaudeForTests(scriptedClaude([]).client);
     expect((await call({ listing_id: 'bio', offer: 27, message: MSG })).body.error).toBe('offer_out_of_range');
     expect((await call({ listing_id: 'bio', offer: 36, message: MSG })).body.error).toBe('offer_out_of_range');
     expect((await call({ listing_id: 'mine', offer: 18, message: MSG })).body.error).toBe('own_listing');
     expect((await call({ listing_id: 'nope', offer: 18, message: MSG })).status).toBe(404);
+    db.tables.listings.push({ id: 'held', seller_id: 'andre', price: 20, lo: 15, status: 'live', in_review: true });
+    expect((await call({ listing_id: 'held', offer: 18, message: MSG })).status).toBe(404);
     expect((await call({ listing_id: 'bio', offer: 33, message: '   ' })).status).toBe(400);
     expect(rows('deals')).toHaveLength(0);
   });

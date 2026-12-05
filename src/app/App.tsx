@@ -7,7 +7,9 @@ import { useEffect, useMemo, useRef } from 'react';
 import { StoreProvider, useStore } from '@/lib/store';
 import { makeActions } from '@/lib/actions';
 import { view } from '@/lib/view';
-import { getListings, loopyDraft, resetPost, setApiListener, showLoopyDraft, shownLoopyDraft, syncAccount } from '@/lib/api';
+import {
+  currentProfileId, getListings, loadDeals, loadListings, loopyDraft, resetPost, setApiListener, showLoopyDraft, shownLoopyDraft, syncAccount,
+} from '@/lib/api';
 import type { State } from '@/lib/state';
 import { TabBar } from '@/components/TabBar';
 import { Toast } from '@/components/Toast';
@@ -58,6 +60,12 @@ function Phone() {
     return () => setApiListener(null);
   }, [get, set, a]);
 
+  // Backend: Discover starts on the prototype's ITEMS (same first render as the server) and then
+  // switches to the live listings from Supabase.
+  useEffect(() => {
+    void loadListings();
+  }, []);
+
   // Backend: a new post (Add photos with none yet) starts with no photo files and no draft.
   const { screen, photos } = state;
   useEffect(() => {
@@ -100,12 +108,24 @@ function Phone() {
 
   // Backend: once signed in, save the profile and free times (debounced). Onboarding answers and
   // later edits (Settings → free times) all land here; nothing in the screens changes.
+  // The first save for a profile also loads its deals (merged under any made this session) and
+  // reloads Discover without your own listings.
   const { signed, first, last, major, college, email, why, interests, notif, free } = state;
+  const loadedFor = useRef<string | null>(null);
   useEffect(() => {
     if (!signed) return;
-    const t = setTimeout(() => { void syncAccount(get()); }, 800);
+    const t = setTimeout(() => {
+      void syncAccount(get()).then(async () => {
+        const id = currentProfileId();
+        if (!id || loadedFor.current === id) return;
+        loadedFor.current = id;
+        void loadListings();
+        const deals = await loadDeals();
+        if (deals) set((s) => ({ deals: { ...deals, ...s.deals } }));
+      });
+    }, 800);
     return () => clearTimeout(t);
-  }, [signed, first, last, major, college, email, why, interests, notif, free, get]);
+  }, [signed, first, last, major, college, email, why, interests, notif, free, get, set]);
 
   return (
     <div className="sl p0 app-root">

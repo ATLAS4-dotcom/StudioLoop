@@ -1,0 +1,87 @@
+// Route tests for POST /api/listings with Claude scripted through the SDK's fetch and an in-memory
+// Supabase. Checks the guard, that Safety runs before anything is stored, the review hold, that the
+// seller comes from the session, and that only your own photos are linked.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeDb } from '../../../../test/helpers/fakeDb';
+import { jsonReply, scriptedClaude } from '../../../../test/helpers/fakes';
+
+const ctx = vi.hoisted(() => ({ db: null as unknown, uid: 'u1' as string | null }));
+vi.mock('@/server/supabase', () => ({
+  serverSupabase: async () => ctx.db,
+  adminSupabase: () => ctx.db,
+  currentUserId: async () => ctx.uid,
+}));
+
+import { POST } from './route';
+import { setClaudeForTests } from '@/server/ai/claude';
+
+const verdict = (v: string, category: string, phrase = '') => jsonReply({ verdict: v, category, phrase });
+const LISTING = {
+  kind: 'book', title: 'Biology: Concepts and Connections, 6th ed.', descr: 'Some highlighting.', price: 32, lo: 28, hi: 38,
+  cat: 'BIO 210', tile: '#DCE8FF', ic: 'book', mto: false, paths: ['u1/a.jpg', 'u2/b.jpg', 'u1/../u2/c.jpg'],
+};
+let db: ReturnType<typeof fakeDb>;
+
+beforeEach(() => {
+  db = fakeDb({
+    profiles: [{ id: 'me', user_id: 'u1' }],
+    listing_photos: [{ path: 'u1/a.jpg', owner: 'u1', listing_id: null }, { path: 'u2/b.jpg', owner: 'u2', listing_id: null }],
+  }, { defaults: { ai_usage: { user_id: 'u1' } } });
+  ctx.db = db.client; ctx.uid = 'u1';
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+afterEach(() => { setClaudeForTests(null); vi.restoreAllMocks(); });
+
+const call = async (body: unknown) => {
+  const r = await POST(new Request('http://test/api/listings', { method: 'POST', body: JSON.stringify(body) }));
+  return { status: r.status, body: await r.json() };
+};
+const listings = () => db.writes.filter((w) => w.table === 'listings').map((w) => w.row);
+
+describe('POST /api/listings', () => {
+  it('401 without a session; nothing written', async () => {
+    ctx.uid = null;
+    expect((await call(LISTING)).status).toBe(401);
+    expect(db.writes).toHaveLength(0);
+  });
+
+  it('400 for a malformed body (bad range, unknown icon)', async () => {
+    expect((await call({ ...LISTING, lo: 40, hi: 30 })).status).toBe(400);
+    expect((await call({ ...LISTING, ic: 'skull' })).status).toBe(400);
+  });
+
+  it('a clean listing goes live as yours, with its course, and links only your own photos', async () => {
+    setClaudeForTests(scriptedClaude([verdict('allow', 'none')]).client);
+    const r = await call({ ...LISTING, seller_id: 'someone-else' });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ in_review: false, verdict: 'allow', source: 'claude' });
+    expect(listings()).toHaveLength(1);
+    expect(listings()[0]).toMatchObject({ seller_id: 'me', course: 'BIO 210', tags: ['Textbooks'], status: 'live', in_review: false, suggested_offer: 32 });
+    expect(db.tables.listing_photos).toStrictEqual([
+      { path: 'u1/a.jpg', owner: 'u1', listing_id: r.body.id },
+      { path: 'u2/b.jpg', owner: 'u2', listing_id: null },
+    ]);
+  });
+
+  it('a review (or a block for another reason) is published but waits out of Discover', async () => {
+    setClaudeForTests(scriptedClaude([verdict('review', 'off_campus', 'my apartment'), verdict('block', 'scam', 'deposit')]).client);
+    expect((await call({ ...LISTING, descr: 'Pick it up at my apartment.' })).body).toMatchObject({ in_review: true, verdict: 'review' });
+    expect((await call({ ...LISTING, descr: 'Send a deposit first.' })).body).toMatchObject({ in_review: true, verdict: 'block', category: 'scam' });
+    expect(listings().map((l) => l.in_review)).toStrictEqual([true, true]);
+  });
+
+  it('refuses what can’t be sold, before storing anything', async () => {
+    setClaudeForTests(scriptedClaude([verdict('review', 'prohibited_item', 'brass knuckles')]).client);
+    const r = await call({ ...LISTING, kind: 'used', title: 'Novelty brass knuckles keychain', cat: 'Gifts', ic: 'gem' });
+    expect(r).toStrictEqual({ status: 422, body: { error: 'blocked', phrase: 'brass knuckles' } });
+    const regex = await call({ ...LISTING, title: 'Crochet hat + vape pen case' });
+    expect(regex.status).toBe(422);
+    expect(listings()).toHaveLength(0);
+  });
+
+  it('409 before onboarding has created a profile', async () => {
+    db.tables.profiles = [];
+    expect((await call(LISTING)).body.error).toBe('no_profile');
+  });
+});

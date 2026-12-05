@@ -21,7 +21,7 @@ The prototype is one state machine: a single `state` object, a `screen` field th
 
 **One route for now.** `src/app/page.tsx` renders the shell and switches on `state.screen`, exactly like the prototype. Do not split into `/discover`, `/loopy` and `/studio` routes in this phase. Real URLs come in a later phase, once the port matches.
 
-**Backend seam.** Every read or write of app data goes through `src/lib/api.ts` (for example `getListings()`, `sendOffer()`, `publishListing()`, `getDeals()`). In this phase those functions return mock data from `mock.ts`, and the simulated replies (counter-offers, "Leo accepted" and so on) live in `src/lib/sim.ts`. Later, Supabase and the Claude API replace the insides of `api.ts`, and nothing in `screens/` changes.
+**Backend seam.** Every read or write of app data goes through `src/lib/api.ts` (for example `getListings()`, `sendOffer()`, `publishListing()`, `loadDeals()`). In the port phase those functions returned mock data from `mock.ts`, and the simulated replies (counter-offers, "Leo accepted" and so on) live in `src/lib/sim.ts`. Later, Supabase and the Claude API replace the insides of `api.ts`, and nothing in `screens/` changes.
 
 ## 2. Things to drop or adapt
 
@@ -98,14 +98,14 @@ The port is frozen. The backend plugs in only at these seams, so screens and `vi
 
 | Seam | Role |
 |---|---|
-| `src/lib/api.ts` | Stays synchronous. Reads browser-only caches that start as the mock data, so the server HTML and the first client render match. Async loaders fill the caches after mount, then call `set({})` to re-render. Writes return at once and persist in the background. |
+| `src/lib/api.ts` | Stays synchronous. Reads browser-only caches that start as the mock data, so the server HTML and the first client render match. Async loaders fill the caches after mount, then call `set({})` to re-render: Discover from `listing_cards` (live, not your own), your deals after sign-in. Writes return at once and persist in the background: offers through `/api/deals`, publishing through `/api/listings` (Safety first; a listing in review is held back from Discover), deal changes and Manage edits as direct updates of the columns RLS allows. |
 | `src/lib/sim.ts` | Simulated counterparty replies, listed under "Demo mode". One backend rule: no seller reply after Safety held your message (`dealOutcome()` from `api.ts`). |
-| `src/lib/actions.ts` | `runDraft` calls `/api/draft`; `slotsFor` reads seller free times from the api cache, falling back to `SELLER_FREE`. |
-| `src/app/App.tsx` effects | Registers `api.ts`'s listener (`setApiListener`: `get`, `rerender` = `set({})`, `toast` = `say`), start-up loads, the Loopy call when the buy sheet opens (and the revert to the template when the offer changes under an untouched Loopy message), the Demo mode pill. The review screen's Safety check is debounced inside `listingFlag()`. |
+| `src/lib/actions.ts` | `runDraft` calls `/api/draft`; `setDeal` also calls `saveDeal()` and `patchMg` calls `saveListing()`. The buy sheet's slots still come from `SELLER_FREE`; `/api/deals` and Loopy compute the real overlap on the server. |
+| `src/app/App.tsx` effects | Registers `api.ts`'s listener (`setApiListener`: `get`, `rerender` = `set({})`, `toast` = `say`), start-up loads, Discover's first load, the deals load after the first account save, the Loopy call when the buy sheet opens (and the revert to the template when the offer changes under an untouched Loopy message), the Demo mode pill. The review screen's Safety check is debounced inside `listingFlag()`. |
 | `src/app/DemoMode.tsx` + `shell.css` | The shell's Demo mode pill, in the empty strip above `.scroll` where the status bar was, under the sheet scrim. Tapping it lists what is simulated and what is real. Its open flag is local UI state, not `State`. |
 | `src/lib/supabase/` | Browser Supabase client (publishable key only). |
 | `src/server/` | Server-only code (`import 'server-only'`): Supabase server and admin clients, Claude client, AI guard, tool handlers. |
-| `src/app/api/*/route.ts` | `/api/draft`, `/api/safety`, `/api/loopy`, `/api/deals`. |
+| `src/app/api/*/route.ts` | `/api/draft`, `/api/safety`, `/api/loopy`, `/api/deals`, `/api/listings`. |
 | `src/lib/algo/` | Pure, tested logic shared by browser and server: free-time overlap, price range, cheapest path, row mapping. |
 | `supabase/` | Migrations and the generated `seed.sql`. |
 

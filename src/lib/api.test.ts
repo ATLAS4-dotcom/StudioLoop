@@ -1,15 +1,22 @@
-// Browser-side tests for api.ts (fetch and timers faked): the listing Safety flag, offers through
-// /api/deals and the held toast, the draft fallback, and Loopy's one-request-per-offer cache.
+// Browser-side tests for api.ts (fetch, timers and Supabase faked): the listing Safety flag, publishing
+// through /api/listings and the review hold, offers through /api/deals and the held toast, loading
+// Discover and your deals, saving changes, the draft fallback, and Loopy's per-offer cache.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeDb } from '../../test/helpers/fakeDb';
 
-vi.mock('./supabase/client', () => ({ browserSupabase: () => ({}) }));
+// The browser Supabase client: truthy by default (signed-in browser); a fakeDb where a test reads tables.
+const sbCtx = vi.hoisted(() => ({ client: {} as unknown }));
+vi.mock('./supabase/client', () => ({ browserSupabase: () => sbCtx.client }));
+vi.mock('./account', () => ({ ensureSession: async () => 'u1', syncAccountWith: async () => 'me' }));
 
 import {
-  dealOutcome, getDraft, HELD_TOAST, listingFlag, listingHeld, loopyDraft, loopyNote, pickPostPhoto, postPhotoUrl, publishListing,
-  requestDraft, resetPost, REVIEW_TOAST, sendOffer, setApiListener, showLoopyDraft,
+  dealOutcome, getDraft, getListing, getListings, HELD_TOAST, listingFlag, listingHeld, loadDeals, loadListings, loopyDraft, loopyNote,
+  pickPostPhoto, postPhotoUrl, publishListing, requestDraft, resetPost, REVIEW_TOAST, saveDeal, saveListing, sendOffer, setApiListener,
+  showLoopyDraft, syncAccount,
 } from './api';
-import { DRAFTS } from './mock';
+import { itemToCardRow } from './algo/rows';
+import { DRAFTS, ITEMS } from './mock';
 import { initialState } from './state';
 
 const reply = (body: unknown, ok = true) => new Response(JSON.stringify(body), { status: ok ? 200 : 500 });
@@ -67,38 +74,114 @@ describe('a block with no quotable phrase', () => {
   });
 });
 
-describe('publishListing (Safety review hold)', () => {
-  const post = (id: string, t: string) => ({ id, k: 'used' as const, t, cat: 'Dorm', p: 20, tile: '#fff', ic: 'lamp' as const });
+describe('publishListing (/api/listings and the review hold)', () => {
+  const post = (id: string, t: string) => ({ id, k: 'used' as const, t, cat: 'Dorm', p: 20, tile: '#E6ECEA', ic: 'lamp' as const });
   const withDraft = (dTitle: string, dDesc: string) => setApiListener({ get: () => ({ ...initialState(), dTitle, dDesc }), rerender, toast });
+  const byUrl = (routes: Record<string, () => Promise<Response>>) => fetchMock.mockImplementation((url: string) => routes[url]());
 
-  it('holds a listing Safety wants reviewed out of Discover, and tells the seller', async () => {
-    fetchMock.mockResolvedValue(reply({ verdict: 'review', category: 'off_campus', phrase: 'my place' }));
+  it('sends the review screen’s listing and holds it out of Discover when the server puts it in review', async () => {
+    byUrl({ '/api/listings': async () => reply({ id: 'l1', in_review: true }) });
     withDraft('Desk', 'Pick up at my place');
-    listingFlag('Desk', 'Pick up at my place');
-    await vi.advanceTimersByTimeAsync(800);
-    expect(listingFlag('Desk', 'Pick up at my place')).toBeNull(); // publishable: no banner
-    publishListing(post('p1', 'Desk'));
+    const listing = post('p1', 'Desk');
+    expect(publishListing(listing)).toBe(listing);
     await vi.advanceTimersByTimeAsync(0);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toStrictEqual({
+      kind: 'used', title: 'Desk', descr: 'Pick up at my place', price: 20, lo: DRAFTS.used.lo, hi: DRAFTS.used.hi, cat: 'Dorm',
+      tile: '#E6ECEA', ic: 'lamp', mto: false, paths: [],
+    });
     expect(listingHeld('p1')).toBe(true);
     expect(toast).toHaveBeenCalledWith(REVIEW_TOAST);
-    expect(fetchMock).toHaveBeenCalledTimes(1); // reused the review screen's verdict
+    expect(REVIEW_TOAST).toBe('Safety is reviewing this listing. It goes live once approved.');
   });
 
-  it('checks at publish when the review screen’s check has not run yet', async () => {
-    fetchMock.mockResolvedValue(reply({ verdict: 'block', category: 'scam', phrase: 'deposit' }));
-    withDraft('Mini fridge', 'Send a deposit to hold it');
-    publishListing(post('p2', 'Mini fridge'));
+  it('keeps a refused listing (422) out of Discover without the review toast; a clean one goes straight through', async () => {
+    byUrl({ '/api/listings': async () => new Response(JSON.stringify({ error: 'blocked' }), { status: 422 }) });
+    withDraft('Keychain', 'Novelty, decorative');
+    publishListing(post('p2', 'Keychain'));
     await vi.advanceTimersByTimeAsync(0);
     expect(listingHeld('p2')).toBe(true);
-  });
-
-  it('lets a clean listing straight through', async () => {
-    fetchMock.mockResolvedValue(reply({ verdict: 'allow', category: 'none', phrase: '' }));
+    byUrl({ '/api/listings': async () => reply({ id: 'l3', in_review: false }) });
     withDraft('Floor lamp', 'Works fine');
     publishListing(post('p3', 'Floor lamp'));
     await vi.advanceTimersByTimeAsync(0);
     expect(listingHeld('p3')).toBe(false);
     expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the review screen’s own Safety verdict when the route can’t be reached', async () => {
+    byUrl({
+      '/api/safety': async () => reply({ verdict: 'block', category: 'scam', phrase: 'deposit' }),
+      '/api/listings': async () => { throw new Error('offline'); },
+    });
+    withDraft('Mini fridge', 'Send a deposit to hold it');
+    publishListing(post('p4', 'Mini fridge'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(listingHeld('p4')).toBe(true);
+    expect(toast).toHaveBeenCalledWith(REVIEW_TOAST);
+  });
+});
+
+describe('loadListings / loadDeals / saveDeal / saveListing (Supabase)', () => {
+  let db: ReturnType<typeof fakeDb>;
+  beforeEach(() => {
+    db = fakeDb({
+      listing_cards: [
+        ...ITEMS.map((it) => ({ ...itemToCardRow(it), status: 'live', seller_id: 'seller-' + it.id })),
+        { ...itemToCardRow({ ...ITEMS[0], id: 'mine', t: 'My own copy' }), status: 'live', seller_id: 'me' },
+      ],
+      deals: [
+        { listing_id: 'bio', buyer_id: 'me', stage: 'counter', offer: 33, counter: 34, price: null, msg: 'Hi Andre!', slots: [], slot: 0, counter_seen: false, rating: null },
+        { listing_id: 'tote', buyer_id: 'someone', stage: 'sent', offer: 27, counter: null, price: null, msg: null, slots: [], slot: 0, counter_seen: false, rating: null },
+      ],
+      listings: [{ id: 'l9', price: 20, mto: false, status: 'live' }],
+    });
+    sbCtx.client = db.client;
+  });
+  afterEach(() => { sbCtx.client = {}; });
+
+  it('swaps Discover to the live rows (which map back to ITEMS) and leaves out your own once signed in', async () => {
+    await loadListings();
+    expect(getListings().map((x) => x.id)).toStrictEqual([...ITEMS.map((x) => x.id), 'mine']);
+    expect(rerender).toHaveBeenCalled();
+    await syncAccount(initialState());
+    await loadListings();
+    expect(getListings()).toStrictEqual(ITEMS);
+    expect(getListing('mine')).toBeUndefined();
+  });
+
+  it('keeps what Discover has when the load fails', async () => {
+    sbCtx.client = fakeDb({}, { fail: ['listing_cards'] }).client;
+    await loadListings();
+    expect(getListings()).toStrictEqual(ITEMS);
+  });
+
+  it('loads only your deals, in the prototype’s shape', async () => {
+    await syncAccount(initialState());
+    expect(await loadDeals()).toStrictEqual({ bio: { stage: 'counter', offer: 33, counter: 34, msg: 'Hi Andre!', slots: [], slot: 0, counterSeen: false } });
+  });
+
+  it('saves the columns the browser may write, once the deal’s request has finished', async () => {
+    await syncAccount(initialState());
+    saveDeal('bio', { stage: 'accepted', price: 34, counterSeen: true, msg: 'ignored', offer: 99 });
+    await vi.advanceTimersByTimeAsync(0);
+    const update = db.writes.filter((w) => w.table === 'deals')[0].row;
+    expect(update).toMatchObject({ stage: 'accepted', price: 34, counter_seen: true, offer: 33, msg: 'Hi Andre!' });
+    saveDeal('bio', { msg: 'only a message' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(db.writes.filter((w) => w.table === 'deals')).toHaveLength(1);
+  });
+
+  it('saves Manage changes only for listings published this session', async () => {
+    saveListing('p404', { price: 18, mto: false, paused: true, sold: false });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(db.writes).toHaveLength(0);
+    fetchMock.mockResolvedValue(reply({ id: 'l9', in_review: false }));
+    setApiListener({ get: () => ({ ...initialState(), dTitle: 'Floor lamp', dDesc: 'Works fine' }), rerender, toast });
+    publishListing({ id: 'p9', k: 'used', t: 'Floor lamp', cat: 'Dorm', p: 20, tile: '#E6ECEA', ic: 'lamp' });
+    await vi.advanceTimersByTimeAsync(0);
+    saveListing('p9', { price: 18, mto: false, paused: true, sold: false });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(db.tables.listings[0]).toStrictEqual({ id: 'l9', price: 18, mto: false, status: 'paused' });
   });
 });
 

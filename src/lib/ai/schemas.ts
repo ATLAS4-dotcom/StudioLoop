@@ -75,5 +75,26 @@ export const DealRequest = z.object({
 });
 export type DealRequest = z.infer<typeof DealRequest>;
 
+// ---------- Publishing a listing (Safety runs on the server first) ----------
+
+export const ICONS = ['book', 'gem', 'bag', 'calc', 'hat', 'plant', 'fridge', 'lib', 'store', 'lamp'] as const;
+
+export const ListingRequest = z.object({
+  kind: z.enum(KINDS),
+  title: z.string().trim().min(1).max(120),
+  descr: z.string().max(1000),
+  price: dollars,
+  // The fair range from the draft the review screen showed.
+  lo: dollars,
+  hi: dollars,
+  cat: z.string().trim().min(1).max(40),
+  tile: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
+  ic: z.enum(ICONS),
+  mto: z.boolean(),
+  // The photos uploaded for this post, "<user id>/<file>"; the server links only your own.
+  paths: z.array(z.string().min(3).max(200)).max(3),
+}).refine((l) => l.lo <= l.hi, 'lo must be ≤ hi');
+export type ListingRequest = z.infer<typeof ListingRequest>;
+
 // Every AI response says where its content came from. 'regex' = the BANNED list decided without Claude.
 export type Source = 'claude' | 'fallback' | 'regex';

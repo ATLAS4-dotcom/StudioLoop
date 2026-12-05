@@ -1,28 +1,82 @@
-// Backend seam. Every read or write of app data goes through here.
-// This phase: mock data from mock.ts; simulated replies live in sim.ts.
-// Later: Supabase and the Claude API replace the insides; screens do not change.
+// Backend seam. Every read or write of app data goes through here: Supabase and the AI routes
+// behind the same functions the prototype's mock data had; simulated replies live in sim.ts.
 // Kept synchronous so view() stays pure, like the prototype's renderVals(). Async work (Supabase,
 // the AI routes) runs in the background and never blocks a render; on failure the demo data stays.
 
 import { BANNED, DRAFTS, ITEMS, type Draft, type Item, type Kind } from './mock';
-import type { Deal, Posted, State } from './state';
-import type { DealRequest } from './ai/schemas';
+import type { Deal, Mg, Posted, State } from './state';
+import type { DealRequest, ListingRequest } from './ai/schemas';
+import { dealPatchToRow, mgToListingRow, rowToDeal, rowToItem, type DealRow, type ListingCardRow } from './algo/rows';
 import { browserSupabase } from './supabase/client';
 import { ensureSession, syncAccountWith } from './account';
 
-/** Every Discover listing. For now the prototype's ITEMS (T9 fills this from Supabase). */
+// ---------- Discover listings (T9) ----------
+// Starts as the prototype's ITEMS, so the server HTML and the first browser render match; loadListings()
+// then swaps in the live rows from listing_cards (the seeded rows map back to ITEMS exactly).
+const CARD_COLS = 'id, kind, title, cat, course, price, lo, hi, tile, ic, tags, descr, suggested_offer, seller_name, seller_ini, seller_bg, seller_college, seller_rating, seller_sold, seller_sold_noun, seller_id';
+let listingCache: Item[] = ITEMS;
+
+/** Every Discover listing: other people's live listings (your own come from st.posted). */
 export function getListings(): Item[] {
-  return ITEMS;
+  return listingCache;
 }
 
 /** One listing by id, or undefined. */
 export function getListing(id: string): Item | undefined {
-  return ITEMS.filter((x) => x.id === id)[0];
+  return listingCache.filter((x) => x.id === id)[0];
 }
 
-/** The user's deals by listing id. Empty for now (T9 loads them). */
-export function getDeals(): Record<string, Deal> {
-  return {};
+/**
+ * Loads Discover from Supabase (App.tsx calls it on start and again once you are signed in).
+ * Only live listings; RLS already hides paused ones and those waiting for a moderator. Your own
+ * listings are left out because Discover shows them from st.posted. On any failure, or an empty
+ * result, Discover keeps what it has (the prototype's ITEMS at first).
+ * @returns A promise that settles when the cache is updated (or left alone).
+ */
+export async function loadListings(): Promise<void> {
+  const sb = browserSupabase();
+  if (!sb) return;
+  const r = await sb.from('listing_cards').select(CARD_COLS).eq('status', 'live').order('created_at');
+  if (r.error || !r.data || r.data.length === 0) return;
+  const rows = r.data as unknown as (ListingCardRow & { seller_id: string })[];
+  listingCache = rows.filter((row) => row.seller_id !== profileId).map(rowToItem);
+  listener?.rerender();
+}
+
+// ---------- your deals (T9) ----------
+const DEAL_COLS = 'listing_id, stage, offer, counter, price, msg, slots, slot, counter_seen, rating';
+
+/**
+ * Your deals as a buyer, from Supabase, keyed by listing id like st.deals (App.tsx merges them in
+ * after sign-in, so signing in again brings your deals back).
+ * @returns The deals, or null when not signed in yet or the load fails.
+ */
+export async function loadDeals(): Promise<Record<string, Deal> | null> {
+  const sb = browserSupabase();
+  if (!sb || !profileId) return null;
+  const r = await sb.from('deals').select(DEAL_COLS).eq('buyer_id', profileId);
+  if (r.error || !r.data) return null;
+  const deals: Record<string, Deal> = {};
+  for (const row of r.data as unknown as DealRow[]) deals[row.listing_id] = rowToDeal(row);
+  return deals;
+}
+
+/**
+ * Saves a change to one of your deals (actions.setDeal calls it for every change).
+ * Runs after the deal's /api/deals request has finished, so the row exists. Only the columns the
+ * browser may write are sent (see dealPatchToRow); deals that were never sent (dev jumps) match no row.
+ * @param listingId The listing the deal is on.
+ * @param patch The fields that changed.
+ */
+export function saveDeal(listingId: string, patch: Partial<Deal>): void {
+  const sb = browserSupabase();
+  const row = dealPatchToRow(patch);
+  if (!sb || Object.keys(row).length === 0) return;
+  void dealOutcome(listingId).then(async function () {
+    if (!profileId) return;
+    const r = await sb.from('deals').update({ ...row, updated_at: new Date().toISOString() }).eq('listing_id', listingId).eq('buyer_id', profileId);
+    if (r.error) console.warn('StudioLoop: could not save the deal (' + r.error.code + '); continuing on local data.');
+  });
 }
 
 /**
@@ -60,15 +114,61 @@ export function dealOutcome(listingId: string): Promise<boolean> {
 
 /**
  * Publishes a listing from the review screen (called by publish in view.ts).
+ * It returns at once, so the screen moves on exactly as in the prototype. In the background
+ * /api/listings runs Safety on the text and stores the listing with its photos. If Safety wants a
+ * moderator to look, the listing is held back from Discover (listingHeld) and the seller sees
+ * REVIEW_TOAST. If the route can't be reached, the review screen's own verdict decides the hold.
  * @param listing The listing as the post flow built it.
- * @returns The listing as stored. For now it is kept in state only (T9 saves it to Supabase).
- *   If Safety's verdict on its text is anything but 'allow', it is held back from Discover (listingHeld)
- *   and the seller sees REVIEW_TOAST; the verdict usually is cached already from the review screen.
+ * @returns The same listing, for state (st.posted keeps its local id; the database id is kept here).
  */
 export function publishListing(listing: Posted): Posted {
   const st = listener ? listener.get() : null;
-  void holdIfReviewed(listing.id, listing.t, st ? st.dDesc : '');
+  if (st && typeof window !== 'undefined' && browserSupabase()) void publishInBackground(listing, st.dDesc);
   return listing;
+}
+
+// The database id of each listing published this session, by its local id (st.posted, st.mg).
+const publishedIds: Record<string, string> = {};
+
+async function publishInBackground(listing: Posted, descr: string): Promise<void> {
+  const range = getDraft(listing.k);
+  const paths = (await Promise.all(postPhotos.map((p) => p ?? Promise.resolve(null)))).filter((p): p is string => !!p);
+  const req: ListingRequest = {
+    kind: listing.k, title: listing.t, descr, price: listing.p, lo: range.lo, hi: range.hi, cat: listing.cat,
+    tile: listing.tile, ic: listing.ic, mto: listing.k === 'diy', paths,
+  };
+  let r: Response;
+  try {
+    r = await fetch('/api/listings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(req), signal: AbortSignal.timeout(10000) });
+  } catch {
+    return holdIfReviewed(listing.id, listing.t, descr);
+  }
+  // 422: Safety refused it (it can't be sold). It was never stored, so keep it out of Discover here too.
+  if (r.status === 422) { heldListings.add(listing.id); listener?.rerender(); return; }
+  if (!r.ok) return holdIfReviewed(listing.id, listing.t, descr);
+  const body = (await r.json().catch(() => null)) as { id: string; in_review: boolean } | null;
+  if (!body) return;
+  publishedIds[listing.id] = body.id;
+  if (body.in_review) {
+    heldListings.add(listing.id);
+    listener?.toast(REVIEW_TOAST);
+    listener?.rerender();
+  }
+}
+
+/**
+ * Saves the Manage screen's changes to one of your listings (actions.patchMg calls it).
+ * @param localId The listing's id in state (st.mgId).
+ * @param m Its price, made-to-order, paused and sold flags after the change.
+ * Only listings published this session have a row; the prototype's sample works are skipped.
+ */
+export function saveListing(localId: string, m: Mg): void {
+  const sb = browserSupabase();
+  const id = publishedIds[localId];
+  if (!sb || !id) return;
+  void sb.from('listings').update(mgToListingRow(m)).eq('id', id).then(function (r) {
+    if (r.error) console.warn('StudioLoop: could not save the listing (' + r.error.code + '); continuing on local data.');
+  });
 }
 
 // ---------- account (T3) ----------

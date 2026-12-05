@@ -9,14 +9,14 @@ import { useEffect, useState } from 'react';
 const SIMULATED = [
   'The emailed code (481029) and the CUNY enrollment check. No email is sent.',
   'Seller replies: counter-offers, acceptances, Leo’s and Maya’s messages.',
-  'The other students, their listings and ratings.',
+  'The sample students already on Discover, their listings and ratings.',
   'The “photos found online” check.',
   'Signing in after you sign out: it brings back this demo account.',
   'Studio stats, bookstore prices and library reserves.',
   'Share, notifications and “Loopy is watching” alerts.',
 ];
 
-const REAL = 'Real: your account and free times, photo uploads, Loopy’s listing drafts and messages, the Safety checks, and your deals and messages, saved in Supabase.';
+const REAL = 'Real: your account and free times, photo uploads, Loopy’s listing drafts and messages, the Safety checks, the listings you publish, and your deals and messages, saved in Supabase.';
 
 /**
  * The shell's Demo mode pill and the list it opens.

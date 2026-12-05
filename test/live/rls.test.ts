@@ -43,18 +43,23 @@ describe.skipIf(!LIVE)('live: public data (no session)', () => {
 });
 
 describe.skipIf(!LIVE)('live RLS: signed-in user (anonymous sign-in)', () => {
-  let anon: SupabaseClient, user: SupabaseClient, admin: SupabaseClient;
-  let uid = '', profileId = '';
+  let anon: SupabaseClient, user: SupabaseClient, other: SupabaseClient, admin: SupabaseClient;
+  let uid = '', otherUid = '', profileId = '';
 
   beforeAll(async () => {
     const url = env('NEXT_PUBLIC_SUPABASE_URL'), pub = env('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY');
     const opts = { auth: { persistSession: false, autoRefreshToken: false } };
     anon = createClient(url, pub, opts);
     user = createClient(url, pub, opts);
+    other = createClient(url, pub, opts);
     admin = createClient(url, env('SUPABASE_SECRET_KEY'), opts);
     const { data, error } = await user.auth.signInAnonymously();
     expect(error).toBeNull();
     uid = data.user!.id;
+    // A second signed-in student, to check what other people can see.
+    const second = await other.auth.signInAnonymously();
+    expect(second.error).toBeNull();
+    otherUid = second.data.user!.id;
     const ins = await user.from('profiles').insert({ user_id: uid, display_name: 'Test U.', ini: 'TU', cuny_email: 'test.user1@login.cuny.edu' }).select('id').single();
     expect(ins.error).toBeNull();
     profileId = ins.data!.id;
@@ -62,6 +67,7 @@ describe.skipIf(!LIVE)('live RLS: signed-in user (anonymous sign-in)', () => {
 
   afterAll(async () => {
     if (uid) await admin.auth.admin.deleteUser(uid); // cascades to the profile and everything it owns
+    if (otherUid) await admin.auth.admin.deleteUser(otherUid);
   });
 
   it('private profile columns are not readable, even your own', async () => {
@@ -88,15 +94,45 @@ describe.skipIf(!LIVE)('live RLS: signed-in user (anonymous sign-in)', () => {
     expect((await user.from('messages').insert({ deal_id: '00000000-0000-4000-8000-000000000000', sender_id: profileId, body: 'hi', verdict: 'allow', source: 'regex' })).error?.code).toBe('42501');
   });
 
-  it('a listing with a banned word is rejected; a clean one is accepted', async () => {
+  it('listings can be posted only by the server (after Safety); the banned-word CHECK is still the final gate', async () => {
     const base = { seller_id: profileId, kind: 'diy', cat: 'Crochet', price: 26, lo: 22, hi: 30, tile: '#DCEBD8', ic: 'hat', descr: 'Hand-crocheted.', suggested_offer: 26 };
-    expect((await user.from('listings').insert({ ...base, title: 'Crochet bucket hat + vape pen case' })).error?.code).toBe('23514');
-    expect((await user.from('listings').insert({ ...base, title: 'Crochet bucket hat, sage green' })).error).toBeNull();
+    // A direct insert with the publishable key fails, signed in or not.
+    expect((await user.from('listings').insert({ ...base, title: 'Crochet bucket hat, sage green' })).error?.code).toBe('42501');
+    expect((await anon.from('listings').insert({ ...base, title: 'Crochet bucket hat, sage green' })).error?.code).toBe('42501');
+    expect((await admin.from('listings').insert({ ...base, title: 'Crochet bucket hat + vape pen case' })).error?.code).toBe('23514');
+  });
+
+  it('a seller cannot put their own live listing into or out of review', async () => {
+    const ins = await admin.from('listings').insert({
+      seller_id: profileId, kind: 'used', title: 'Floor lamp', cat: 'Dorm', price: 15, lo: 10, hi: 18, tile: '#E6ECEA', ic: 'lamp', suggested_offer: 15,
+    }).select('id').single();
+    expect(ins.error).toBeNull();
+    expect((await user.from('listings').update({ in_review: true }).eq('id', ins.data!.id)).error?.code).toBe('42501');
   });
 
   it('you cannot post as someone else', async () => {
     const r = await user.from('listings').insert({ seller_id: DEMO_SELLER, kind: 'diy', title: 'Not mine', cat: 'Crochet', price: 10, lo: 8, hi: 12, tile: '#DCEBD8', ic: 'hat', suggested_offer: 10 });
     expect(r.error?.code).toBe('42501');
+  });
+
+  it('a listing in review is hidden from everyone but its seller, who can’t approve it or change its text', async () => {
+    const ins = await admin.from('listings').insert({
+      seller_id: profileId, kind: 'used', title: 'Desk, solid wood', cat: 'Dorm', price: 40, lo: 30, hi: 45, tile: '#E6ECEA', ic: 'lamp',
+      descr: 'Pick it up at my apartment.', suggested_offer: 40, in_review: true,
+    }).select('id').single();
+    expect(ins.error).toBeNull();
+    const id = ins.data!.id as string;
+    // Another student sees it neither in Discover (listing_cards) nor by selecting the table directly.
+    expect((await other.from('listing_cards').select('id').eq('id', id)).data).toStrictEqual([]);
+    expect((await other.from('listings').select('id').eq('id', id)).data).toStrictEqual([]);
+    expect((await anon.from('listing_cards').select('id').eq('id', id)).data).toStrictEqual([]);
+    expect((await user.from('listing_cards').select('id').eq('id', id)).data).toStrictEqual([{ id }]);
+    // The seller can't approve it, and can't change the text Safety checked.
+    expect((await user.from('listings').update({ in_review: false }).eq('id', id)).error?.code).toBe('42501');
+    expect((await user.from('listings').update({ title: 'Something else' }).eq('id', id)).error?.code).toBe('42501');
+    expect((await user.from('listings').update({ descr: 'Meet on campus.' }).eq('id', id)).error?.code).toBe('42501');
+    expect((await user.from('listings').update({ price: 35, status: 'paused' }).eq('id', id)).error).toBeNull();
+    expect((await admin.from('listings').select('price, status, in_review, title').eq('id', id).single()).data).toStrictEqual({ price: 35, status: 'paused', in_review: true, title: 'Desk, solid wood' });
   });
 
   it('other people’s free times are hidden; your own are writable', async () => {

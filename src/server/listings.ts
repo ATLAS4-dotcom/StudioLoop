@@ -1,0 +1,60 @@
+import 'server-only';
+
+// /api/listings: publishing a listing. The browser has no insert permission on listings (migration
+// 20261205130000), so every listing passes Safety here first. Things that can't be sold are refused;
+// anything else Safety isn't sure about is stored with in_review = true, which keeps it out of
+// Discover (RLS) until a moderator approves it. Then the post's photos are linked to it.
+
+import type { Kind } from '@/lib/mock';
+import type { ListingRequest, SafetyCategory, Source } from '@/lib/ai/schemas';
+import { normCourse } from '@/lib/algo/cheapestPath';
+import { adminSupabase } from './supabase';
+import { classify } from './ai/safety';
+import { json, type Session } from './ai/guard';
+
+/** What /api/listings returns. in_review: published, but hidden from Discover until approved. */
+export type ListingResponse = {
+  id: string; in_review: boolean; verdict: 'allow' | 'review' | 'block'; category: SafetyCategory; source: Source;
+};
+
+// The "For you" row on Discover ranks by tags; a new listing starts with the one its kind implies.
+const KIND_TAGS: Record<Kind, string[]> = { book: ['Textbooks'], used: ['Used items'], diy: [] };
+const CANNOT_BE_SOLD: SafetyCategory[] = ['prohibited_item', 'academic_dishonesty'];
+
+/**
+ * Publishes the caller's listing after Safety.
+ * @param session The verified user (from guard()).
+ * @param req The listing as the review screen shows it, plus its uploaded photo paths.
+ * @returns ListingResponse (200); 422 {error: 'blocked'} for something that can't be sold; 409 without
+ *   a profile; 503 when the database fails.
+ * Security: seller_id comes from the session, never from the request. The insert uses the admin
+ * client because API roles can't insert listings at all; the photo links use the caller's own client,
+ * so RLS lets them link only photos they uploaded.
+ */
+export async function publishListingFor({ sb, uid }: Session, req: ListingRequest): Promise<Response> {
+  const me = await sb.from('profiles').select('id').eq('user_id', uid).maybeSingle();
+  if (me.error) return json({ error: 'unavailable' }, 503);
+  if (!me.data) return json({ error: 'no_profile' }, 409);
+
+  const v = await classify(req.title + ' ' + req.descr, 'listing', 'safety');
+  if (v.verdict === 'block' && CANNOT_BE_SOLD.includes(v.category)) return json({ error: 'blocked', phrase: v.phrase }, 422);
+  const inReview = v.verdict !== 'allow';
+
+  const ins = await adminSupabase().from('listings').insert({
+    seller_id: me.data.id, kind: req.kind, title: req.title, cat: req.cat, course: req.kind === 'book' ? normCourse(req.cat) || null : null,
+    price: req.price, lo: req.lo, hi: req.hi, tile: req.tile, ic: req.ic, tags: KIND_TAGS[req.kind], descr: req.descr,
+    suggested_offer: req.price, mto: req.mto, status: 'live', in_review: inReview,
+  }).select('id').single();
+  // 23514: a CHECK failed; the BANNED words are one of them (the final gate if Safety fell back).
+  if (ins.error) return json({ error: ins.error.code === '23514' ? 'blocked' : 'unavailable' }, ins.error.code === '23514' ? 422 : 503);
+  const id = ins.data.id as string;
+
+  const own = req.paths.filter((p) => p.startsWith(uid + '/') && !p.includes('..'));
+  if (own.length) {
+    const linked = await sb.from('listing_photos').update({ listing_id: id }).in('path', own);
+    if (linked.error) console.warn('StudioLoop: could not link photos to listing ' + id + ' (' + linked.error.code + ')');
+  }
+
+  const body: ListingResponse = { id, in_review: inReview, verdict: v.verdict, category: v.category, source: v.source };
+  return json(body);
+}

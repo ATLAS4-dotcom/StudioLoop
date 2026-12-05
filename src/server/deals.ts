@@ -32,9 +32,10 @@ export async function createDeal({ sb, uid }: Session, req: DealRequest): Promis
   const buyerId = me.data.id as string;
 
   const admin = adminSupabase();
-  const l = await admin.from('listings').select('id, seller_id, price, lo, status').eq('id', req.listing_id).maybeSingle();
+  const l = await admin.from('listings').select('id, seller_id, price, lo, status, in_review').eq('id', req.listing_id).maybeSingle();
   if (l.error) return json({ error: 'unavailable' }, 503);
-  if (!l.data || l.data.status === 'paused') return json({ error: 'not_found' }, 404);
+  // A paused listing, or one waiting for a moderator, is hidden from buyers: treat it as missing.
+  if (!l.data || l.data.status === 'paused' || l.data.in_review) return json({ error: 'not_found' }, 404);
   if (l.data.status === 'sold') return json({ error: 'sold' }, 409);
   if (l.data.seller_id === buyerId) return json({ error: 'own_listing' }, 409);
   // The buy sheet's own bounds: $2 under the fair low, up to the asking price.

@@ -1,8 +1,9 @@
-// Mapping between database rows and the prototype's Item shape.
+// Mapping between database rows and the prototype's shapes (Item, Deal, the Manage screen's Mg).
 // The listing_cards view returns raw fields; formatting (fair range, seller meta line) happens here,
 // in one tested place, so rowToItem(seed rows) is exactly ITEMS and the screens cannot drift.
 
 import type { IconKey, Item, Kind } from '../mock';
+import type { Deal, DealStage, Mg, Slot } from '../state';
 
 // One row of the public.listing_cards view (supabase/migrations).
 export type ListingCardRow = {
@@ -73,4 +74,53 @@ export function rowToItem(r: ListingCardRow): Item {
   // ITEMS leaves course out entirely when there is none; keep that shape.
   if (r.course) { it.course = r.course; }
   return it;
+}
+
+// One row of public.deals as the browser reads it (the buyer's own deals).
+export type DealRow = {
+  listing_id: string; stage: DealStage; offer: number; counter: number | null; price: number | null; msg: string | null;
+  slots: Slot[] | null; slot: number; counter_seen: boolean; rating: number | null;
+};
+
+/**
+ * A deals row as the prototype's Deal, the shape st.deals holds.
+ * @param r A row from public.deals.
+ * @returns The deal, leaving out the optional fields that are null in the row (as the prototype leaves them unset).
+ */
+export function rowToDeal(r: DealRow): Deal {
+  const d: Deal = { stage: r.stage, offer: r.offer, slots: r.slots ?? [], slot: r.slot, counterSeen: r.counter_seen };
+  if (r.msg !== null) d.msg = r.msg;
+  if (r.counter !== null) d.counter = r.counter;
+  if (r.price !== null) d.price = r.price;
+  if (r.rating !== null) d.rating = r.rating;
+  return d;
+}
+
+/** The deals columns the browser may update (RLS migration: stage, counter, price, counter_seen, slot, rating). */
+export type DealPatchRow = Partial<{ stage: DealStage; counter: number; price: number; counter_seen: boolean; slot: number; rating: number }>;
+
+/**
+ * The columns to update for a change to a deal in state (actions.setDeal).
+ * @param patch The fields that changed.
+ * @returns Only the columns the browser is allowed to write; the offer, message and meetup slots are
+ *   set by /api/deals after Safety and are never sent from here.
+ */
+export function dealPatchToRow(patch: Partial<Deal>): DealPatchRow {
+  const row: DealPatchRow = {};
+  if (patch.stage !== undefined) row.stage = patch.stage;
+  if (patch.counter !== undefined) row.counter = patch.counter;
+  if (patch.price !== undefined) row.price = patch.price;
+  if (patch.counterSeen !== undefined) row.counter_seen = patch.counterSeen;
+  if (patch.slot !== undefined) row.slot = patch.slot;
+  if (patch.rating !== undefined) row.rating = patch.rating;
+  return row;
+}
+
+/**
+ * The listings columns for the Manage screen's state of one of your listings.
+ * @param m Price, made-to-order, paused and sold, as the Manage screen keeps them.
+ * @returns price, mto and status, the only listing columns the browser may update. Sold wins over paused.
+ */
+export function mgToListingRow(m: Mg): { price: number; mto: boolean; status: 'live' | 'paused' | 'sold' } {
+  return { price: m.price, mto: m.mto, status: m.sold ? 'sold' : m.paused ? 'paused' : 'live' };
 }

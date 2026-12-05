@@ -1,9 +1,9 @@
-// Tests for mapping between the prototype's Item and listing_cards rows. The round trip must be
-// exact, because the frozen screens read Items.
+// Tests for mapping between the prototype's shapes and database rows. The Item round trip must be
+// exact, because the frozen screens read Items; deal and listing writes may only touch allowed columns.
 
 import { describe, expect, it } from 'vitest';
 import { ITEMS } from '../mock';
-import { fairRange, itemToCardRow, parseSellerMeta, rowToItem, sellerMeta, type ListingCardRow } from './rows';
+import { dealPatchToRow, fairRange, itemToCardRow, mgToListingRow, parseSellerMeta, rowToDeal, rowToItem, sellerMeta, type ListingCardRow } from './rows';
 
 describe('row mapping', () => {
   it('round-trips every mock item exactly (seed rows → screens)', () => {
@@ -36,5 +36,24 @@ describe('row mapping', () => {
 
   it('refuses an item whose fair range disagrees with lo/hi', () => {
     expect(() => itemToCardRow({ ...ITEMS[0], fair: '$1–$2' })).toThrow(/Fair range/);
+  });
+});
+
+describe('deal and listing rows', () => {
+  const row = { listing_id: 'bio', stage: 'accepted' as const, offer: 33, counter: 34, price: 34, msg: null, slots: null, slot: 1, counter_seen: true, rating: null };
+
+  it('turns a deals row into a Deal, leaving null fields unset', () => {
+    expect(rowToDeal(row)).toStrictEqual({ stage: 'accepted', offer: 33, counter: 34, price: 34, slots: [], slot: 1, counterSeen: true });
+  });
+
+  it('sends only the columns the browser may update', () => {
+    expect(dealPatchToRow({ stage: 'booked', counterSeen: true, rating: 5, slot: 0, offer: 1, msg: 'x', slots: [] })).toStrictEqual({ stage: 'booked', counter_seen: true, rating: 5, slot: 0 });
+    expect(dealPatchToRow({ msg: 'x' })).toStrictEqual({});
+  });
+
+  it('maps the Manage screen to price, mto and status (sold wins over paused)', () => {
+    expect(mgToListingRow({ price: 18, mto: true, paused: false, sold: false })).toStrictEqual({ price: 18, mto: true, status: 'live' });
+    expect(mgToListingRow({ price: 18, mto: false, paused: true, sold: false }).status).toBe('paused');
+    expect(mgToListingRow({ price: 18, mto: false, paused: true, sold: true }).status).toBe('sold');
   });
 });
