@@ -25,10 +25,18 @@ import { MakerStudio } from '@/screens/MakerStudio';
 import { LoopyInbox } from '@/screens/LoopyInbox';
 import { Deal } from '@/screens/Deal';
 import { MeetupTicket } from '@/screens/MeetupTicket';
+import { Studio } from '@/screens/Studio';
+import { PostPhotos } from '@/screens/PostPhotos';
+import { PostDrafting } from '@/screens/PostDrafting';
+import { PostReview } from '@/screens/PostReview';
+import { Posted } from '@/screens/Posted';
+import { ManageListing } from '@/screens/ManageListing';
+import { Settings } from '@/screens/Settings';
 import { BuySheet } from '@/sheets/BuySheet';
 import { AskSheet } from '@/sheets/AskSheet';
 import { CustomOrderSheet } from '@/sheets/CustomOrderSheet';
 import { ReportSheet } from '@/sheets/ReportSheet';
+import { PhotoSheet } from '@/sheets/PhotoSheet';
 import { RateSheet } from '@/sheets/RateSheet';
 
 function Phone() {
@@ -64,6 +72,14 @@ function Phone() {
           {v.sLoopy && <LoopyInbox v={v} />}
           {v.sDeal && <Deal v={v} />}
           {v.sTicket && <MeetupTicket v={v} />}
+          {/* ===== STUDIO ===== */}
+          {v.sStudio && <Studio v={v} />}
+          {v.sPost1 && <PostPhotos v={v} />}
+          {v.sPost2 && <PostDrafting v={v} />}
+          {v.sPost3 && <PostReview v={v} />}
+          {v.sPosted && <Posted v={v} />}
+          {v.sManage && <ManageListing v={v} />}
+          {v.sSettings && <Settings v={v} />}
         </div>
         {v.showTabs && <TabBar v={v} />}
         {v.toastOn && <Toast v={v} />}
@@ -71,6 +87,7 @@ function Phone() {
         {v.shAsk && <AskSheet v={v} />}
         {v.shCustom && <CustomOrderSheet v={v} />}
         {v.shReport && <ReportSheet v={v} />}
+        {v.shPhoto && <PhotoSheet v={v} />}
         {v.shRate && <RateSheet v={v} />}
       </div>
     </div>

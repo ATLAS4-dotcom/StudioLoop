@@ -5,15 +5,18 @@
 // Slice 1: onboarding (create, verify, about, why, interests, free, notify, login).
 // Slice 2: discover (feed, search, course ladder, Academics filter, item, maker) and the buy, ask and custom sheets.
 // Slice 3: loopy (inbox, deals, ticket) and the report and rate sheets.
+// Slice 4: studio (studio, post flow, posted, manage, settings, sign out) and the profile photo sheet.
 
-import { DAYS, DEMO_CODE, HOURS, ICON, INTERESTS, KB, KL, LADDER, LOGIN_RE, MAJORS, SCHOOLS, SPOTS, WHY, type IconKey, type Item, type Kind } from './mock';
-import { getListings, sendOffer } from './api';
+import { BANNED, DAYS, DEMO_CODE, DRAFTS, HOURS, ICON, INTERESTS, KB, KL, LADDER, LOGIN_RE, MAJORS, SAMPLE_PHOTO, SCHOOLS, SPOTS, WHY, type IconKey, type Item, type Kind } from './mock';
+import { getListings, publishListing, sendOffer } from './api';
 import { simKeepOffer, simLeoAccepts, simOfferReply } from './sim';
 import type { Actions } from './actions';
-import type { Deal, DealStage, Screen, State } from './state';
+import { initialState, type Deal, type DealStage, type Mg, type Screen, type State } from './state';
 
 // The prototype's handlers read e.target.value; React's ChangeEvent fits this shape.
 export type ValEvent = { target: { value: string } };
+// pickPhoto reads e.target.files, like the prototype's <input type="file"> handler.
+export type FileEvent = { target: { files: FileList | null } };
 
 // A Discover listing: one of ITEMS, or one of your own posts (mine: true), as built in renderVals().
 // The current deal view (dl in renderVals): its shape depends on which deal is open.
@@ -24,6 +27,9 @@ type DealView = {
   waiting?: boolean; counter?: boolean; counterPrice?: string; offerLabel?: string; fair?: string; storeNote?: string;
   accepted?: boolean; slotWhen?: string; slotWhere?: string; scam?: boolean; offCampus?: boolean;
 };
+
+// One of your works in Studio (BASE or a post), as built in renderVals().
+type Work = { id: string; t: string; ic: IconKey; tile: string; k: Kind; views: number; saves: number; deals: number; isNew?: boolean };
 
 type Listing = { id: string; k: Kind; t: string; seller: string; cat: string; course?: string; price: number; tile: string; ic: IconKey; tags: string[]; mine?: boolean; fair?: string; offer?: number };
 
@@ -111,7 +117,16 @@ export function view(st: State, a: Actions) {
   const tkId = st.item, tkD = dealFor(tkId), tkX = a.item(tkId);
   const tk = tkX && tkD ? { seller: tkX.seller.split(' ')[0], when: slotOf(tkD).when, where: slotOf(tkD).where, price: '$' + tkD.price } : { seller: 'Andre', when: '', where: '', price: '' };
   const pendingN = okList.length;
-  const star = function (n: number) { const on = st.rating >= n; return { on: tf(st.rating === n), aria: n + (n === 1 ? ' star' : ' stars'), fg: on ? 'var(--star-on-ink)' : 'var(--muted-2)', bg: on ? 'var(--star-on)' : 'var(--surface)', pick: function () { set({ rating: n }); } }; };
+  // ---------- studio ----------
+  const BASE: Work[] = [{ id: 'hat', t: 'Crochet bucket hat', ic: 'hat', tile: '#E0EAD8', k: 'diy', views: 48, saves: 5, deals: 2 }, { id: 'tote', t: 'Crochet market tote', ic: 'bag', tile: '#F3E2D2', k: 'diy', views: 31, saves: 3, deals: 1 }, { id: 'plant', t: 'Macramé plant hanger', ic: 'plant', tile: '#E8E4F4', k: 'diy', views: 22, saves: 1, deals: 1 }];
+  const mine: Work[] = st.posted.map(function (p): Work { return { id: p.id, t: p.t, ic: p.ic, tile: p.tile, k: p.k, views: 0, saves: 0, deals: 0, isNew: true }; }).concat(BASE);
+  const mgOf = function (id: string): Mg { return st.mg[id] || { price: 20, mto: false, paused: false, sold: false }; };
+  const works = mine.filter(function (w) { const m = mgOf(w.id); return st.stTab === 'sold' ? m.sold : (st.stTab === 'lent' ? false : !m.sold); }).map(function (w) { const m = mgOf(w.id); return { title: w.t, meta: m.sold ? 'Sold' : (m.paused ? 'Paused' : (w.isNew ? 'New · just posted' : (m.mto ? 'Made to order' : 'In stock'))), price: '$' + m.price, tile: w.tile, icon: ICON[w.ic], kind: KL[w.k], kindBg: KB[w.k], aria: w.t + ', manage listing', open: function () { set({ screen: 'manage', mgId: w.id }); } }; });
+  const mw = mine.filter(function (w) { return w.id === st.mgId; })[0] || BASE[0], mm = mgOf(mw.id);
+  const dType = DRAFTS[st.ptype] || DRAFTS.diy;
+  const bannedHit = (st.dTitle + ' ' + st.dDesc).match(BANNED);
+  const photoFlag = ds === 'error' && sc === 'post3';
+  const star =function (n: number) { const on = st.rating >= n; return { on: tf(st.rating === n), aria: n + (n === 1 ? ' star' : ' stars'), fg: on ? 'var(--star-on-ink)' : 'var(--muted-2)', bg: on ? 'var(--star-on)' : 'var(--surface)', pick: function () { set({ rating: n }); } }; };
   const mkTab = function (k: 'feed' | 'loopy' | 'studio') { const map: Partial<Record<Screen, string>> = { feed: 'feed', item: 'feed', maker: 'feed', loopy: 'loopy', deal: 'loopy', ticket: 'loopy', studio: 'studio', post1: 'studio', post2: 'studio', post3: 'studio', posted: 'studio', manage: 'studio', settings: 'studio', free: 'studio' }; const b = k === 'loopy' && pendingN > 0; return { cur: (map[sc] === k ? 'page' : 'false') as 'page' | 'false', hasBadge: b, badge: String(pendingN), badgeAria: pendingN + ' waiting for your OK', go: function () { set({ screen: k, sheet: '' }); } }; };
   const tabScreens: Partial<Record<Screen, number>> = { feed: 1, loopy: 1, studio: 1 };
   const buyItem = it0, bd = dealFor(buyItem.id);
@@ -219,13 +234,52 @@ export function view(st: State, a: Actions) {
     stars: [1, 2, 3, 4, 5].map(star), noRating: st.rating === 0,
     rateTags: ['On time', 'As described', 'Friendly'].map(function (t) { const on = st.rateTags.indexOf(t) >= 0; return { label: t, on: tf(on), pick: function () { const l = st.rateTags.slice(), n = l.indexOf(t); if (n >= 0) { l.splice(n, 1); } else { l.push(t); } set({ rateTags: l }); } }; }),
     submitRate: function () { a.setDeal(st.item, { stage: 'done', rating: st.rating }); set({ sheet: '', screen: 'loopy', ds: 'populated' }); a.mark('rated'); a.say('Thanks! Deal closed. Your rating is on their Studio.'); },
-    // studio (toSettings: free-times edit mode, slice 1; editFree: buy sheet's "no shared hours" link, slice 2)
+    // studio
+    stPop: ds !== 'empty' && ds !== 'loading' && ds !== 'error', stEmpty: ds === 'empty', stLoad: ds === 'loading', stErr: ds === 'error',
+    initials: ((st.first || 'J').charAt(0) + (st.last || '').charAt(0)).toUpperCase(), fullName: (st.first || 'You') + ' ' + (st.last ? st.last.charAt(0) + '.' : ''), majorShort: st.major.split(' (')[0],
+    nListed: String(mine.filter(function (w) { return !mgOf(w.id).sold; }).length), nSold: String(8 + mine.filter(function (w) { return mgOf(w.id).sold && w.id !== 'plant'; }).length), earned: '$' + (212 + (st.leo === 'booked' ? 22 : 0)),
+    stTabs: ([['Listings', 'listings'], ['Sold', 'sold'], ['Lent', 'lent']] as [string, State['stTab']][]).map(function (c) { return { label: c[0], on: tf(st.stTab === c[1]), pick: function () { set({ stTab: c[1] }); } }; }),
+    works: works, worksNone: works.length === 0, worksNoneText: st.stTab === 'lent' ? 'Nothing lent out. Lend a textbook from its listing; Loopy books the return meetup.' : 'Nothing here yet.',
+    shareLabel: st.shared ? 'Copied' : 'Share', share: function () { set({ shared: true }); a.say('Link copied: studioloop.app/' + (st.first || 'me').toLowerCase()); },
     toSettings: function () { set({ screen: 'settings', sheet: '' }); },
+    startPost: function () { set({ screen: 'post1', photos: 0, ptype: 'diy', ds: 'populated' }); },
+    photoSlots: [0, 1, 2].map(function (n) { const has = st.photos > n; return { add: function () { if (!has) { set({ photos: Math.min(3, st.photos + 1) }); } }, empty: !has, label: has ? 'Photo ' + (n + 1) : (n === st.photos ? 'Add photo' : ''), aria: has ? 'Photo ' + (n + 1) + ' added' : 'Add photo ' + (n + 1), style: has ? 'border:none;background-color:' + dType.tile + ';background-image:' + ICON[dType.ic] + ';background-repeat:no-repeat;background-position:center 40%;background-size:40px;justify-content:flex-end;padding-bottom:8px;color:#1D1D1F' : '' }; }),
+    photoCount: st.photos === 0 ? 'Add at least 1 photo. 3 gives Loopy the best draft.' : st.photos + ' of 3 photos added',
+    ptypes: ([['DIY Product', 'diy'], ['Used item', 'used'], ['Textbook', 'book']] as [string, Kind][]).map(function (t) { return { label: t[0], on: tf(st.ptype === t[1]), pick: function () { set({ ptype: t[1] }); } }; }),
+    noPhotos: st.photos === 0, draft: function () { set({ screen: 'post2', dstep: 0 }); a.runDraft(); },
+    draftSteps: ['Reading your photos', 'Checking photos online (Safety)', 'Pricing from similar CUNY sales', 'Writing title and description'].map(function (t, n) { const dn = st.dstep > n, run = st.dstep === n; return { text: t, bg: dn ? C.OK : (run ? C.ACC : C.S2), fg: dn || run ? 'var(--on-accent)' : C.MUT, mark: dn ? '✓' : (run ? '…' : String(n + 1)) }; }),
+    backPhotos: function () { set({ screen: 'post1', ds: 'populated', photos: Math.max(1, st.photos - 1) }); },
+    photoFlag: photoFlag, noPhotoFlag: !photoFlag, banned: !!bannedHit, bannedWord: bannedHit ? bannedHit[0] : '', clean: !photoFlag && !bannedHit,
+    dTitle: st.dTitle, setTitle: function (e: ValEvent) { const v = e.target.value; set({ dTitle: v }); if (BANNED.test(v)) { a.mark('safety'); } },
+    dDesc: st.dDesc, setDesc: function (e: ValEvent) { set({ dDesc: e.target.value }); },
+    dKind: KL[st.ptype], dKindBg: KB[st.ptype], dCat: dType.cat, dRange: '$' + dType.lo + '–$' + dType.hi, dWhy: dType.why,
+    dPrice: String(st.dPrice), priceDown: function () { set({ dPrice: Math.max(dType.lo, st.dPrice - 1) }); }, priceUp: function () { set({ dPrice: Math.min(dType.hi, st.dPrice + 1) }); },
+    publish: function () { if (bannedHit) { return; } const id = 'p' + (st.posted.length + 1); const m = Object.assign({}, st.mg); m[id] = { price: st.dPrice, mto: st.ptype === 'diy', paused: false, sold: false }; const listing = publishListing({ id: id, k: st.ptype, t: st.dTitle, cat: dType.cat, p: st.dPrice, tile: dType.tile, ic: dType.ic }); set({ posted: [listing].concat(st.posted), mg: m, lastTitle: st.dTitle, screen: 'posted' }); a.mark('post'); },
+    lastTitle: st.lastTitle,
+    mg: { title: mw.t, tile: mw.tile, icon: ICON[mw.ic], kind: KL[mw.k], kindBg: KB[mw.k], views: String(mw.views), saves: String(mw.saves), deals: String(mw.deals), price: String(mm.price), mto: tf(mm.mto), paused: tf(mm.paused), status: mm.sold ? 'Sold' : (mm.paused ? 'Paused' : 'Live'), cls: mm.sold ? 'p-info' : (mm.paused ? 'p-wait' : 'p-ok') },
+    mgDown: function () { a.patchMg({ price: Math.max(5, mm.price - 1) }); }, mgUp: function () { a.patchMg({ price: mm.price + 1 }); },
+    mgMto: function () { a.patchMg({ mto: !mm.mto }); }, mgPause: function () { a.patchMg({ paused: !mm.paused }); },
+    mgSave: function () { set({ screen: 'studio' }); a.say(mm.paused ? 'Saved. The listing is hidden from Discover.' : 'Saved. Buyers see the new details now.'); },
+    mgSold: function () { a.patchMg({ sold: true }); set({ screen: 'studio', stTab: 'sold' }); a.say('Marked as sold. Nice!'); },
     editFree: function () { set({ screen: 'free', freeMode: 'edit', sheet: '' }); },
+    blockedText: st.blocked ? st.blocked + ' blocked · ' + (st.reported ? '1 report sent' : 'no reports') : (st.reported ? '1 report sent' : 'No one blocked'),
+    signOut: function () { a.clearTimers(); const f = initialState(); f.screen = 'login'; f.done = st.done; set(f); },
     // tab bar
     showTabs: st.signed && tabScreens[sc] === 1,
     tabFeed: mkTab('feed'), tabLoopy: mkTab('loopy'), tabStudio: mkTab('studio'),
-    shPhoto: st.sheet === 'photo',
+    // profile photo sheet
+    shPhoto: st.sheet === 'photo', openPhoto: function () { set({ sheet: 'photo', photoErr: '' }); },
+    hasPhoto: !!st.photo, avatarImg: st.photo ? "url('" + st.photo + "')" : 'none', avatarText: st.photo ? '' : ((st.first || 'J').charAt(0) + (st.last || '').charAt(0)).toUpperCase(),
+    avatarAria: st.photo ? 'Change profile photo' : 'Add a profile photo', photoStatus: st.photo ? 'Visible to CUNY students' : 'No photo yet · add one',
+    photoErrOn: !!st.photoErr, photoErr: st.photoErr,
+    pickPhoto: function (e: FileEvent) {
+      const fl = e.target.files && e.target.files[0]; if (!fl) { return; }
+      if (!/^image\//.test(fl.type)) { set({ photoErr: 'That file isn’t an image. Pick a JPG or PNG.' }); return; }
+      if (fl.size > 5 * 1024 * 1024) { set({ photoErr: 'That photo is over 5 MB. Pick a smaller one.' }); return; }
+      const rd = new FileReader(); rd.onload = function () { set({ photo: String(rd.result), sheet: '', photoErr: '' }); a.say('Profile photo updated.'); }; rd.readAsDataURL(fl);
+    },
+    samplePhoto: function () { set({ photo: SAMPLE_PHOTO, sheet: '', photoErr: '' }); a.say('Profile photo updated.'); },
+    removePhoto: function () { set({ photo: '', sheet: '' }); a.say('Photo removed. Your initials show instead.'); },
     // toast
     toastOn: !!st.toast, toast: st.toast, toastPos: st.signed && tabScreens[sc] === 1 ? '' : 'bottom:auto;top:52px',
     notifs: [notifRow('deals', 'Deal updates', 'Replies, offers, meetup reminders'), notifRow('books', 'Textbook alerts', 'When a copy for your courses is posted'), notifRow('makers', 'Makers you follow', 'New pieces, weekly at most')].map(function (n) { return { t: n.t, s: n.s, on: tf(st.notif[n.k]), toggle: function () { const o = Object.assign({}, st.notif); o[n.k] = !o[n.k]; set({ notif: o }); } }; }),

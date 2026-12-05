@@ -23,7 +23,7 @@ export function sendOffer(deal: Deal): Deal {
   return deal;
 }
 
-// Wired in slice 4 (post flow). Returns the listing as the server would store it.
+// Called by publish (slice 4, post flow). Returns the listing as the server would store it.
 export function publishListing(listing: Posted): Posted {
   return listing;
 }
