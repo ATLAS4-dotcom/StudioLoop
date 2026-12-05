@@ -2,7 +2,7 @@
 // never again after it was closed, and Settings can always open it.
 
 import { describe, expect, it } from 'vitest';
-import { closeDemoNote, demoNoteRequested, demoNoteSeen, openDemoNote, rememberDemoNoteSeen, shouldShowDemoNote, subscribeDemoNote } from './demoNote';
+import { closeDemoNote, demoNoteItems, demoNoteRequested, demoNoteSeen, openDemoNote, rememberDemoNoteSeen, shouldShowDemoNote, subscribeDemoNote } from './demoNote';
 
 // A Map-backed stand-in for localStorage.
 function memoryStorage() {
@@ -60,5 +60,24 @@ describe('Settings → About this demo', () => {
     expect(demoNoteRequested()).toBe(false);
     expect(calls).toBe(2);
     off();
+  });
+});
+
+describe('demoNoteItems (real-only mode)', () => {
+  it('with the demo sellers on, lists the sample students, Leo’s and Maya’s messages, as before', () => {
+    const items = demoNoteItems(true);
+    expect(items.some((t) => t.includes('Leo’s and Maya’s messages'))).toBe(true);
+    expect(items.some((t) => t.startsWith('The sample students on Discover'))).toBe(true);
+    expect(items).toContain('The “photos found online” check.');
+  });
+
+  it('with them off, names no sample person and says what a real student will meet instead', () => {
+    const items = demoNoteItems(false);
+    for (const word of ['Leo', 'Maya', 'sample students', 'found online', 'Custom orders']) {
+      expect(items.join(' ')).not.toContain(word);
+    }
+    expect(items).toContain('Seller replies: sellers can’t answer offers in the app yet, so your offer waits for them.');
+    expect(items).toContain('Meetup times in the buy sheet: they don’t use the seller’s real free hours yet.');
+    expect(items).toContain('Questions to sellers, reports and blocks: nobody receives them yet.');
   });
 });
