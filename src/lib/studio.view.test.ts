@@ -155,7 +155,8 @@ describe('refreshing without a reload (v0.4.1)', () => {
     sbCtx.client = { ...(db.client as object), storage: fakeStorage().storage };
     db.tables.profiles = [{ id: 'me', user_id: 'u1', is_demo: false, display_name: 'Sam L.' }, { id: 'ana', is_demo: false, display_name: 'Ana P.' }];
     db.tables.messages = [];
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 'db1', in_review: false }))));
+    // A fresh Response per call: Studio's load also asks /api/portfolio (v0.5), and a body reads only once.
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(JSON.stringify({ id: 'db1', in_review: false }))));
     const { v, api, set } = await app(true);
     // Publish "Desk lamp" at $24, as the review screen's Publish does.
     const posted = { id: 'p1', k: 'used' as const, t: 'Desk lamp', cat: 'Dorm', p: 24, tile: '#F1F1F4', ic: 'bag' as const };

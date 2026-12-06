@@ -93,7 +93,7 @@ export function makeActions(store: Pick<Store, 'get' | 'set' | 'later' | 'clearT
           // Back to the review screen, the buy sheet or the Ask sheet, as it was, and finish it.
           set(Object.assign({}, saved || {}, proved ? { college: proved } : {}, { screen: held.screen, sheet: held.sheet, signed: true }));
           const v = view(get(), self);
-          if (held.kind === 'publish') { v.publish(); } else if (held.kind === 'question') { v.sendAsk(); } else { v.sendBuy(); }
+          if (held.kind === 'publish') { v.publish(); } else if (held.kind === 'question') { v.sendAsk(); } else if (held.kind === 'share') { v.share(); } else { v.sendBuy(); }
           return;
         }
         if (!saved) { set({ screen: 'about' }); return; }
@@ -102,10 +102,10 @@ export function makeActions(store: Pick<Store, 'get' | 'set' | 'later' | 'clearT
       });
     });
   };
-  // Publishing, offering and asking a seller need a verified CUNY email (the server checks it too). An
-  // anonymous session goes to Create first; State keeps the draft, offer or question, and checkCode
-  // finishes the action.
-  const requireEmail = (kind: 'publish' | 'offer' | 'question') => {
+  // Publishing, offering, asking a seller and sharing your Studio need a verified CUNY email (the server
+  // checks it too). An anonymous session goes to Create first; State keeps the draft, offer or question,
+  // and checkCode finishes the action.
+  const requireEmail = (kind: 'publish' | 'offer' | 'question' | 'share') => {
     const st = get();
     holdUntilVerified(kind, st.screen, st.sheet);
     set({ screen: 'create', sheet: '', emailErr: false, code: '', codeErr: false, codeOk: false, resent: false });

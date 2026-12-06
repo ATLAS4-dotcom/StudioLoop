@@ -15,6 +15,7 @@ export function Settings({ v }: { v: View }) {
         <div className="li" style={{ cursor: 'default', flexDirection: 'column', alignItems: 'stretch' }}><b>Interests</b><div className="chips" style={{ flexWrap: 'wrap' }}>{v.interestChips.map((c, i) => (<button type="button" className="chip" aria-pressed={c.on === 'true'} onClick={c.pick} key={i}>{c.label}</button>))}</div></div>
         <div className="li" style={{ cursor: 'default', flexDirection: 'column', alignItems: 'stretch', gap: 0 }}>{v.notifs.map((n, i) => (<div className="between" style={{ minHeight: 64, gap: 16 }} key={i}><span style={{ display: 'flex', flexDirection: 'column' }}><b style={{ fontWeight: 600 }}>{n.t}</b><span className="meta">{n.s}</span></span><Switch on={n.on} label={n.t} onClick={n.toggle} /></div>))}</div>
         <div className="li" style={{ cursor: 'default' }}><div style={{ flex: 1 }}><b>Safety &amp; blocked users</b><div className="meta">{v.blockedText}</div></div></div>
+        {v.portfolioOn && (<button type="button" className="li" onClick={v.stopSharing}><div style={{ flex: 1 }}><b>Stop sharing my Studio</b></div></button>)}
         <button type="button" className="li" onClick={v.openDemo}><div style={{ flex: 1 }}><b>About this demo</b></div><span className="meta">›</span></button>
       </div>
       <button type="button" className="ghost" style={{ minHeight: 52, color: 'var(--danger)', fontSize: 16 }} onClick={v.signOut}>Sign out</button>

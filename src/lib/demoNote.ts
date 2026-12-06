@@ -94,7 +94,7 @@ const SIMULATED_WITH_DEMO = [
   'Reports and blocks: nobody receives them yet.',
   'The “photos found online” check.',
   'Bookstore prices and library reserves.',
-  'Share links, notifications and “Loopy is watching” alerts.',
+  'Notifications and “Loopy is watching” alerts.',
   'Your profile photo: it stays on this device.',
   'Views and saves on your listings: nothing counts them yet, so they show 0.',
   'Safety review: no moderator approves held listings yet, so they stay in review.',
@@ -103,12 +103,12 @@ const SIMULATED_WITH_DEMO = [
 // Real-only mode: no sample students, no simulated replies, no photos-online claim, and no bookstore or
 // library line (those unverified prices are demo data and no longer show). Since B2 sellers answer
 // offers in Loopy and meetup times come from both students' free hours, so neither is listed; since
-// v0.5 the seller enters the buyer's real handoff code and questions reach real sellers, so neither
-// is listed either.
+// v0.5 the seller enters the buyer's real handoff code, questions reach real sellers and Share copies
+// a real portfolio link, so none of those is listed either.
 const SIMULATED_REAL_ONLY = [
   SIMULATED_WITH_DEMO[0],
   'Reports and blocks: nobody receives them yet.',
-  'Share links, notifications and “Loopy is watching” alerts.',
+  'Notifications and “Loopy is watching” alerts.',
   'Your profile photo: it stays on this device.',
   'Views and saves on your listings: nothing counts them yet, so they show 0.',
   'Safety review: no moderator approves held listings yet, so they stay in review.',
