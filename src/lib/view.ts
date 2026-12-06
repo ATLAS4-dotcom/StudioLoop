@@ -19,6 +19,7 @@ import { simKeepOffer, simLeoAccepts, simOfferReply } from './sim';
 import { canCancel, closedLine, closedStatus, defaultPick, sellerDraft, sellerStatus, suggestCounter, validCounter, type SellerPick } from './algo/dealFlow';
 import type { SellerDeal } from './api';
 import type { Actions } from './actions';
+import { isErrorToast } from './toasts';
 import type { Deal, DealStage, Mg, Screen, State } from './state';
 
 // Maya L., the one demo maker with a Studio screen and a Follow button. With a backend, st.following
@@ -420,7 +421,7 @@ export function view(st: State, a: Actions) {
     samplePhoto: function () { set({ photo: SAMPLE_PHOTO, sheet: '', photoErr: '' }); a.say('Profile photo updated.'); },
     removePhoto: function () { set({ photo: '', sheet: '' }); a.say('Photo removed. Your initials show instead.'); },
     // toast
-    toastOn: !!st.toast, toast: st.toast, toastPos: st.signed && tabScreens[sc] === 1 ? '' : 'bottom:auto;top:52px',
+    toastOn: !!st.toast, toast: st.toast, toastError: isErrorToast(st.toast || ''), toastPos: st.signed && tabScreens[sc] === 1 ? '' : 'bottom:auto;top:52px',
     notifs: [notifRow('deals', 'Deal updates', 'Replies, offers, meetup reminders'), notifRow('books', 'Textbook alerts', 'When a copy for your courses is posted'), notifRow('makers', 'Makers you follow', 'New pieces, weekly at most')].map(function (n) { return { t: n.t, s: n.s, on: tf(st.notif[n.k]), toggle: function () { const o = Object.assign({}, st.notif); o[n.k] = !o[n.k]; set({ notif: o }); } }; }),
   };
 }
