@@ -8,7 +8,7 @@
 // Slice 4: studio (studio, post flow, posted, manage, settings, sign out) and the profile photo sheet.
 
 import { BANNED, DAYS, DEMO_CODE, HOURS, ICON, INTERESTS, KB, KL, LADDER, LOGIN_RE, MAJORS, SAMPLE_PHOTO, SCHOOLS, SPOTS, WHY, type IconKey, type Item, type Kind } from './mock';
-import { codeFrom, demoSellersOn, fallbackListing, followedMakers, getDealMessages, getDealsStatus, getSellerDeal, getSellerDeals, getSlots, handoffSending, refreshDeals, sendHandoffCode, listingsFailed, loadMessages, sellerReply, cancelDeal, retryDeals, retryListings, getDraft, getListings, getStudio, hasPostPhoto, hasVerifiedEmail, heldUntilVerified, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, NO_PHOTO_TOAST, shownLoopyDraft, savedListingId, savedStatus, photoFor, postPhotoUrl, publishListing, removePostPhoto, retryStudio, saveFollow, sendOffer, studioMg } from './api';
+import { codeFrom, demoSellersOn, fallbackListing, followedMakers, getDealMessages, getDealsStatus, getSellerDeal, getSellerDeals, getSlots, askSeller, getQuestion, getQuestionMessages, getQuestions, questionSending, sendQuestionMessage, handoffSending, refreshDeals, sendHandoffCode, listingsFailed, loadMessages, sellerReply, cancelDeal, retryDeals, retryListings, getDraft, getListings, getStudio, hasPostPhoto, hasVerifiedEmail, heldUntilVerified, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, NO_PHOTO_TOAST, shownLoopyDraft, savedListingId, savedStatus, photoFor, postPhotoUrl, publishListing, removePostPhoto, retryStudio, saveFollow, sendOffer, studioMg } from './api';
 import { demoSellers } from './algo/seed';
 import { collegeProvedBy } from './algo/cunyEmail';
 import { backendConfigured } from './supabase/configured';
@@ -45,6 +45,8 @@ type DealView = {
   closed?: string; booked?: string; canCancel?: boolean;
   // v0.5: the seller enters the buyer's handoff code after the meetup is booked; then one line until the rating.
   handoff?: boolean; handoffErr?: string; handoffLocked?: boolean; handoffDis?: boolean; handoffDone?: string;
+  // v0.5: a question thread (st.item = 'q:' + id): both sides write in the sticky card.
+  thread?: boolean;
 };
 
 // One of your works in Studio (BASE or a post), as built in renderVals().
@@ -136,6 +138,13 @@ export function view(st: State, a: Actions) {
     if (sd.deal.stage !== 'sent' || !sd.listing) { return; }
     okList.push({ title: firstName(sd.buyerName) + ' offered $' + sd.deal.offer + ' for your ' + inSentence(shortTitle(sd.listing.t)), body: 'Suggested: “' + replyDraft(sd) + '”', btn: 'Review reply', go: function () { openSellerDeal(sd as SellerDeal); } });
   });
+  // v0.5: a question about one of your listings waits for your reply, after the offers.
+  const myQuestions = getQuestions();
+  const openQuestion = function (q: { id: string }) { set({ item: 'q:' + q.id, screen: 'deal', qMsg: '' }); };
+  myQuestions.forEach(function (q) {
+    if (q.role !== 'seller' || q.answered || !q.listing) { return; }
+    okList.push({ title: firstName(q.otherName) + ' asked about your ' + inSentence(shortTitle(q.listing.t)), body: '“' + q.lastAsked + '”', btn: 'Reply', go: function () { openQuestion(q); } });
+  });
   if (demoOn && st.leo === 'offer') { okList.push({ title: 'Leo offered $20 for your bucket hat', body: 'Suggested: “Yes, navy works! I can do $22 since navy yarn costs more.”', btn: 'Review reply', go: function () { set({ screen: 'deal', item: 'leo' }); } }); }
   if (demoOn && st.kim === 'request') { okList.push({ title: 'Maya sent a quote for your custom pair', body: '$' + Math.min(st.cBudget, 19) + ', ready ' + st.cBy + '. Accept to book a meetup.', btn: 'Review quote', go: function () { set({ screen: 'deal', item: 'kim' }); } }); }
   const ok = okList[0];
@@ -153,6 +162,13 @@ export function view(st: State, a: Actions) {
     const stt = sellerStatus(d.stage, d.ended, d.rating);
     rows.push({ title: shortTitle(x.t) + ' · ' + (d.stage === 'sent' ? '$' + d.offer + ' offer' : '$' + (d.price || d.counter || d.offer)), who: sd.buyerName + ' · you’re selling', tile: x.tile, icon: ICON[x.ic], status: stt[0], cls: stt[1], open: function () { openSellerDeal(sd); } });
   });
+  // v0.5: your question threads, as askers and as sellers, newest activity first.
+  myQuestions.forEach(function (q) {
+    const x = q.listing;
+    if (!x) { return; }
+    const asked = q.role === 'asker';
+    rows.push({ title: shortTitle(x.t) + ' · question', who: asked ? x.seller + ' · you asked' : q.otherName + ' · asked you', tile: x.tile, icon: ICON[x.ic], status: q.answered ? 'Answered' : (asked ? 'Asked' : 'Question'), cls: q.answered ? 'p-ok' : 'p-wait', open: function () { openQuestion(q); } });
+  });
   if (demoOn && st.kim !== 'none') { rows.push({ title: 'Custom silver earrings', who: 'Maya L. · custom order', tile: '#EADCF2', icon: ICON.gem, status: st.kim === 'request' ? 'Quote' : 'Booked', cls: st.kim === 'request' ? 'p-info' : 'p-ok', open: function () { set({ item: 'kim', screen: 'deal' }); } }); }
   if (demoOn) { rows.push({ title: 'Bucket hat · ' + (st.leo === 'offer' ? '$20 offer' : '$22'), who: 'Leo T. · you’re selling', tile: '#E0EAD8', icon: ICON.hat, status: st.leo === 'offer' ? 'Offer' : (st.leo === 'replied' ? 'Replied' : 'Meetup'), cls: st.leo === 'offer' ? 'p-wait' : 'p-ok', open: function () { set({ item: 'leo', screen: 'deal' }); } });
   rows.push({ title: 'Lab goggles · $6', who: 'Nia B. · you bought · Nov 20', tile: '#E8E4F4', icon: ICON.plant, status: 'Done ★5', cls: 'p-ok', open: function () { a.say('Closed Nov 20. You rated Nia 5 stars.'); } }); }
@@ -165,8 +181,15 @@ export function view(st: State, a: Actions) {
   // current deal view
   let dl: DealView = { msgs: [] };
   const sd = getSellerDeal(st.item);
+  const qt = st.item.indexOf('q:') === 0 ? getQuestion(st.item.slice(2)) : undefined;
   if (sc === 'deal') {
-    if (sd && sd.listing) {
+    if (qt && qt.listing) {
+      // v0.5: a question thread. The other side is the asker (you sell) or the seller (you asked).
+      const x = qt.listing, asked = qt.role === 'asker', other = asked ? firstName(x.seller) : firstName(qt.otherName);
+      dl = { head: (asked ? x.seller : qt.otherName) + ' · ' + shortTitle(x.t), sub: 'Question · listed $' + x.price, tile: x.tile, icon: ICON[x.ic], seller: other,
+        status: qt.answered ? 'Answered' : (asked ? 'Asked' : 'Question'), cls: qt.answered ? 'p-ok' : 'p-wait',
+        msgs: getQuestionMessages(qt.id).map(function (m) { return { cls: m.mine ? 'me' : 'them', text: m.body, note: false }; }), thread: true };
+    } else if (sd && sd.listing) {
       // B2: a real offer on your listing. Loopy drafts Accept, Counter or Decline; you can edit the
       // message and the counter; nothing is sent until Approve & send, and Safety checks it first.
       const x = sd.listing, d = sd.deal, buyer = firstName(sd.buyerName), sl = slotOf(d), said = getDealMessages(sd.id);
@@ -265,7 +288,7 @@ export function view(st: State, a: Actions) {
     code: st.code, setCode: function (e: ValEvent) { set({ code: String(e.target.value || '').replace(/\D/g, '').slice(0, 6), codeErr: false }); },
     codeBoxes: [0, 1, 2, 3, 4, 5].map(function (n) { const cur = !st.codeOk && n === Math.min(st.code.length, 5); return { d: st.code.charAt(n), bc: st.codeOk ? C.OK : (cur ? C.ACC : C.LINE), bw: cur || st.codeOk ? '2px' : '1px' }; }),
     demoCode: !real, fillCode: function () { set({ code: DEMO_CODE, codeErr: false }); }, codeErr: st.codeErr,
-    detourNote: heldUntilVerified() === 'publish' ? 'Verify your CUNY email to continue. Your draft is saved.' : heldUntilVerified() === 'offer' ? 'Verify your CUNY email to continue. Your offer is saved.' : '',
+    detourNote: heldUntilVerified() === 'publish' ? 'Verify your CUNY email to continue. Your draft is saved.' : heldUntilVerified() === 'offer' ? 'Verify your CUNY email to continue. Your offer is saved.' : heldUntilVerified() === 'question' ? 'Verify your CUNY email to continue. Your question is saved.' : '',
     resendLabel: st.resent ? '✓ New code sent' : 'Resend code (in 1 min)', resend: function () { if (real) { a.resendCode(); return; } set({ resent: true }); },
     vsteps: [vs(emailOk, 'CUNY Login email (login.cuny.edu)'), vs(true, 'Not a throwaway account'), vs(st.codeOk, 'You own this inbox', true), vs(st.codeOk && collegeOk, 'Enrolled at ' + cs[0] + ' (CUNY check)', true)],
     verifyDis: st.code.length !== 6 || st.codeOk,
@@ -328,7 +351,16 @@ export function view(st: State, a: Actions) {
     qChips: QS.map(function (t, n) { return { label: t, on: tf(st.askQ === n), pick: function () { set({ askQ: n, askMsg: '' }); } }; }),
     askMsg: st.askMsg || ('Hi ' + buyItem.seller.split(' ')[0] + ', ' + ASK[QS[st.askQ]]),
     setAskMsg: function (e: ValEvent) { set({ askMsg: e.target.value }); },
-    sendAsk: function () { set({ sheet: '' }); a.say('Question sent to ' + buyItem.seller.split(' ')[0] + '. Loopy will show the reply in Loopy.'); },
+    sendAsk: function () {
+      const seller = buyItem.seller.split(' ')[0], sent = 'Question sent to ' + seller + '. Loopy will show the reply in Loopy.';
+      // The pure demo, and a sample student's listing (nobody would read it), keep the prototype's toast.
+      if (!real || isSampleListing(buyItem.id)) { set({ sheet: '' }); a.say(sent); return; }
+      if (!hasVerifiedEmail()) { a.requireEmail('question'); return; }
+      const msg = st.askMsg || ('Hi ' + seller + ', ' + ASK[QS[st.askQ]]);
+      set({ sheet: '' });
+      // v0.5: the toast says "sent" only once the server has stored it (askSeller shows the others).
+      void askSeller(buyItem.id, msg).then(function (r) { if (r === 'sent' || r === 'sample') { a.say(sent); } });
+    },
     cWhat: st.cWhat, setCWhat: function (e: ValEvent) { set({ cWhat: e.target.value }); }, cBudget: String(st.cBudget), cDown: function () { set({ cBudget: Math.max(10, st.cBudget - 1) }); }, cUp: function () { set({ cBudget: Math.min(40, st.cBudget + 1) }); },
     cBy: st.cBy, setCBy: function (e: ValEvent) { set({ cBy: e.target.value }); }, byOpts: ['Thu, Dec 10', 'Fri, Dec 11', 'Mon, Dec 14'].map(function (v) { return { v: v, sel: v === st.cBy }; }),
     sendCustom: function () { set({ sheet: '', kim: 'request', screen: 'loopy', ds: 'populated' }); a.say('Request sent to Maya. Loopy helped her quote.'); },
@@ -339,7 +371,15 @@ export function view(st: State, a: Actions) {
     lPop: !lLoad && !lErr && !lEmpty, lEmpty: lEmpty, lLoad: lLoad, lErr: lErr,
     hasOk: !!ok, okTitle: ok ? ok.title : '', okBody: ok ? ok.body : '', okBtn: ok ? ok.btn : '', okGo: ok ? ok.go : function () {}, okMore: okList.length > 1 ? '+' + (okList.length - 1) + ' more' : 'now',
     dealRows: rows, hasWatch: st.watching.length > 0, watchRows: st.watching,
-    dl: dl, dealPad: dl.counter || dl.accepted || dl.sellerDraft || dl.handoff ? '16px' : '120px',
+    dl: dl, dealPad: dl.counter || dl.accepted || dl.sellerDraft || dl.handoff || dl.thread ? '16px' : '120px',
+    qMsg: st.qMsg, setQMsg: function (e: ValEvent) { set({ qMsg: e.target.value }); },
+    qSendDis: !qt || st.qMsg.trim() === '' || questionSending(qt.id),
+    sendQMsg: function () {
+      if (!qt || st.qMsg.trim() === '') { return; }
+      const to = dl.seller as string;
+      set({ qMsg: '' });
+      void sendQuestionMessage(qt.id, st.qMsg.trim()).then(function (r) { if (r === 'sent') { a.say('Sent to ' + to + '.'); } });
+    },
     hCode: st.hCode, setHCode: function (e: ValEvent) { set({ hCode: String(e.target.value || '').replace(/\D/g, '').slice(0, 4) }); },
     // Verify's code boxes (codeBoxes), 4 of them: the next box to fill is outlined in the accent colour.
     handoffBoxes: [0, 1, 2, 3].map(function (n) { const cur = n === Math.min(st.hCode.length, 3) && st.hCode.length < 4; return { d: st.hCode.charAt(n), bc: cur ? C.ACC : C.LINE, bw: cur ? '2px' : '1px' }; }),

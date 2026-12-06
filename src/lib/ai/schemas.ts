@@ -102,6 +102,18 @@ export const DealActionRequest = z.object({
   .refine((r) => r.action !== 'handoff' || r.code !== undefined, { message: 'handoff needs a code', path: ['code'] });
 export type DealActionRequest = z.infer<typeof DealActionRequest>;
 
+// ---------- A question to a seller, or a message in its thread (v0.5: /api/questions) ----------
+
+export const QuestionRequest = z.object({
+  // A new question on this listing (it joins your earlier thread on the same listing, if any)…
+  listing_id: z.string().min(1).max(64).optional(),
+  // …or one more message in a thread you take part in.
+  question_id: z.uuid().optional(),
+  // Safety checks it before the other side can read it.
+  message: z.string().trim().min(1).max(1000),
+}).refine((r) => (r.listing_id === undefined) !== (r.question_id === undefined), { message: 'a listing or a thread, not both', path: ['listing_id'] });
+export type QuestionRequest = z.infer<typeof QuestionRequest>;
+
 // ---------- Publishing a listing (Safety runs on the server first) ----------
 
 export const ICONS = ['book', 'gem', 'bag', 'calc', 'hat', 'plant', 'fridge', 'lib', 'store', 'lamp'] as const;

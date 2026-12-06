@@ -294,6 +294,28 @@ describe('verified email first: publishing and offering (T5)', () => {
     expect(v().detourNote).toBe('');
   });
 
+  it('Approve & send on the Ask sheet waits for Verify too, then sends the same question (v0.5)', async () => {
+    user = { id: 'anon-4', is_anonymous: true };
+    // A real student's listing (before Discover loads, the prototype's own items count as samples).
+    const { v, get, set, flush, runTimers } = await app({ signed: true, screen: 'item', item: 'lamp-x', sheet: 'ask', askQ: 1, askMsg: 'Hi, is it still available?' });
+    v().sendAsk();
+    expect(get()).toMatchObject({ screen: 'create', sheet: '', askQ: 1 });
+    expect(v().detourNote).toBe('Verify your CUNY email to continue. Your question is saved.');
+    expect(vi.mocked(fetch).mock.calls.some((c) => c[0] === '/api/questions')).toBe(false);
+    set({ email: 'ana.perez@login.cuny.edu' });
+    v().createNext();
+    set({ code: '123456' });
+    v().verify();
+    await vi.waitFor(() => expect(get().codeOk).toBe(true));
+    await flush();
+    runTimers(700);
+    await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls.some((c) => c[0] === '/api/questions')).toBe(true));
+    const sent = vi.mocked(fetch).mock.calls.find((c) => c[0] === '/api/questions')!;
+    // The same question as before the detour (this harness loads no listings, so the id is the blank stand-in's).
+    expect(JSON.parse(String((sent[1] as RequestInit).body))).toMatchObject({ message: 'Hi, is it still available?' });
+    expect(v().detourNote).toBe('');
+  });
+
   it('a wrong code keeps the action waiting; a verified session publishes at once', async () => {
     user = { id: 'anon-3', is_anonymous: true };
     const first = await app(review);

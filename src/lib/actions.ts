@@ -90,10 +90,10 @@ export function makeActions(store: Pick<Store, 'get' | 'set' | 'later' | 'clearT
       later(700, function () {
         if (get().screen !== 'verify') return;
         if (held) {
-          // Back to the review screen or the buy sheet, with the draft or offer as it was, and finish it.
+          // Back to the review screen, the buy sheet or the Ask sheet, as it was, and finish it.
           set(Object.assign({}, saved || {}, proved ? { college: proved } : {}, { screen: held.screen, sheet: held.sheet, signed: true }));
           const v = view(get(), self);
-          if (held.kind === 'publish') { v.publish(); } else { v.sendBuy(); }
+          if (held.kind === 'publish') { v.publish(); } else if (held.kind === 'question') { v.sendAsk(); } else { v.sendBuy(); }
           return;
         }
         if (!saved) { set({ screen: 'about' }); return; }
@@ -102,9 +102,10 @@ export function makeActions(store: Pick<Store, 'get' | 'set' | 'later' | 'clearT
       });
     });
   };
-  // Publishing and offering need a verified CUNY email (the server checks it too). An anonymous
-  // session goes to Create first; State keeps the draft or offer, and checkCode finishes the action.
-  const requireEmail = (kind: 'publish' | 'offer') => {
+  // Publishing, offering and asking a seller need a verified CUNY email (the server checks it too). An
+  // anonymous session goes to Create first; State keeps the draft, offer or question, and checkCode
+  // finishes the action.
+  const requireEmail = (kind: 'publish' | 'offer' | 'question') => {
     const st = get();
     holdUntilVerified(kind, st.screen, st.sheet);
     set({ screen: 'create', sheet: '', emailErr: false, code: '', codeErr: false, codeOk: false, resent: false });
