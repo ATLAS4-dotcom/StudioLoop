@@ -83,7 +83,8 @@ describe.skipIf(!LIVE)('live: two students complete a real deal', () => {
     for (const uid of uids) await admin.auth.admin.deleteUser(uid);
   });
 
-  it('full deal: offer with a real slot → counter → accept → confirm → rate; the listing is sold', async () => {
+  // About 15 round trips to the dev project (more since the handoff step), so close to vitest's 5 s default.
+  it('full deal: offer with a real slot → counter → accept → confirm → rate; the listing is sold', { timeout: 20_000 }, async () => {
     const book = await samSells();
     const sent = await offer(ana, book);
     expect(sent.status).toBe(200);

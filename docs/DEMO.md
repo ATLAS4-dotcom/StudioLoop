@@ -100,7 +100,7 @@ Things on screen **not to read aloud or claim**, because v0.4.1 doesn't do them 
 | **No bookstore or library prices.** With the demo sellers off, Loopy uses real StudioLoop data only: other students' copies and past StudioLoop sales. | "We only show prices we can stand behind: real StudioLoop listings and sales." |
 | **Payment happens in person.** Cash or Zelle at the meetup; nothing is paid in the app. | "StudioLoop sets up the meetup on campus; they pay in person." |
 | **The fair range is Claude's estimate until there are three comparable listings.** | "As the market grows, the range comes from real listings." |
-| **No moderator yet.** A listing Safety holds stays in review. | "Held listings wait for a moderator screen, which is next." |
+| **No moderator screen.** A listing Safety holds waits until an admin approves or removes it with `npm run moderate`; the seller isn't told. | "A person decides on every listing Safety isn't sure about." |
 
 "About this demo" (Studio → Settings → About this demo) lists everything still simulated; with the switch off it shows the real-only list.
 
@@ -192,7 +192,7 @@ These are in the prototype or on screen but aren't real in v0.4.1, so the demo n
 - **Notifications**, "Loopy is watching" alerts, meetup reminders.
 - **Rescheduling** ("Can’t make it? Ask Loopy to reschedule" changes only the label).
 - **Views and saves** on listings (always 0).
-- **Moderator approval** of held listings.
+- **A moderator screen.** Held listings are approved or removed with `npm run moderate` (an admin tool), and the seller isn't told the outcome.
 - **The seller rating the buyer.** Only buyers rate, as in the prototype.
 
 ## Appendix: every claim and the code behind it
@@ -242,6 +242,7 @@ Functions are named rather than line numbers, so this stays true as the files ch
 | The handoff code: only the buyer reads it, the seller enters it (5 tries), no rating before it | `public.deal_codes`, `deal_step('handoff')` and `private.deal_guard()` in `supabase/migrations/20261209000000_handoff_code.sql`; `sendHandoffCode` in `src/lib/api.ts`; `test/live/dealFlow.test.ts` |
 | Questions reach the seller after Safety; held ones only their sender sees; seller replies in Loopy | `public.questions`, `public.question_messages` in `supabase/migrations/20261210000000_questions.sql`; `postQuestion` in `src/server/questions.ts`; `askSeller`, `sendQuestionMessage` in `src/lib/api.ts`; `test/live/questions.test.ts` |
 | Share copies a real link to a public, read-only portfolio page; Stop sharing turns it off | `portfolio_slug` in `supabase/migrations/20261211000000_portfolio_link.sql`; `portfolioLink`, `loadPortfolio` in `src/server/portfolio.ts`; `src/app/m/[slug]/page.tsx`; `test/live/portfolio.test.ts` |
+| A held listing is approved or removed by a person, with Safety's reason logged | `public.listing_reviews` in `supabase/migrations/20261212000000_listing_reviews.sql`; the log write in `src/server/listings.ts`; `scripts/moderate.mts`; `test/live/moderate.test.ts` |
 | "About this demo" opens once per account and lists the simulated parts | `src/app/AboutDemo.tsx`; `shouldShowDemoNote`, `demoNoteItems` in `src/lib/demoNote.ts` |
 | AI rate limits per account | `LIMITS` in `src/server/ai/guard.ts` |
 | Deadlines: draft 12 s, Loopy 20 s | `DEADLINE_MS` in `src/server/ai/guard.ts` |

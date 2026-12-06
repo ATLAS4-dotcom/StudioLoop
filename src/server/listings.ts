@@ -84,6 +84,15 @@ export async function publishListingFor({ sb, uid, aiOff }: Session, req: Listin
     return json({ error: 'unavailable' }, 503);
   }
 
+  // A held listing gets a row in the moderator's log (scripts/moderate.mts), with why Safety held it.
+  // The listing is already safe (held, out of Discover), so a failed log write only warns.
+  if (inReview) {
+    const logged = await adminSupabase().from('listing_reviews').insert({
+      listing_id: id, seller_id: me.data.id, title: req.title, verdict: v.verdict, category: v.category, source: v.source,
+    });
+    if (logged.error) console.warn('StudioLoop: could not log the review of listing ' + id + ' (' + logged.error.code + ').');
+  }
+
   const body: ListingResponse = { id, in_review: inReview, verdict: v.verdict, category: v.category, source: v.source };
   return json(body);
 }

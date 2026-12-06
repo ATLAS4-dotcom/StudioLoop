@@ -97,7 +97,7 @@ const SIMULATED_WITH_DEMO = [
   'Notifications and “Loopy is watching” alerts.',
   'Your profile photo: it stays on this device.',
   'Views and saves on your listings: nothing counts them yet, so they show 0.',
-  'Safety review: no moderator approves held listings yet, so they stay in review.',
+  'Safety review: a moderator approves or removes held listings by hand; the seller isn’t told.',
 ];
 
 // Real-only mode: no sample students, no simulated replies, no photos-online claim, and no bookstore or
@@ -111,7 +111,7 @@ const SIMULATED_REAL_ONLY = [
   'Notifications and “Loopy is watching” alerts.',
   'Your profile photo: it stays on this device.',
   'Views and saves on your listings: nothing counts them yet, so they show 0.',
-  'Safety review: no moderator approves held listings yet, so they stay in review.',
+  'Safety review: a moderator approves or removes held listings by hand; the seller isn’t told.',
 ];
 
 /**
