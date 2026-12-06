@@ -9,7 +9,7 @@ import type { Deal, DealStage, Mg, Posted, Slot, State } from './state';
 import type { DealAction, DealRequest, ListingRequest } from './ai/schemas';
 import { mgToListingRow, rowToDeal, rowToItem, withReputation, type DealRow, type ListingCardRow, type Reputation } from './algo/rows';
 import { stageOnRead, type DealEnded, type SellerPick } from './algo/dealFlow';
-import { averageRating, dealCounts, rowToStudioWork, type StudioRow, type StudioWork } from './algo/studio';
+import { averageRating, dealCounts, doneSales, rowToStudioWork, type Sale, type StudioRow, type StudioWork } from './algo/studio';
 import { browserSupabase } from './supabase/client';
 import { backendConfigured } from './supabase/configured';
 import { firstPhotoPaths, needsResign, renumber, SIGNED_URL_SECONDS } from './algo/photos';
@@ -946,16 +946,19 @@ let studioWorks: StudioWork[] = [];
 // Your listing rows as loadStudio() read them; Discover shows the live ones as yours (getListings).
 let ownRows: (StudioRow & { cat: string; course: string | null })[] = [];
 let studioRating: string | null = null;
+// Your finished sales per listing (done deals and their agreed prices), as of the last Studio load.
+let studioSales: Record<string, Sale[]> = {};
 
 /**
  * Your Studio as last loaded.
  * @returns The status, your works (newest first, minus those published this session, which come from
- *   st.posted) and your average rating (null: nobody has rated you yet).
+ *   st.posted), your average rating (null: nobody has rated you yet) and your finished sales by
+ *   database listing id.
  */
-export function getStudio(): { status: StudioStatus; works: StudioWork[]; rating: string | null } {
-  if (!browserSupabase()) return { status: 'demo', works: [], rating: null };
+export function getStudio(): { status: StudioStatus; works: StudioWork[]; rating: string | null; sales: Record<string, Sale[]> } {
+  if (!browserSupabase()) return { status: 'demo', works: [], rating: null, sales: {} };
   const publishedNow = new Set(Object.values(publishedIds));
-  return { status: studioStatus, works: studioWorks.filter((w) => !publishedNow.has(w.id)), rating: studioRating };
+  return { status: studioStatus, works: studioWorks.filter((w) => !publishedNow.has(w.id)), rating: studioRating, sales: studioSales };
 }
 
 /**
@@ -1008,7 +1011,7 @@ async function fetchStudio(): Promise<void> {
   if (!profileId) { setStudioStatus('error'); return; }
   const [mine, deals, ratings] = await Promise.all([
     sb.from('listings').select(STUDIO_COLS).eq('seller_id', profileId).order('created_at', { ascending: false }),
-    sb.from('deals').select('listing_id').eq('seller_id', profileId),
+    sb.from('deals').select('id, listing_id, stage, price').eq('seller_id', profileId),
     sb.from('ratings').select('stars').eq('ratee_id', profileId),
   ]);
   if (mine.error || deals.error || ratings.error || !mine.data) {
@@ -1017,7 +1020,9 @@ async function fetchStudio(): Promise<void> {
     if (studioStatus !== 'ready') setStudioStatus('error');
     return;
   }
-  const counts = dealCounts((deals.data || []) as { listing_id: string }[]);
+  const dealRows = (deals.data || []) as { id: string; listing_id: string; stage: string; price: number | null }[];
+  const counts = dealCounts(dealRows);
+  studioSales = doneSales(dealRows);
   ownRows = mine.data as unknown as (StudioRow & { cat: string; course: string | null })[];
   studioWorks = ownRows.map((row) => rowToStudioWork(row, counts[row.id] || 0));
   studioRating = averageRating(((ratings.data || []) as { stars: number }[]).map((r) => r.stars));
@@ -1296,6 +1301,7 @@ function forgetAccount(): void {
   studioWorks = [];
   ownRows = [];
   studioRating = null;
+  studioSales = {};
   dealsStatus = 'loading';
   lastDealStages = null;
   sellerDeals = [];
