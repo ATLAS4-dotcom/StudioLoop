@@ -17,6 +17,7 @@ import { checkCodeWith, ensureSession, sendCodeWith, sessionEmailWith, syncAccou
 import { createFollowQueue, type FollowProfile } from './followQueue';
 import { resolveProfileId, writeFollow } from './follows';
 import { stateFromAccount, type AccountState, type SavedAccount } from './algo/account';
+import { portfolioLinkText } from './algo/portfolio';
 
 // ---------- Discover listings (T9) ----------
 // Starts as the prototype's ITEMS, so the server HTML and the first browser render match; loadListings()
@@ -1028,6 +1029,7 @@ async function fetchStudio(): Promise<void> {
   studioRating = averageRating(((ratings.data || []) as { stars: number }[]).map((r) => r.stars));
   setStudioStatus('ready');
   void loadPhotos(studioWorks.map((w) => w.id));
+  void loadPortfolioLink();
 }
 
 /**
@@ -1076,6 +1078,113 @@ export async function retryStudio(): Promise<void> {
 function setStudioStatus(status: Exclude<StudioStatus, 'demo'>): void {
   studioStatus = status;
   listener?.rerender();
+}
+
+// ---------- your portfolio link (v0.5) ----------
+// Studio's Share makes a public page /m/<slug> and copies its link; Settings' "Stop sharing my Studio"
+// clears it. The slug is readable only through /api/portfolio (no API role may read the column), so it
+// is cached here: null when you share no Studio. portfolioKnown: the cache has been filled once.
+let portfolioSlug: string | null = null;
+let portfolioKnown = false;
+
+/** Your portfolio slug, or null when you share no Studio (or it isn't loaded yet). */
+export function getPortfolioSlug(): string | null {
+  return portfolioSlug;
+}
+
+async function callPortfolio(method: 'GET' | 'DELETE'): Promise<Response | null> {
+  try {
+    return await fetch('/api/portfolio', { method, signal: AbortSignal.timeout(8000) });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Loads whether you share your Studio, once per account (Settings shows its row only when you do).
+ * Called with Studio's load; a failed read leaves the row hidden and tries again on the next load.
+ */
+export async function loadPortfolioLink(): Promise<void> {
+  if (!browserSupabase() || portfolioKnown || !profileId) return;
+  const r = await callPortfolio('GET');
+  if (!r || !r.ok) return;
+  const body = (await r.json().catch(() => null)) as { slug?: string | null } | null;
+  if (!body) return;
+  portfolioSlug = body.slug ?? null;
+  portfolioKnown = true;
+  listener?.rerender();
+}
+
+/**
+ * Copies a link that is still on its way. Safari allows a clipboard write only during the tap itself,
+ * so the write starts at once with a ClipboardItem whose text arrives later; where that isn't
+ * supported, the text is written once it is known.
+ * @param url The link, or null when it could not be made.
+ * @returns Whether the link reached the clipboard.
+ */
+async function copyLink(url: Promise<string | null>): Promise<boolean> {
+  const clip = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
+  if (!clip) { await url; return false; }
+  if (typeof ClipboardItem !== 'undefined' && typeof clip.write === 'function') {
+    try {
+      const blob = url.then((u) => { if (!u) throw new Error('no link'); return new Blob([u], { type: 'text/plain' }); });
+      await clip.write([new ClipboardItem({ 'text/plain': blob })]);
+      return true;
+    } catch {
+      // Not allowed here, or no link: try the plain write below.
+    }
+  }
+  try {
+    const u = await url;
+    if (!u) return false;
+    await clip.writeText(u);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Studio's Share (with a backend): makes your link the first time (the same one afterwards) and copies it.
+ * @returns {text, copied}: the link as the toast shows it ("host/m/slug") and whether it was copied;
+ *   or null when the server could not make it (FOLLOW_FAILED_TOAST shows, with the error icon).
+ */
+export async function sharePortfolio(): Promise<{ text: string; copied: boolean } | null> {
+  const made = (async () => {
+    const r = await postWithRetry('/api/portfolio', {}, 8000);
+    const body = r && r.ok ? ((await r.json().catch(() => null)) as { slug?: string } | null) : null;
+    return body?.slug ?? null;
+  })();
+  const copied = copyLink(made.then((slug) => (slug ? window.location.origin + '/m/' + slug : null)));
+  const slug = await made;
+  const wasCopied = await copied;
+  if (!slug) {
+    listener?.toast(FOLLOW_FAILED_TOAST);
+    return null;
+  }
+  portfolioSlug = slug;
+  portfolioKnown = true;
+  return { text: portfolioLinkText(window.location.host, slug), copied: wasCopied };
+}
+
+/**
+ * Settings' "Stop sharing my Studio": clears your slug, so the old link stops working. One retry on a
+ * server or network failure, as for the other saves.
+ * @returns true once it is off; false when it failed (FOLLOW_FAILED_TOAST shows and the row stays).
+ */
+export async function stopSharingPortfolio(): Promise<boolean> {
+  let r = await callPortfolio('DELETE');
+  if (!r || r.status === 429 || r.status >= 500) {
+    await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+    r = (await callPortfolio('DELETE')) ?? r;
+  }
+  if (!r || !r.ok) {
+    listener?.toast(FOLLOW_FAILED_TOAST);
+    return false;
+  }
+  portfolioSlug = null;
+  listener?.rerender();
+  return true;
 }
 
 // ---------- account (T3) ----------
@@ -1150,7 +1259,7 @@ export const SEND_FAILED_TOAST = 'We couldn’t send the code. Try again in a mi
 // Publishing and offering need it (the server answers 401 email_required otherwise), so the app sends
 // an unverified student to Create first and finishes what they started after Verify.
 let emailSession: boolean | null = null;
-type AfterVerify = 'publish' | 'offer' | 'question';
+type AfterVerify = 'publish' | 'offer' | 'question' | 'share';
 let afterVerify: { kind: AfterVerify; screen: State['screen']; sheet: State['sheet'] } | null = null;
 
 /** Whether this session has a verified CUNY email (always true without a backend: the pure demo). */
@@ -1295,6 +1404,8 @@ export async function signOutAccount(): Promise<void> {
 // Drops the caches that belong to one account. The next account sync fills them again.
 function forgetAccount(): void {
   profileId = null;
+  portfolioSlug = null;
+  portfolioKnown = false;
   syncedOnce = false;
   followQueue.drop();
   studioStatus = 'loading';

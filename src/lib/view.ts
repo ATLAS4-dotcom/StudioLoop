@@ -8,7 +8,7 @@
 // Slice 4: studio (studio, post flow, posted, manage, settings, sign out) and the profile photo sheet.
 
 import { BANNED, DAYS, DEMO_CODE, HOURS, ICON, INTERESTS, KB, KL, LADDER, LOGIN_RE, MAJORS, SAMPLE_PHOTO, SCHOOLS, SPOTS, WHY, type IconKey, type Item, type Kind } from './mock';
-import { codeFrom, demoSellersOn, fallbackListing, followedMakers, getDealMessages, getDealsStatus, getSellerDeal, getSellerDeals, getSlots, askSeller, getQuestion, getQuestionMessages, getQuestions, questionSending, sendQuestionMessage, handoffSending, refreshDeals, sendHandoffCode, listingsFailed, loadMessages, sellerReply, cancelDeal, retryDeals, retryListings, getDraft, getListings, getStudio, hasPostPhoto, hasVerifiedEmail, heldUntilVerified, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, NO_PHOTO_TOAST, shownLoopyDraft, savedListingId, savedStatus, photoFor, postPhotoUrl, publishListing, removePostPhoto, retryStudio, saveFollow, sendOffer, studioMg } from './api';
+import { codeFrom, demoSellersOn, getPortfolioSlug, sharePortfolio, stopSharingPortfolio, fallbackListing, followedMakers, getDealMessages, getDealsStatus, getSellerDeal, getSellerDeals, getSlots, askSeller, getQuestion, getQuestionMessages, getQuestions, questionSending, sendQuestionMessage, handoffSending, refreshDeals, sendHandoffCode, listingsFailed, loadMessages, sellerReply, cancelDeal, retryDeals, retryListings, getDraft, getListings, getStudio, hasPostPhoto, hasVerifiedEmail, heldUntilVerified, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, NO_PHOTO_TOAST, shownLoopyDraft, savedListingId, savedStatus, photoFor, postPhotoUrl, publishListing, removePostPhoto, retryStudio, saveFollow, sendOffer, studioMg } from './api';
 import { demoSellers } from './algo/seed';
 import { collegeProvedBy } from './algo/cunyEmail';
 import { backendConfigured } from './supabase/configured';
@@ -288,7 +288,7 @@ export function view(st: State, a: Actions) {
     code: st.code, setCode: function (e: ValEvent) { set({ code: String(e.target.value || '').replace(/\D/g, '').slice(0, 6), codeErr: false }); },
     codeBoxes: [0, 1, 2, 3, 4, 5].map(function (n) { const cur = !st.codeOk && n === Math.min(st.code.length, 5); return { d: st.code.charAt(n), bc: st.codeOk ? C.OK : (cur ? C.ACC : C.LINE), bw: cur || st.codeOk ? '2px' : '1px' }; }),
     demoCode: !real, fillCode: function () { set({ code: DEMO_CODE, codeErr: false }); }, codeErr: st.codeErr,
-    detourNote: heldUntilVerified() === 'publish' ? 'Verify your CUNY email to continue. Your draft is saved.' : heldUntilVerified() === 'offer' ? 'Verify your CUNY email to continue. Your offer is saved.' : heldUntilVerified() === 'question' ? 'Verify your CUNY email to continue. Your question is saved.' : '',
+    detourNote: heldUntilVerified() === 'publish' ? 'Verify your CUNY email to continue. Your draft is saved.' : heldUntilVerified() === 'offer' ? 'Verify your CUNY email to continue. Your offer is saved.' : heldUntilVerified() === 'question' ? 'Verify your CUNY email to continue. Your question is saved.' : heldUntilVerified() === 'share' ? 'Verify your CUNY email to share your Studio.' : '',
     resendLabel: st.resent ? '✓ New code sent' : 'Resend code (in 1 min)', resend: function () { if (real) { a.resendCode(); return; } set({ resent: true }); },
     vsteps: [vs(emailOk, 'CUNY Login email (login.cuny.edu)'), vs(true, 'Not a throwaway account'), vs(st.codeOk, 'You own this inbox', true), vs(st.codeOk && collegeOk, 'Enrolled at ' + cs[0] + ' (CUNY check)', true)],
     verifyDis: st.code.length !== 6 || st.codeOk,
@@ -443,7 +443,20 @@ export function view(st: State, a: Actions) {
     rating: demoStudio ? '4.8' : studio.rating || '–', ratingLabel: demoStudio || studio.rating ? '★ rating' : 'no\u00a0rating\u00a0yet',
     stTabs: ([['Listings', 'listings'], ['Sold', 'sold'], ['Lent', 'lent']] as [string, State['stTab']][]).map(function (c) { return { label: c[0], on: tf(st.stTab === c[1]), pick: function () { set({ stTab: c[1] }); } }; }),
     works: works, worksNone: works.length === 0, worksNoneText: st.stTab === 'lent' ? 'Nothing lent out. Lend a textbook from its listing; Loopy books the return meetup.' : 'Nothing here yet.',
-    shareLabel: st.shared ? 'Copied' : 'Share', share: function () { set({ shared: true }); a.say('Link copied: studioloop.app/' + (st.first || 'me').toLowerCase()); },
+    shareLabel: st.shared ? 'Copied' : 'Share',
+    share: function () {
+      // The pure demo keeps the prototype's toast.
+      if (!real) { set({ shared: true }); a.say('Link copied: studioloop.app/' + (st.first || 'me').toLowerCase()); return; }
+      // v0.5: a real link to your public portfolio page (/m/<slug>); it is public, so it needs your CUNY email.
+      if (!hasVerifiedEmail()) { a.requireEmail('share'); return; }
+      void sharePortfolio().then(function (r) {
+        if (!r) { return; }
+        if (r.copied) { set({ shared: true }); a.say('Link copied: ' + r.text); } else { a.say('Couldn’t copy. Your link: ' + r.text); }
+      });
+    },
+    // v0.5: Settings' "Stop sharing my Studio", only while your Studio has a link.
+    portfolioOn: real && !!getPortfolioSlug(),
+    stopSharing: function () { void stopSharingPortfolio().then(function (ok) { if (ok) { set({ shared: false }); a.say('Your Studio link is off.'); } }); },
     toSettings: function () { set({ screen: 'settings', sheet: '' }); }, openDemo: openDemoNote,
     startPost: function () { set({ screen: 'post1', photos: 0, ptype: 'diy', ds: 'populated' }); },
     photoSlots: [0, 1, 2].map(function (n) { const has = st.photos > n, photoUrl = has ? postPhotoUrl(n) : ''; return { add: function () { if (!has && !real) { set({ photos: Math.min(3, st.photos + 1) }); } }, removable: !!photoUrl, remove: function () { removePostPhoto(n); }, removeAria: 'Remove photo ' + (n + 1), cell: { gridRow: 1, gridColumn: n + 1 }, empty: !has, label: has ? 'Photo ' + (n + 1) : (n === st.photos ? 'Add photo' : ''), aria: has ? 'Photo ' + (n + 1) + ' added' : 'Add photo ' + (n + 1), style: photoUrl ? 'border:none;background-color:' + dType.tile + ';background-image:linear-gradient(to top, rgba(0,0,0,0.45), rgba(0,0,0,0) 50%),url("' + photoUrl + '");background-repeat:no-repeat;background-position:center;background-size:cover;justify-content:flex-end;padding-bottom:8px;color:#FFFFFF' : has ? 'border:none;background-color:' + dType.tile + ';background-image:' + ICON[dType.ic] + ';background-repeat:no-repeat;background-position:center 40%;background-size:40px;justify-content:flex-end;padding-bottom:8px;color:#1D1D1F' : '' }; }),

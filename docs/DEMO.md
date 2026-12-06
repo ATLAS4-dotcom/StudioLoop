@@ -189,7 +189,7 @@ These are in the prototype or on screen but aren't real in v0.4.1, so the demo n
 - **Custom orders and Maya's quote.** Sample people only.
 - **Following a real maker.** The Follow button exists only on Maya's sample item, so "New from makers you follow" can't show Ye.
 - **A real seller's maker Studio page.** Only Maya's sample Studio exists.
-- **Notifications**, "Loopy is watching" alerts, meetup reminders, **Share** links.
+- **Notifications**, "Loopy is watching" alerts, meetup reminders.
 - **Rescheduling** ("Can’t make it? Ask Loopy to reschedule" changes only the label).
 - **Views and saves** on listings (always 0).
 - **Moderator approval** of held listings.
@@ -241,6 +241,7 @@ Functions are named rather than line numbers, so this stays true as the files ch
 | The ticket names the real seller after the booking takes the listing out of Discover | `dealListings` kept by `fetchListings` in `src/lib/api.ts`; `tk` in `src/lib/view.ts` |
 | The handoff code: only the buyer reads it, the seller enters it (5 tries), no rating before it | `public.deal_codes`, `deal_step('handoff')` and `private.deal_guard()` in `supabase/migrations/20261209000000_handoff_code.sql`; `sendHandoffCode` in `src/lib/api.ts`; `test/live/dealFlow.test.ts` |
 | Questions reach the seller after Safety; held ones only their sender sees; seller replies in Loopy | `public.questions`, `public.question_messages` in `supabase/migrations/20261210000000_questions.sql`; `postQuestion` in `src/server/questions.ts`; `askSeller`, `sendQuestionMessage` in `src/lib/api.ts`; `test/live/questions.test.ts` |
+| Share copies a real link to a public, read-only portfolio page; Stop sharing turns it off | `portfolio_slug` in `supabase/migrations/20261211000000_portfolio_link.sql`; `portfolioLink`, `loadPortfolio` in `src/server/portfolio.ts`; `src/app/m/[slug]/page.tsx`; `test/live/portfolio.test.ts` |
 | "About this demo" opens once per account and lists the simulated parts | `src/app/AboutDemo.tsx`; `shouldShowDemoNote`, `demoNoteItems` in `src/lib/demoNote.ts` |
 | AI rate limits per account | `LIMITS` in `src/server/ai/guard.ts` |
 | Deadlines: draft 12 s, Loopy 20 s | `DEADLINE_MS` in `src/server/ai/guard.ts` |

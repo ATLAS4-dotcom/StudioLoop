@@ -30,7 +30,7 @@ flowchart LR
   end
 
   subgraph Server["Next.js server on Vercel"]
-    PX["proxy.ts<br/>refreshes the session for /api"] --> RT["Route handlers<br/>/api/draft, /api/safety, /api/loopy<br/>/api/deals, /api/deals/action, /api/slots, /api/listings, /api/questions"]
+    PX["proxy.ts<br/>refreshes the session for /api"] --> RT["Route handlers<br/>/api/draft, /api/safety, /api/loopy<br/>/api/deals, /api/deals/action, /api/slots, /api/listings, /api/questions, /api/portfolio"]
     RT --> GD["guard.ts<br/>session, then rate limit"]
     GD --> RC["runClaude<br/>deadline, zod check, fallback"]
     RC --> CL["Claude API<br/>Haiku 5.5: Safety<br/>Opus 5.5: drafts, Loopy"]
@@ -224,6 +224,7 @@ The switch is a database row, not an env var, because RLS can read it: the `list
 A deal moves through `sent → counter → accepted → booked → done`, or ends as `declined` or `cancelled`. Migration `20261208000000_deal_flow.sql` makes the database the referee, so neither a buggy browser nor a hand-written API call can skip a step:
 
 - **The browser can't write deals.** `update` is revoked from `authenticated`. Each step is a `POST /api/deals/action` (`src/server/dealActions.ts`): session, verified email and rate limit (the guard), then the deal is read with the user's own client (RLS proves they are in it), Safety checks the reply, and the admin client calls `public.deal_step(deal, actor, action, …)`, which only `service_role` may execute.
+- **A public page shows public fields only.** Studio's Share makes `profiles.portfolio_slug` through `POST /api/portfolio` (session and verified CUNY email); no API role may read or write that column, so nobody can list other students' links or choose one. The page `/m/<slug>` is read with the admin client for signed-out visitors (`src/server/portfolio.ts`), so it repeats RLS's rules itself: live or sold listings only, never a paused or held one; the name as "First L.", college, major and the first two interests; never an email, a last name or an id. Photos go through `/m/<slug>/photo/<n>` instead of signed Storage URLs, because a Storage path begins with the owner's auth user id. "Stop sharing my Studio" clears the slug, and the old link shows "This Studio isn't shared."; the page asks search engines not to index it.
 - **The browser can't write questions either.** `questions` and `question_messages` grant only `select`. `POST /api/questions` (`src/server/questions.ts`) reads the listing or the thread with the student's own client first (RLS proves they may see it), refuses your own listing and a sample student's (nobody would read it), classifies the message, and only then stores it with the admin client. A blocked question is stored as held: only its sender reads it, and the seller sees no thread until the asker sends a message Safety lets through.
 - **A trigger checks each transition** (`private.deal_guard()`): who may take it (the seller counters, accepts or declines; the buyer accepts a counter, keeps their offer, confirms the meetup and rates; either side cancels before booking), the price rules (a counter sits above the offer and at most the asking price), and fields that never change (offer, buyer, seller, listing). An offer or counter left 72 hours expires; `public.expire_deals()` closes stale ones before every step, and the browser shows them expired on read.
 - **First booking wins.** `deal_step` locks the listing row before the step, and a partial unique index allows one booked or done deal per single item (`used` and `book`), so two buyers confirming at once can't both book it. The winner's listing becomes `reserved`; every other open deal on it is cancelled with “Sold to another student”. A finished deal marks the listing `sold`. A `diy` listing is never reserved: makers sell more than one.
@@ -352,14 +353,15 @@ This is a hackathon build. "About this demo" (`src/app/AboutDemo.tsx`; Studio �
 | Safety checks on listings and messages (Haiku 5.5) | The "photos found online" check |
 | Loopy's message drafts with its tools (Opus 5.5) | |
 | Listings you publish, and your Studio (your listings, sales, ratings) | Bookstore prices and library reserves (seeded reference data) |
-| Your deals and messages, with meetup slots computed from both calendars; questions to real sellers and their replies | Share, notifications, "Loopy is watching" alerts |
+| Your deals and messages, with meetup slots computed from both calendars; questions to real sellers and their replies | Notifications, "Loopy is watching" alerts |
+| Share: a public portfolio page at `/m/<slug>` | |
 | Real students' replies (accept, counter, decline, cancel), meetups, the handoff code and ratings, each step checked by the database | |
 
 One rule connects the two columns: a simulated seller reply never reaches a real student's deal. `sim.ts` answers only a demo seller's Sample listing, and the database lets the buyer's browser take a seller's step only on such a deal (`deal_step`, actor checks in `private.deal_guard()`).
 
 ## 8. Tests
 
-`npm test` runs 530 tests in 51 files with Vitest, in a few seconds. Claude and Supabase are faked, so no keys or network are needed. Two kinds of fakes do most of the work:
+`npm test` runs 550 tests in 55 files with Vitest, in a few seconds. Claude and Supabase are faked, so no keys or network are needed. Two kinds of fakes do most of the work:
 
 - `test/helpers/fakes.ts` scripts Claude's HTTP replies through the real Anthropic SDK (its `fetch` option), so the SDK's own code path, including the tool runner, runs in tests.
 - `test/helpers/fakeDb.ts` is a small in-memory stand-in for the Supabase query builder. It has no RLS; RLS is tested live.
