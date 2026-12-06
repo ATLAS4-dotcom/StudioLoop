@@ -383,6 +383,7 @@ These are deliberate scope limits or scheduled work, not hidden problems.
 - **The handoff code.** The meetup ticket shows the prototype's fixed code, and the seller has no screen to enter it. A deal finishes when the buyer confirms the handoff and rates the seller.
 - **Polling, not Realtime.** The other side's reply shows within 15 seconds on Loopy and the deal screens, within a minute elsewhere. Realtime needs a publication, Realtime RLS and reconnects: more moving parts than a handful of users need.
 - **The seller doesn't rate the buyer.** Only buyers rate, as in the prototype.
+- **Rescheduling a booked meetup.** The ticket's “Can’t make it? Ask Loopy to reschedule” only changes its own label, as in the prototype: nothing reaches the seller, and a booked deal can't be cancelled. A real reschedule (or cancel after booking) needs new screens.
 - **No moderator screen.** "Review" verdicts are stored, not acted on (see §6).
 - **Safety without Claude.** When AI review can't run, listings are held for review instead of published. Messages fall back to the word list, a deliberate tradeoff for private 1:1 messages. A held listing costs its seller a wait; holding every message whenever the API is slow would stall every deal, and a message reaches one person, not all of Discover.
 - **Fair range with few comparable listings.** With fewer than three comps there is no market to check against, so the seller's estimate stands (still capped below the bookstore price for textbooks).
