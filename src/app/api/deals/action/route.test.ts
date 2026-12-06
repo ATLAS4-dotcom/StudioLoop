@@ -35,7 +35,7 @@ function seed() {
     ],
   }, {
     defaults: { ai_usage: { user_id: 'u-sam' } },
-    rpc: { deal_step: (args) => (stepResult.error ? stepResult : { data: { id: args.p_deal, stage: 'next' }, error: null }) },
+    rpc: { deal_step: (args) => (stepResult.error ? stepResult : { data: stepResult.data ?? { id: args.p_deal, stage: 'next' }, error: null }) },
   });
 }
 const call = async (body: unknown) => {
@@ -70,7 +70,7 @@ describe('POST /api/deals/action', () => {
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ held: false, deal: { id: DEAL } });
     expect(db.calls[0].name).toBe('expire_deals'); // stale offers close before anything else
-    expect(steps()).toStrictEqual([{ p_deal: DEAL, p_actor: 'sam', p_action: 'counter', p_price: 22, p_stars: null, p_tags: [] }]);
+    expect(steps()).toStrictEqual([{ p_deal: DEAL, p_actor: 'sam', p_action: 'counter', p_price: 22, p_stars: null, p_tags: [], p_code: null }]);
     expect(messages()).toMatchObject([{ deal_id: DEAL, sender_id: 'sam', body: 'Hi Ana! Could you do $22?', verdict: 'allow', held: false }]);
   });
 
@@ -122,6 +122,28 @@ describe('POST /api/deals/action', () => {
     expect(steps()[0]).toMatchObject({ p_actor: 'ana', p_action: 'rate', p_stars: 5, p_tags: ['On time', 'Friendly'] });
     expect(db.writes.filter((w) => w.table === 'ratings')).toStrictEqual([]); // never written from here
   });
+
+  it('handoff passes the seller’s code to deal_step and says when it did not match', async () => {
+    expect((await call({ deal_id: DEAL, action: 'handoff' })).status).toBe(400); // no code
+    expect((await call({ deal_id: DEAL, action: 'handoff', code: '48a7' })).status).toBe(400);
+    stepResult = { data: { id: DEAL, stage: 'booked', handoff_at: null, handoff_tries: 1 }, error: null };
+    const wrong = await call({ deal_id: DEAL, action: 'handoff', code: '1234' });
+    expect(wrong.status).toBe(200);
+    expect(wrong.body.wrong_code).toBe(true);
+    expect(steps()[0]).toMatchObject({ p_actor: 'sam', p_action: 'handoff', p_code: '1234' });
+    stepResult = { data: { id: DEAL, stage: 'booked', handoff_at: '2026-12-08T17:31:00Z', handoff_tries: 1 }, error: null };
+    const right = await call({ deal_id: DEAL, action: 'handoff', code: '4827' });
+    expect(right.status).toBe(200);
+    expect(right.body.wrong_code).toBeUndefined();
+  });
+
+  it('a buyer cannot enter a real seller’s handoff code, but plays a demo seller', async () => {
+    ctx.uid = 'u-ana'; ctx.email = 'ana.perez@login.cuny.edu';
+    expect((await call({ deal_id: DEAL, action: 'handoff', code: '4827' })).status).toBe(403);
+    expect(steps()).toStrictEqual([]);
+    expect((await call({ deal_id: DEMO_DEAL, action: 'handoff', code: '4827' })).status).toBe(200);
+    expect(steps()[0]).toMatchObject({ p_actor: 'ana', p_action: 'handoff', p_code: '4827' });
+  });
 });
 
 describe('stepRefusal', () => {
@@ -131,6 +153,8 @@ describe('stepRefusal', () => {
     expect(stepRefusal('deal_not_yours')).toStrictEqual({ status: 403, error: 'not_yours' });
     expect(stepRefusal('deal_counter_out_of_range')).toStrictEqual({ status: 400, error: 'counter_out_of_range' });
     expect(stepRefusal('deal_bad_transition')).toStrictEqual({ status: 409, error: 'bad_transition' });
+    expect(stepRefusal('deal_code_locked')).toStrictEqual({ status: 409, error: 'locked' });
+    expect(stepRefusal('deal_no_handoff')).toStrictEqual({ status: 409, error: 'no_handoff' });
     expect(stepRefusal('connection reset')).toStrictEqual({ status: 503, error: 'unavailable' });
   });
 });

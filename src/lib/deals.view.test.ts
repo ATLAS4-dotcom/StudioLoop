@@ -25,19 +25,19 @@ const deal = (over: Row): Row => ({
   slots: [SLOT], slot: 0, counter_seen: false, rating: null, ended: null, expires_at: '2099-01-01T00:00:00Z', created_at: '2026-12-05T10:00:00Z', ...over,
 });
 
-function db(deals: Row[], messages: Row[] = [], listings: Row[] = []) {
+function db(deals: Row[], messages: Row[] = [], listings: Row[] = [], codes: Row[] = []) {
   return fakeDb({
     app_settings: [{ id: 1, show_demo_sellers: false }],
     listing_cards: [myLamp, anasBook],
     profiles: [{ id: 'me', user_id: 'u1', is_demo: false, display_name: 'Sam L.' }, { id: 'ana', is_demo: false, display_name: 'Ana P.' }],
-    ratings: [], follows: [], listings, deals, messages,
+    ratings: [], follows: [], listings, deals, messages, deal_codes: codes,
   });
 }
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
-async function app(deals: Row[], start: Partial<State> = {}, messages: Row[] = []) {
-  sbCtx.client = db(deals, messages).client;
+async function app(deals: Row[], start: Partial<State> = {}, messages: Row[] = [], codes: Row[] = []) {
+  sbCtx.client = db(deals, messages, [], codes).client;
   vi.resetModules();
   const api = await import('./api');
   const { makeActions } = await import('./actions');
@@ -295,4 +295,104 @@ describe('after the database answers', () => {
     expect(toasts).toStrictEqual([]);
     expect(get().deals.book).toBeDefined();
   }, 10_000);
+});
+
+describe('the handoff code (v0.5)', () => {
+  const myBooking = (over: Row = {}) => deal({ id: 'b1', listing_id: 'book', buyer_id: 'me', seller_id: 'ana', stage: 'booked', offer: 33, price: 33, ...over });
+  const answer = (body: Row) => fetchMock.mockImplementation(async () => new Response(JSON.stringify(body), { status: 200 }));
+
+  it('the buyer’s ticket shows the real code from the database, digit by digit', async () => {
+    const { v } = await app([myBooking()], { screen: 'ticket', item: 'book' }, [], [{ deal_id: 'b1', code: '0592' }]);
+    expect(v().tk).toMatchObject({ digits: ['0', '5', '9', '2'], codeLabel: 'Handoff code 0 5 9 2' });
+    const { MeetupTicket } = await import('@/screens/MeetupTicket');
+    const html = renderToStaticMarkup(createElement(MeetupTicket, { v: v() }));
+    expect(html).toContain('<div class="code" aria-label="Handoff code 0 5 9 2"><span>0</span><span>5</span><span>9</span><span>2</span></div>');
+    expect(html).not.toContain('4827');
+  });
+
+  it('“We handed it off” waits for the seller to enter the code, then opens the rating', async () => {
+    const row = myBooking();
+    const { v, get } = await app([row], { screen: 'ticket', item: 'book' }, [], [{ deal_id: 'b1', code: '0592' }]);
+    v().openRate();
+    expect(get().toast).toBe('Waiting for Ana to enter your code.');
+    expect(get().sheet).toBe('');
+    Object.assign(row, { handoff_at: '2026-12-08T17:35:00Z' }); // Ana entered it; the next refresh brings it
+    const api = await import('./api');
+    await api.refreshDeals();
+    v().openRate();
+    expect(get().sheet).toBe('rate');
+  });
+
+  it('the seller enters the buyer’s code on the deal screen; Confirm handoff waits for 4 digits', async () => {
+    const { v, set, get } = await app([deal({ stage: 'booked', price: 20 })], { screen: 'deal', item: 'd1' });
+    expect(v().dl).toMatchObject({ handoff: true, handoffErr: '', handoffDis: true, handoffDone: '' });
+    expect(v().dealPad).toBe('16px');
+    v().setHCode({ target: { value: '12a345' } });
+    expect(get().hCode).toBe('1234');
+    expect(v().dl.handoffDis).toBe(false);
+    expect(v().handoffBoxes.map((b) => b.d)).toStrictEqual(['1', '2', '3', '4']);
+    set({ hCode: '12' });
+    const { Deal } = await import('@/screens/Deal');
+    const html = renderToStaticMarkup(createElement(Deal, { v: v() }));
+    expect(html).toContain('<b>Enter Ana’s handoff code</b>');
+    expect(v().handoffBoxes.map((b) => b.bw)).toStrictEqual(['1px', '1px', '2px', '1px']); // the next box to fill
+    expect(html).toContain('<span class="codebox" style="border:1px solid');
+    expect(html.match(/class="codebox"/g)).toHaveLength(4);
+    expect(html).toContain('Ana shows it on their ticket when you meet. Safety logs the handoff.');
+    expect(html).toContain('disabled="">Confirm handoff</button>');
+  });
+
+  it('a wrong code says how many tries are left; the database counts them', async () => {
+    const row = deal({ stage: 'booked', price: 20 });
+    const { v, set, get, toasts } = await app([row], { screen: 'deal', item: 'd1' });
+    fetchMock.mockImplementation(async () => { Object.assign(row, { handoff_tries: 1 }); return new Response(JSON.stringify({ deal: {}, held: false, wrong_code: true }), { status: 200 }); });
+    set({ hCode: '1234' });
+    v().confirmHandoff();
+    await vi.waitFor(() => expect(v().dl.handoffErr).toBe('That code doesn’t match. 4 tries left.'));
+    expect(sentBodies()).toStrictEqual([{ deal_id: 'd1', action: 'handoff', code: '1234' }]);
+    expect(get().hCode).toBe('');
+    expect(toasts).toStrictEqual([]);
+  });
+
+  it('the right code confirms the handoff: a toast, then one line until the buyer rates', async () => {
+    const row = deal({ stage: 'booked', price: 20 });
+    const { v, set, get } = await app([row], { screen: 'deal', item: 'd1' });
+    fetchMock.mockImplementation(async () => { Object.assign(row, { handoff_at: '2026-12-08T17:35:00Z' }); return new Response(JSON.stringify({ deal: {}, held: false }), { status: 200 }); });
+    set({ hCode: '0592' });
+    v().confirmHandoff();
+    await vi.waitFor(() => expect(get().toast).toBe('Handoff confirmed. Ana can rate it now.'));
+    expect(v().dl).toMatchObject({ handoff: false, handoffDone: 'Handoff confirmed. Waiting for Ana’s rating.' });
+    expect(v().dealPad).toBe('120px');
+  });
+
+  it('one try left, then locked after 5 wrong codes', async () => {
+    let r = await app([deal({ stage: 'booked', price: 20, handoff_tries: 4 })], { screen: 'deal', item: 'd1' });
+    expect(r.v().dl.handoffErr).toBe('That code doesn’t match. 1 try left.');
+    r = await app([deal({ stage: 'booked', price: 20, handoff_tries: 5 })], { screen: 'deal', item: 'd1', hCode: '1234' });
+    expect(r.v().dl).toMatchObject({ handoffErr: 'Too many wrong codes. Safety locked this handoff.', handoffLocked: true, handoffDis: true });
+  });
+
+  it('a failed request shows the failure toast and uses up no try', async () => {
+    const { v, set, toasts } = await app([deal({ stage: 'booked', price: 20 })], { screen: 'deal', item: 'd1' });
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ error: 'unavailable' }), { status: 503 }));
+    set({ hCode: '1234' });
+    v().confirmHandoff();
+    await vi.waitFor(() => expect(toasts).toStrictEqual(['Couldn’t save. Try again.']), { timeout: 5000 }); // after one retry
+    expect(v().dl.handoffErr).toBe('');
+    answer({});
+  });
+
+  it('the pure demo keeps the prototype’s 4827 and rates at once', async () => {
+    vi.unstubAllEnvs();
+    sbCtx.client = null;
+    vi.resetModules();
+    const { makeActions } = await import('./actions');
+    const { view } = await import('./view');
+    const { initialState } = await import('./state');
+    let st: State = { ...initialState(), screen: 'ticket', item: 'bio', deals: { bio: { stage: 'booked', offer: 33, price: 33 } } };
+    const a = makeActions({ get: () => st, set: (p: Patch) => { st = { ...st, ...(typeof p === 'function' ? p(st) : p) }; }, later: () => {}, clearTimers: () => {} });
+    expect(view(st, a).tk).toMatchObject({ digits: ['4', '8', '2', '7'], codeLabel: 'Handoff code 4 8 2 7' });
+    view(st, a).openRate();
+    expect(st.sheet).toBe('rate');
+  });
 });
