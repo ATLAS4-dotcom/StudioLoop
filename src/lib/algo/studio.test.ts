@@ -1,7 +1,7 @@
 // Tests for the pure Studio helpers: row mapping, deal counts, the rating average and the stats strip.
 
 import { describe, expect, it } from 'vitest';
-import { averageRating, dealCounts, rowToStudioWork, specialtyText, studioStats } from './studio';
+import { averageRating, dealCounts, doneSales, rowToStudioWork, specialtyText, studioStats } from './studio';
 
 describe('rowToStudioWork', () => {
   it('maps a sold or paused row to the Manage flags, with no invented views or saves', () => {
@@ -37,8 +37,28 @@ describe('studioStats', () => {
     expect(studioStats([])).toStrictEqual({ listed: '0', sold: '0', earned: '$0' });
   });
   it('earned is the sum of sold prices; paused still counts as listed', () => {
-    const mg = (price: number, sold = false, paused = false) => ({ price, mto: false, paused, sold });
+    const mg = (price: number, sold = false, paused = false) => ({ mg: { price, mto: false, paused, sold } });
     expect(studioStats([mg(25, true), mg(30, true), mg(18), mg(9, false, true)])).toStrictEqual({ listed: '2', sold: '2', earned: '$55' });
+  });
+  it("counts every finished sale of a handmade piece that stays listed (the maker's case)", () => {
+    const hat = { mg: { price: 26, mto: true, paused: false, sold: false }, sales: [{ id: 'd1', price: 26 }, { id: 'd2', price: 24 }] };
+    expect(studioStats([hat])).toStrictEqual({ listed: '1', sold: '2', earned: '$50' });
+  });
+  it('counts a used item that is both marked sold and has a done deal once, at the agreed price', () => {
+    const lamp = { mg: { price: 14, mto: false, paused: false, sold: true }, sales: [{ id: 'd1', price: 12 }] };
+    expect(studioStats([lamp])).toStrictEqual({ listed: '0', sold: '1', earned: '$12' });
+  });
+});
+
+describe('doneSales', () => {
+  it('keeps only done deals with a price, grouped by listing', () => {
+    const rows = [
+      { id: 'd1', listing_id: 'l1', stage: 'done', price: 15 },
+      { id: 'd2', listing_id: 'l1', stage: 'done', price: 12 },
+      { id: 'd3', listing_id: 'l1', stage: 'booked', price: 15 },
+      { id: 'd4', listing_id: 'l2', stage: 'sent', price: null },
+    ];
+    expect(doneSales(rows)).toStrictEqual({ l1: [{ id: 'd1', price: 15 }, { id: 'd2', price: 12 }] });
   });
 });
 

@@ -14,11 +14,12 @@ import { collegeProvedBy } from './algo/cunyEmail';
 import { backendConfigured } from './supabase/configured';
 import { parsePrice, PRICE_MAX, priceNote, stepPrice } from './algo/price';
 import { openDemoNote } from './demoNote';
-import { specialtyText, studioStats } from './algo/studio';
+import { specialtyText, studioStats, type Sale } from './algo/studio';
 import { simKeepOffer, simLeoAccepts, simOfferReply } from './sim';
 import { canCancel, closedLine, closedStatus, defaultPick, sellerDraft, sellerStatus, suggestCounter, validCounter, type SellerPick } from './algo/dealFlow';
 import type { SellerDeal } from './api';
 import type { Actions } from './actions';
+import { isErrorToast } from './toasts';
 import type { Deal, DealStage, Mg, Screen, State } from './state';
 
 // Maya L., the one demo maker with a Studio screen and a Follow button. With a backend, st.following
@@ -249,9 +250,10 @@ export function view(st: State, a: Actions) {
   // Real-only mode: with a backend, a listing that isn't yours (or is gone) shows blank, never the sample hat.
   const BLANK_WORK: Work = { id: '', t: '', ic: 'bag', tile: '#F1F1F4', k: 'used', views: 0, saves: 0, deals: 0 };
   const mw = mine.filter(function (w) { return w.id === st.mgId; })[0] || BASE[0] || (demoStudio ? SAMPLE[0] : BLANK_WORK), mm = mgOf(mw.id);
-  // B2: a work sold through a deal earned the agreed price, not the listed one.
-  const dealPrice = function (id: string) { const done = sellerDeals.filter(function (x) { return x.listingId === savedListingId(id) && x.deal.stage === 'done'; })[0]; return done ? done.deal.price : undefined; };
-  const stats = studioStats(mine.map(function (w) { const m = mgOf(w.id), p = dealPrice(w.id); return p ? Object.assign({}, m, { price: p }) : m; }));
+  // Each finished deal is a sale at its agreed price (a handmade piece can sell many times and stays listed):
+  // the Studio load's sales plus deals finished since, which the deals poll already holds.
+  const salesOf = function (id: string): Sale[] { const dbId = savedListingId(id), sales = (studio.sales[dbId] || []).slice(); sellerDeals.forEach(function (x) { if (x.listingId === dbId && x.deal.stage === 'done' && x.deal.price && !sales.some(function (s) { return s.id === x.id; })) { sales.push({ id: x.id, price: x.deal.price }); } }); return sales; };
+  const stats = studioStats(mine.map(function (w) { return { mg: mgOf(w.id), sales: salesOf(w.id) }; }));
   const stLoad = ds === 'loading' || studio.status === 'loading', stErr = !stLoad && (ds === 'error' || studio.status === 'error');
   const stEmpty = !stLoad && !stErr && (ds === 'empty' || (!demoStudio && mine.length === 0));
   const postedHeld = st.posted.length > 0 && listingHeld(st.posted[0].id);
@@ -500,7 +502,7 @@ export function view(st: State, a: Actions) {
     samplePhoto: function () { set({ photo: SAMPLE_PHOTO, sheet: '', photoErr: '' }); a.say('Profile photo updated.'); },
     removePhoto: function () { set({ photo: '', sheet: '' }); a.say('Photo removed. Your initials show instead.'); },
     // toast
-    toastOn: !!st.toast, toast: st.toast, toastPos: st.signed && tabScreens[sc] === 1 ? '' : 'bottom:auto;top:52px',
+    toastOn: !!st.toast, toast: st.toast, toastError: isErrorToast(st.toast || ''), toastPos: st.signed && tabScreens[sc] === 1 ? '' : 'bottom:auto;top:52px',
     notifs: [notifRow('deals', 'Deal updates', 'Replies, offers, meetup reminders'), notifRow('books', 'Textbook alerts', 'When a copy for your courses is posted'), notifRow('makers', 'Makers you follow', 'New pieces, weekly at most')].map(function (n) { return { t: n.t, s: n.s, on: tf(st.notif[n.k]), toggle: function () { const o = Object.assign({}, st.notif); o[n.k] = !o[n.k]; set({ notif: o }); } }; }),
   };
 }

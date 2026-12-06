@@ -53,15 +53,50 @@ export function averageRating(stars: number[]): string | null {
   return (total / stars.length).toFixed(1);
 }
 
+/** One finished sale of a listing: the deal's id (to count it once) and the agreed price. */
+export type Sale = { id: string; price: number };
+
 /**
- * The Studio stats strip, from the Manage controls of every work.
- * @param mgs Each work's current price and flags (after any edits this session).
- * @returns Listed (not sold), sold, and earned (the sum of sold prices) as display strings.
+ * Your finished sales per listing, from the deals where you are the seller.
+ * A handmade (diy) piece can sell many times and stays live after each sale (the database's
+ * `single` rule), so a sale is a done deal, not a listing marked sold.
+ * @param rows Deal rows with their id, listing, stage and agreed price.
+ * @returns Sales by listing id; deals not done, or without a price, are left out.
  */
-export function studioStats(mgs: Mg[]): { listed: string; sold: string; earned: string } {
-  const sold = mgs.filter((m) => m.sold);
-  const earned = sold.reduce((sum, m) => sum + m.price, 0);
-  return { listed: String(mgs.length - sold.length), sold: String(sold.length), earned: '$' + earned };
+export function doneSales(rows: { id: string; listing_id: string; stage: string; price: number | null }[]): Record<string, Sale[]> {
+  const sales: Record<string, Sale[]> = {};
+  for (const row of rows) {
+    if (row.stage !== 'done' || row.price == null) continue;
+    (sales[row.listing_id] = sales[row.listing_id] || []).push({ id: row.id, price: row.price });
+  }
+  return sales;
+}
+
+/**
+ * The Studio stats strip, from every work's Manage controls and its finished sales.
+ * @param works Each work's current price and flags (after any edits this session) and its sales.
+ * @returns Listed (not marked sold), sold and earned as display strings.
+ *   Sold counts every finished deal, so a made-to-order piece that sold three times counts 3 while it
+ *   stays listed (as the prototype's earned rises for Leo's hat, which is never marked sold). A work
+ *   marked sold by hand with no finished deal counts once at its listed price. A used item that is both
+ *   sold and has a done deal counts once, at the agreed price.
+ */
+export function studioStats(works: { mg: Mg; sales?: Sale[] }[]): { listed: string; sold: string; earned: string } {
+  let listed = 0;
+  let sold = 0;
+  let earned = 0;
+  for (const work of works) {
+    const sales = work.sales || [];
+    if (!work.mg.sold) listed += 1;
+    if (sales.length > 0) {
+      sold += sales.length;
+      earned += sales.reduce((sum, sale) => sum + sale.price, 0);
+    } else if (work.mg.sold) {
+      sold += 1;
+      earned += work.mg.price;
+    }
+  }
+  return { listed: String(listed), sold: String(sold), earned: '$' + earned };
 }
 
 /**
