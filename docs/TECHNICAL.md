@@ -349,7 +349,7 @@ This is a hackathon build. "About this demo" (`src/app/AboutDemo.tsx`; Studio �
 | Loopy's message drafts with its tools (Opus 5.5) | |
 | Listings you publish, and your Studio (your listings, sales, ratings) | Bookstore prices and library reserves (seeded reference data) |
 | Your deals and messages, with meetup slots computed from both calendars | Share, notifications, "Loopy is watching" alerts |
-| Real students' replies (accept, counter, decline, cancel), meetups and ratings, each step checked by the database | The handoff code on the meetup ticket (sellers can't enter it yet) |
+| Real students' replies (accept, counter, decline, cancel), meetups, the handoff code and ratings, each step checked by the database | |
 
 One rule connects the two columns: a simulated seller reply never reaches a real student's deal. `sim.ts` answers only a demo seller's Sample listing, and the database lets the buyer's browser take a seller's step only on such a deal (`deal_step`, actor checks in `private.deal_guard()`).
 
@@ -380,7 +380,6 @@ Before every commit, `npm run lint`, `npm test` and `npm run build` must pass, a
 
 These are deliberate scope limits or scheduled work, not hidden problems.
 
-- **The handoff code.** The meetup ticket shows the prototype's fixed code, and the seller has no screen to enter it. A deal finishes when the buyer confirms the handoff and rates the seller.
 - **Polling, not Realtime.** The other side's move shows within 15 seconds on Discover, Studio, Loopy and the deal screens, within a minute elsewhere, and at once when the window gets focus. Realtime needs a publication, Realtime RLS and reconnects: more moving parts than a handful of users need.
 - **The seller doesn't rate the buyer.** Only buyers rate, as in the prototype.
 - **Rescheduling a booked meetup.** The ticket's “Can’t make it? Ask Loopy to reschedule” only changes its own label, as in the prototype: nothing reaches the seller, and a booked deal can't be cancelled. A real reschedule (or cancel after booking) needs new screens.

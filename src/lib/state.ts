@@ -31,6 +31,11 @@ export type Deal = {
   // B2, with a backend: the deal's row id (for /api/deals/action) and how a cancelled deal ended.
   id?: string;
   ended?: 'buyer' | 'seller' | 'expired' | 'sold';
+  // v0.5, with a backend: the buyer's handoff code (only the buyer can read it), whether the seller has
+  // entered it (handoff_at), and how many wrong codes the seller has tried (5 lock the handoff).
+  code?: string;
+  handedOff?: boolean;
+  handoffTries?: number;
 };
 
 export type Posted = { id: string; k: Kind; t: string; cat: string; p: number; tile: string; ic: IconKey };
@@ -49,6 +54,8 @@ export type State = {
   rating: number; rateTags: string[]; rateFor: string; resched: boolean;
   // B2: the seller's reply to a real offer (Accept / Counter / Decline, Loopy's editable draft, the counter).
   sPick: 'accept' | 'counter' | 'decline'; sMsg: string; sEdited: boolean; sCounter: number;
+  // v0.5: the handoff code the seller is typing from the buyer's ticket.
+  hCode: string;
   stTab: 'listings' | 'sold' | 'lent'; photos: number; ptype: Kind; dstep: number; dTitle: string; dDesc: string; dPrice: number; posted: Posted[]; lastTitle: string; shared: boolean;
   mgId: string; mg: Record<string, Mg>;
   done: Record<string, boolean>;
@@ -73,6 +80,7 @@ export function initialState(): State {
     photo: '', photoErr: '', leo: 'offer', kim: 'none', scamShown: false, reason: 0, block: true, blocked: 0, reported: false, offCampusSent: false,
     rating: 0, rateTags: ['On time'], rateFor: '', resched: false,
     sPick: 'counter', sMsg: '', sEdited: false, sCounter: 0,
+    hCode: '',
     stTab: 'listings', photos: 0, ptype: 'diy', dstep: 0, dTitle: '', dDesc: '', dPrice: 0, posted: [], lastTitle: '', shared: false,
     mgId: 'hat', mg: { hat: { price: 24, mto: true, paused: false, sold: false }, tote: { price: 28, mto: false, paused: false, sold: false }, plant: { price: 18, mto: false, paused: false, sold: true } },
     done: {} };

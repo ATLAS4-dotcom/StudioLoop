@@ -65,7 +65,7 @@ describe.skipIf(!LIVE)('live: two students complete a real deal', () => {
     return read(await createDeal(who, { listing_id: listingId, offer: amount, message: 'Hi Sam! Would you take $' + amount + '?', slot: 0, slot_key: key }));
   }
 
-  const step = async (who: Student, deal_id: string, action: string, extra: { price?: number; message?: string; stars?: number; tags?: string[] } = {}) =>
+  const step = async (who: Student, deal_id: string, action: string, extra: { price?: number; message?: string; stars?: number; tags?: string[]; code?: string } = {}) =>
     read(await dealAction(who, { deal_id, action, ...extra } as Parameters<typeof dealAction>[1]));
 
   const dealRow = async (id: string) => (await admin.from('deals').select('stage, ended, price, counter, rating, slot_key, meet_on').eq('id', id).single()).data!;
@@ -116,6 +116,15 @@ describe.skipIf(!LIVE)('live: two students complete a real deal', () => {
     expect(await listingStatus(book)).toBe('reserved');
     expect((await step(ana, dealId, 'cancel')).body.error).toBe('bad_transition'); // too late once booked
 
+    // The handoff: Sam enters the code from Ana's ticket; a rating before it is refused.
+    expect((await step(ana, dealId, 'rate', { stars: 5 })).body.error).toBe('no_handoff');
+    const code = (await ana.sb.from('deal_codes').select('code').eq('deal_id', dealId).single()).data!.code as string;
+    expect((await sam.sb.from('deal_codes').select('code').eq('deal_id', dealId)).data).toStrictEqual([]);
+    expect((await step(ana, dealId, 'handoff', { code })).status).toBe(403);
+    const miss = await step(sam, dealId, 'handoff', { code: String((Number(code) + 1) % 10000).padStart(4, '0') });
+    expect(miss.status).toBe(200);
+    expect(miss.body.wrong_code).toBe(true);
+    expect((await step(sam, dealId, 'handoff', { code })).body.wrong_code).toBeUndefined();
     expect((await step(ana, dealId, 'rate', { stars: 5, tags: ['On time', 'Friendly'] })).status).toBe(200);
     expect((await dealRow(dealId))).toMatchObject({ stage: 'done', price: 28, rating: 5 });
     expect(await listingStatus(book)).toBe('sold');

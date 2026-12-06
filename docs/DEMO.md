@@ -18,7 +18,7 @@ The approved prototype (`design/Final-P0.dc.html`) is a **one-phone** demo: its 
 | 2 | Find BIO 210 the cheapest way (library, classmate, bookstore) | **Changed.** With the demo sellers off there is no "Cheapest way" ladder; Loopy compares real StudioLoop copies only | Cut (the ladder). See [Not in this demo](#not-in-this-demo) |
 | 3 | Get it with Loopy: approve an offer | **Real.** Claude drafts the message with tools; meetup times from both students' free times; Safety checks it on send | Yes |
 | 4 | Handle a counter-offer | **Changed.** The seller is a real student who answers in Loopy (Accept / Counter / Decline), not a scripted reply | Yes |
-| 5 | Confirm the meetup, hand off, rate | **Real**, except the handoff code (a fixed number nobody can enter yet) | Yes, without the scam card, the off-campus card, Report and reschedule |
+| 5 | Confirm the meetup, hand off, rate | **Real.** Since v0.5 the seller enters the buyer's real handoff code before the rating | Yes, without the scam card, the off-campus card, Report and reschedule |
 | 6 | Reply to a buyer as a seller | **Changed.** A real buyer's offer in the same card the prototype used for Leo | Merged into beat 4 |
 | 7 | Post your work with Loopy | **Real.** Photo upload, Claude's draft from the photo, Safety, seller's own price, published with the photo | Yes (opening beat) |
 | 8 | See Safety step in | **Real.** The word list and Claude Haiku; Publish is disabled | Not in the 3 minutes; a [Q&A extra](#e-judge-qa-where-the-answers-are) |
@@ -58,7 +58,7 @@ Notes for the script:
 - **Changing the offer redrafts.** Loopy is asked again 0.6 s after the offer stops changing, one request at a time, and only the draft for the latest offer is shown. Claude takes a few seconds. If Thet has typed in the message, Loopy leaves his words alone.
 - **No reloads.** While Discover is open it reloads its listings every 15 s. On every screen the app checks your deals (every 15 s on Discover, Studio, Loopy, a deal or the ticket), and a deal that changes stage reloads Discover and Studio, which is how the sale reaches Ye's Studio. Opening a screen loads what it shows, and clicking into a window (it gets focus) or switching back to its tab reloads everything at once: that's the presenter's move when a screen should update now.
 - **Seller's suggestions are the app's, not Claude's.** Ye's card says "Suggested: “…”" and her pill "Suggested reply": those drafts come from code (`sellerDraft`), so don't call them Claude's.
-- **The meetup is never today.** Times start tomorrow (Mon–Fri, 10 AM–3 PM). Thet tapping "We handed it off" on stage stands in for the real handoff; if the item is in the room, hand it over for real.
+- **The meetup is never today.** Times start tomorrow (Mon–Fri, 10 AM–3 PM). Ye enters the code from Thet's ticket on her phone (Confirm handoff), then Thet taps "We handed it off" and rates; if the item is in the room, hand it over for real.
 - **Running long?** Don't stop on the item page at 0:50: tap the card and go straight to Get it with Loopy.
 
 Things on screen **not to read aloud or claim**, because v0.4.1 doesn't do them (the text is the prototype's and the UI is frozen):
@@ -66,7 +66,6 @@ Things on screen **not to read aloud or claim**, because v0.4.1 doesn't do them 
 - "Use your own photos: Safety checks them online." (Add photos): nothing checks photos online.
 - "Pricing from similar CUNY sales" (drafting step): the range comes from real listings only when there are at least three comparable ones; until then it is Claude's estimate.
 - "Loopy tells you when someone wants it." (Posted) and "Loopy reminds you 1 hour before." (ticket): there are no notifications.
-- "Ye enters this code to confirm the handoff. Safety logs it…" (ticket): nobody can enter the code yet.
 - "daytime, staffed" (accepted card): not checked by anything.
 - "They got it too." (toast after Confirm meetup): Ye sees it when her Loopy refreshes, not as a notification.
 
@@ -98,7 +97,6 @@ Things on screen **not to read aloud or claim**, because v0.4.1 doesn't do them 
 | Limit | What to say |
 |---|---|
 | **No push or email notifications, and no live push.** The app polls: the other side's move shows within 15 s on Discover, Studio, Loopy, a deal or the ticket (within a minute on other screens), and at once when a screen opens or the window gets focus. | "No notifications yet: the app checks every 15 seconds, and right away when you come back to it." |
-| **The handoff code can't be entered yet.** The ticket shows a fixed code; the deal finishes when the buyer confirms the handoff and rates. | "The code is the next step; today the buyer confirms the handoff." |
 | **No bookstore or library prices.** With the demo sellers off, Loopy uses real StudioLoop data only: other students' copies and past StudioLoop sales. | "We only show prices we can stand behind: real StudioLoop listings and sales." |
 | **Payment happens in person.** Cash or Zelle at the meetup; nothing is paid in the app. | "StudioLoop sets up the meetup on campus; they pay in person." |
 | **The fair range is Claude's estimate until there are three comparable listings.** | "As the market grows, the range comes from real listings." |
@@ -193,7 +191,7 @@ These are in the prototype or on screen but aren't real in v0.4.1, so the demo n
 - **A real seller's maker Studio page.** Only Maya's sample Studio exists.
 - **Questions to sellers.** "Ask Ye a question" sends nothing.
 - **Notifications**, "Loopy is watching" alerts, meetup reminders, **Share** links.
-- **Entering the handoff code**, and **rescheduling** ("Can’t make it? Ask Loopy to reschedule" changes only the label).
+- **Rescheduling** ("Can’t make it? Ask Loopy to reschedule" changes only the label).
 - **Views and saves** on listings (always 0).
 - **Moderator approval** of held listings.
 - **The seller rating the buyer.** Only buyers rate, as in the prototype.
@@ -242,7 +240,7 @@ Functions are named rather than line numbers, so this stays true as the files ch
 | Seller row pills: Offer, Replied, Meetup, Done ★n | `sellerStatus` in `src/lib/algo/dealFlow.ts` |
 | Studio shows the sale without a reload; Sold tab, sold count, earned at the agreed price, average rating | `loadStudio`, `savedStatus` in `src/lib/api.ts`; `mgOf`, `dealPrice` in `src/lib/view.ts`; `studioStats`, `rowToStudioWork`, `averageRating` in `src/lib/algo/studio.ts` |
 | The ticket names the real seller after the booking takes the listing out of Discover | `dealListings` kept by `fetchListings` in `src/lib/api.ts`; `tk` in `src/lib/view.ts` |
-| The handoff code is fixed and can't be entered | `src/screens/MeetupTicket.tsx`; "About this demo" in `src/lib/demoNote.ts` |
+| The handoff code: only the buyer reads it, the seller enters it (5 tries), no rating before it | `public.deal_codes`, `deal_step('handoff')` and `private.deal_guard()` in `supabase/migrations/20261209000000_handoff_code.sql`; `sendHandoffCode` in `src/lib/api.ts`; `test/live/dealFlow.test.ts` |
 | "About this demo" opens once per account and lists the simulated parts | `src/app/AboutDemo.tsx`; `shouldShowDemoNote`, `demoNoteItems` in `src/lib/demoNote.ts` |
 | AI rate limits per account | `LIMITS` in `src/server/ai/guard.ts` |
 | Deadlines: draft 12 s, Loopy 20 s | `DEADLINE_MS` in `src/server/ai/guard.ts` |

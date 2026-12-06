@@ -46,10 +46,18 @@ describe.skipIf(!LIVE)('live: deal stages, reservation and expiry are enforced b
     return r.data!.id as string;
   }
 
-  const step = (deal: string, actor: Person, action: string, extra: { p_price?: number; p_stars?: number; p_tags?: string[] } = {}) =>
+  const step = (deal: string, actor: Person, action: string, extra: { p_price?: number; p_stars?: number; p_tags?: string[]; p_code?: string } = {}) =>
     admin.rpc('deal_step', { p_deal: deal, p_actor: actor.id, p_action: action, ...extra });
 
   const stageOf = async (deal: string) => (await admin.from('deals').select('stage, ended, price, counter, rating').eq('id', deal).single()).data!;
+
+  const handoffOf = async (deal: string) => (await admin.from('deals').select('handoff_at, handoff_tries').eq('id', deal).single()).data!;
+
+  // The buyer's code, read the way the ticket reads it (the buyer's own client, through RLS).
+  const codeOf = async (deal: string) => ((await buyer.client.from('deal_codes').select('code').eq('deal_id', deal).maybeSingle()).data?.code ?? null) as string | null;
+
+  // A code that is not the right one.
+  const wrong = (code: string) => String((Number(code) + 1) % 10000).padStart(4, '0');
 
   beforeAll(async () => {
     admin = createClient(env('NEXT_PUBLIC_SUPABASE_URL'), env('SUPABASE_SECRET_KEY'), OPTS);
@@ -92,12 +100,43 @@ describe.skipIf(!LIVE)('live: deal stages, reservation and expiry are enforced b
     expect((await step(d, seller, 'confirm')).error?.message).toMatch(/deal_not_yours/);
     expect((await step(d, buyer, 'confirm')).error).toBeNull();
     expect((await admin.from('listings').select('status').eq('id', l).single()).data!.status).toBe('reserved');
+    // The handoff: the buyer's code, entered by the seller, before any rating.
+    expect((await step(d, buyer, 'rate', { p_stars: 4 })).error?.message).toMatch(/deal_no_handoff/);
+    const code = await codeOf(d);
+    expect(code).toMatch(/^[0-9]{4}$/);
+    expect((await step(d, buyer, 'handoff', { p_code: code! })).error?.message).toMatch(/deal_not_yours/); // a real seller enters it
+    expect((await step(d, seller, 'handoff', { p_code: wrong(code!) })).error).toBeNull(); // a wrong try is recorded, not refused
+    expect(await handoffOf(d)).toMatchObject({ handoff_at: null, handoff_tries: 1 });
+    expect((await step(d, seller, 'handoff', { p_code: code! })).error).toBeNull();
+    expect((await handoffOf(d)).handoff_at).not.toBeNull();
+    expect((await step(d, seller, 'handoff', { p_code: code! })).error?.message).toMatch(/deal_bad_transition/); // once
     expect((await step(d, buyer, 'rate', { p_stars: 4, p_tags: ['On time'] })).error).toBeNull();
     expect(await stageOf(d)).toMatchObject({ stage: 'done', rating: 4 });
     const rating = await admin.from('ratings').select('rater_id, ratee_id, stars, tags').eq('deal_id', d).single();
     expect(rating.data).toStrictEqual({ rater_id: buyer.id, ratee_id: seller.id, stars: 4, tags: ['On time'] });
     expect((await admin.from('listings').select('status').eq('id', l).single()).data!.status).toBe('sold');
     expect((await step(d, buyer, 'rate', { p_stars: 5 })).error).not.toBeNull(); // only once
+  });
+
+  it('only the buyer reads the handoff code; 5 wrong codes lock the handoff; no handoff before booking', async () => {
+    const l = await listing();
+    const d = await offer(l, buyer);
+    expect((await step(d, seller, 'accept')).error).toBeNull();
+    expect((await step(d, seller, 'handoff', { p_code: '0000' })).error?.message).toMatch(/deal_bad_transition/); // not booked yet
+    expect(await codeOf(d)).toBeNull(); // no code before booking
+    expect((await step(d, buyer, 'confirm')).error).toBeNull();
+    const code = (await codeOf(d))!;
+    expect(code).toMatch(/^[0-9]{4}$/);
+    expect((await seller.client.from('deal_codes').select('code').eq('deal_id', d)).data).toStrictEqual([]);
+    expect((await rival.client.from('deal_codes').select('code').eq('deal_id', d)).data).toStrictEqual([]);
+    expect((await buyer.client.from('deal_codes').insert({ deal_id: d, code: '1234' })).error?.code).toBe('42501');
+    expect((await buyer.client.from('deal_codes').update({ code: '1234' }).eq('deal_id', d)).error?.code).toBe('42501');
+    // The browser can't write the handoff itself either.
+    expect((await seller.client.from('deals').update({ handoff_at: new Date().toISOString() }).eq('id', d)).error?.code).toBe('42501');
+    for (let i = 0; i < 5; i++) expect((await step(d, seller, 'handoff', { p_code: wrong(code) })).error).toBeNull();
+    expect(await handoffOf(d)).toMatchObject({ handoff_at: null, handoff_tries: 5 });
+    expect((await step(d, seller, 'handoff', { p_code: code })).error?.message).toMatch(/deal_code_locked/);
+    expect((await step(d, buyer, 'rate', { p_stars: 5 })).error?.message).toMatch(/deal_no_handoff/);
   });
 
   it('decline (seller only) and cancel (either side, never after booking)', async () => {
