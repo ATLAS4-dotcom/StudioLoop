@@ -151,9 +151,15 @@ export function listingSeller(id: string): string | undefined {
  * shows them from st.posted. A successful empty result empties Discover (its "Nothing here yet." state).
  * On a failure Discover keeps the listings of an earlier successful load; if none has succeeded it shows
  * its error state (listingsFailed), never the prototype's ITEMS. Also reads the demo switch (demoSellersOn).
+ * Called again in the background (Discover's polling, tab and window focus, deal changes), so it runs one
+ * at a time: a call made while one runs makes it run once more afterwards, and the newest answer wins.
  * @returns A promise that settles when the cache is updated (or left alone).
  */
-export async function loadListings(): Promise<void> {
+export function loadListings(): Promise<void> {
+  return listingsLoader();
+}
+
+async function fetchListings(): Promise<void> {
   const sb = browserSupabase();
   if (!sb) return;
   let ok = false;
@@ -173,6 +179,10 @@ export async function loadListings(): Promise<void> {
     sampleListings = new Set(rows.filter((row) => demo.has(row.seller_id)).map((row) => row.id));
     listingSellers = new Map(rows.map((row) => [row.id, row.seller_id]));
     verifiedListings = new Set(rows.filter((row) => row.seller_verified === true).map((row) => row.id));
+    // A booking reserves the listing and a rating sells it, so this reload drops it from Discover; the deal's
+    // screens and ticket still need it, and loadDeals fetches only what isn't loaded, so keep it for the deal.
+    const stillLive = new Set(rows.map((row) => row.id));
+    for (const old of listingCache) if (dealListingIds.has(old.id) && !stillLive.has(old.id)) dealListings.set(old.id, old);
     listingCache = rows.map((row) => rowToItem(withReputation(row, reputations.get(row.seller_id))));
     void loadPhotos(rows.map((row) => row.id));
   } finally {
@@ -360,6 +370,8 @@ export type DealMessage = { mine: boolean; body: string };
 let sellerDeals: SellerDeal[] = [];
 // Listings of your deals that Discover doesn't load: reserved or sold items, and your own.
 const dealListings = new Map<string, Item>();
+// The listings your deals point to (from the last loadDeals), so a Discover reload keeps them; see fetchListings.
+let dealListingIds = new Set<string>();
 const dealMessages = new Map<string, DealMessage[]>();
 // Deals with a step on its way (listing id for a buyer's deal, deal id for a seller's), so a refresh that
 // lands meanwhile doesn't flip the screen back to the old stage.
@@ -401,7 +413,8 @@ export async function loadDeals(): Promise<Record<string, Deal> | null> {
   for (const row of rows) if (row.buyer_id === me) deals[row.listing_id] = rowToDealB2(row, now);
   const selling = rows.filter((row) => row.seller_id === me);
 
-  const missing = [...new Set(rows.map((row) => row.listing_id))].filter((id) => !listingCache.some((x) => x.id === id));
+  dealListingIds = new Set(rows.map((row) => row.listing_id));
+  const missing = [...dealListingIds].filter((id) => !listingCache.some((x) => x.id === id));
   const buyerIds = [...new Set(selling.map((row) => row.buyer_id))];
   const [cards, people] = await Promise.all([
     missing.length ? sb.from('listing_cards').select(CARD_COLS).in('id', missing) : Promise.resolve({ data: [], error: null }),
@@ -770,6 +783,28 @@ export function getStudio(): { status: StudioStatus; works: StudioWork[]; rating
  * @param id A database listing id.
  * @returns Its Mg, or undefined when it isn't one of the listings loadStudio() read.
  */
+/**
+ * The database id of one of your listings: one published this session goes by its local id (p1, p2, …)
+ * on screen until a reload.
+ * @param id A listing's local or database id.
+ * @returns Its database id (the same id when it has no local one).
+ */
+export function savedListingId(id: string): string {
+  return publishedIds[id] || id;
+}
+
+/**
+ * The status the database holds for one of your listings, as of the last Studio load: a listing published
+ * this session shows on screen under its local id and keeps its first state there (st.mg), so the screen
+ * reads a later sale or reservation from here.
+ * @param id A listing's local or database id.
+ * @returns 'live', 'paused', 'reserved' or 'sold', or undefined before a Studio load has seen it.
+ */
+export function savedStatus(id: string): string | undefined {
+  const dbId = savedListingId(id);
+  return ownRows.find((row) => row.id === dbId)?.status;
+}
+
 export function studioMg(id: string): Mg | undefined {
   const work = studioWorks.filter((w) => w.id === id)[0];
   return work ? { ...work.mg } : undefined;
@@ -779,9 +814,15 @@ export function studioMg(id: string): Mg | undefined {
  * Loads your Studio (App.tsx calls it after each account sync for a new profile).
  * Security: every query is filtered to the signed-in profile, and RLS returns only your own listings
  * (held ones included) and the deals you are part of; ratings are public.
+ * Also called in the background (tab and window focus, deal changes): one at a time like loadListings,
+ * and a background refresh that fails keeps the Studio already on screen instead of its error card.
  * @returns A promise that settles when the Studio cache is updated.
  */
-export async function loadStudio(): Promise<void> {
+export function loadStudio(): Promise<void> {
+  return studioLoader();
+}
+
+async function fetchStudio(): Promise<void> {
   const sb = browserSupabase();
   if (!sb) return;
   if (!profileId) { setStudioStatus('error'); return; }
@@ -792,7 +833,8 @@ export async function loadStudio(): Promise<void> {
   ]);
   if (mine.error || deals.error || ratings.error || !mine.data) {
     console.warn('StudioLoop: could not load your Studio (' + (mine.error || deals.error || ratings.error)?.code + ').');
-    setStudioStatus('error');
+    // A refresh that fails over a Studio that loaded keeps it: its numbers are still right as of the last load.
+    if (studioStatus !== 'ready') setStudioStatus('error');
     return;
   }
   const counts = dealCounts((deals.data || []) as { listing_id: string }[]);
@@ -802,6 +844,38 @@ export async function loadStudio(): Promise<void> {
   setStudioStatus('ready');
   void loadPhotos(studioWorks.map((w) => w.id));
 }
+
+/**
+ * Wraps a loader so that only one copy runs at a time. Background refreshes can overlap (a poll, a tab
+ * opening, the window getting focus); two loads racing could let the older answer overwrite the newer.
+ * A call made while one runs is folded into one more run after it, and its caller waits for that run.
+ * @param load The loader.
+ * @returns The wrapped loader.
+ */
+export function oneAtATime(load: () => Promise<void>): () => Promise<void> {
+  let running: Promise<void> | null = null;
+  let again = false;
+  return function () {
+    if (running) {
+      again = true;
+      return running;
+    }
+    running = (async () => {
+      try {
+        do {
+          again = false;
+          await load();
+        } while (again);
+      } finally {
+        running = null;
+      }
+    })();
+    return running;
+  };
+}
+
+const listingsLoader = oneAtATime(fetchListings);
+const studioLoader = oneAtATime(fetchStudio);
 
 /**
  * Studio's "Try again": saves the account again if the first sync never produced a profile, then reloads.
@@ -1045,6 +1119,7 @@ function forgetAccount(): void {
   lastDealStages = null;
   sellerDeals = [];
   dealListings.clear();
+  dealListingIds = new Set();
   dealMessages.clear();
 }
 

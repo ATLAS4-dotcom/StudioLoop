@@ -16,7 +16,7 @@ Students overpay for textbooks they use for one semester, and campus buy-and-sel
 
 The live demo is at https://studioloop-rouge.vercel.app. Open it on a phone, or in your browser's device mode at 390 px wide (iPhone 14 Pro).
 
-This is a hackathon build. Some parts are simulated: sellers' replies are scripted, and the other students on Discover are sample data. The app shows the full list of what is simulated and what is real once after sign-up, and any time under **Studio → Settings → About this demo**.
+This is a hackathon build. Sign in with a CUNY email (a 6-digit code, no password), and everything you trade is real: you post with a photo and Claude drafts the listing, buyers make offers that Loopy drafts and they approve, sellers accept, counter or decline from their own Loopy inbox, and the meetup time comes from both students' free hours. Discover, Studio and Loopy update by themselves, so two students can try it side by side in two windows. A few parts are not built yet (notifications, entering the handoff code, Share). The app lists them once after sign-up, and any time under **Studio → Settings → About this demo**.
 
 ## Run it locally
 

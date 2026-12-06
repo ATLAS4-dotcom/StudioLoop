@@ -10,7 +10,10 @@ import { view } from '@/lib/view';
 import {
   currentProfileId, fallbackListing, loadDeals, loadSlots, refreshDeals, loadFollows, loadListings, loadStudio, loopyDraft, pendingFollows, resetPost, setApiListener, showLoopyDraft, shownLoopyDraft, syncAccount,
 } from '@/lib/api';
+import type { LoopyMessage } from '@/lib/api';
 import { mergeFollows } from '@/lib/followQueue';
+import { createRedrafter, mayShowDraft, onOfferChange } from '@/lib/loopyRedraft';
+import { pollMs, refreshPlan, type RefreshEvent } from '@/lib/refresh';
 import type { State } from '@/lib/state';
 import { TabBar } from '@/components/TabBar';
 import { Toast } from '@/components/Toast';
@@ -86,30 +89,35 @@ function Phone({ preview }: { preview: boolean }) {
     if (screen === 'post1' && photos === 0) resetPost();
   }, [screen, photos]);
 
-  // Backend: when the buy sheet opens with the prototype's untouched message, Loopy drafts a better one.
-  // It replaces the message only if nothing changed meanwhile (same sheet, same offer, not edited) and its
-  // meetup slot is one the sheet shows; otherwise the buyer keeps what they see. Nothing is sent here.
+  // Backend: Loopy drafts the buy sheet's message, when the sheet opens with the untouched template and
+  // again whenever the buyer changes the offer (the message states one offer). The redrafter debounces
+  // the stepper, keeps one Opus call in flight and shows only a draft for the latest offer; the buyer's
+  // own words are never replaced (src/lib/loopyRedraft.ts). Nothing is sent here.
   const { sheet, item } = state;
+  const redrafter = useMemo(() => createRedrafter<LoopyMessage>({
+    run: (req) => loopyDraft(req.listingId, req.offer),
+    apply: (req, draft) => {
+      const now = get();
+      const shown = shownLoopyDraft(req.listingId);
+      if (now.item !== req.item || !mayShowDraft(now, shown ? shown.message : null, draft.offer)) return;
+      // Its meetup slot must be one the sheet shows; otherwise the buyer keeps what they see.
+      const slotIndex = draft.slot_key === null ? now.slot : a.slotsFor(now.free, req.item).findIndex((s) => s.key === draft.slot_key);
+      if (slotIndex < 0) return;
+      showLoopyDraft(req.listingId, draft);
+      set({ buyMsg: draft.message, buyEdited: true, slot: slotIndex });
+    },
+  }), [get, set, a]);
   // The offer and message as rendered when the sheet opens. Read through an effect event, not get():
-  // get() lags inside a child's effect (CLAUDE.md known issues), and listing offer as a dependency
-  // would start a new Opus call for every step of the offer stepper.
+  // get() lags inside a child's effect (CLAUDE.md known issues).
   const loopyStart = useEffectEvent(() => (state.buyEdited ? null : { item: state.item, offer: state.offer }));
   useEffect(() => {
-    if (sheet !== 'buy') return;
+    if (sheet !== 'buy') { redrafter.cancel(); return; }
     const start = loopyStart();
     if (!start) return;
     const listing = a.item(start.item) || fallbackListing();
-    let current = true;
-    void loopyDraft(listing.id, start.offer).then((draft) => {
-      const now = get();
-      if (!current || !draft || now.sheet !== 'buy' || now.buyEdited || now.offer !== draft.offer) return;
-      const slotIndex = draft.slot_key === null ? now.slot : a.slotsFor(now.free, start.item).findIndex((s) => s.key === draft.slot_key);
-      if (slotIndex < 0) return;
-      showLoopyDraft(listing.id, draft);
-      set({ buyMsg: draft.message, buyEdited: true, slot: slotIndex });
-    });
-    return () => { current = false; };
-  }, [sheet, item, get, set, a]);
+    redrafter.request({ item: start.item, listingId: listing.id, offer: start.offer }, 0);
+  }, [sheet, item, redrafter, a]);
+  useEffect(() => () => redrafter.cancel(), [redrafter]);
 
   // Backend B2: the meetup slots you share with the seller come from the server (both calendars are
   // private), loaded when an item page or the buy sheet opens and again after you edit your free times.
@@ -119,33 +127,49 @@ function Phone({ preview }: { preview: boolean }) {
     if (slotsFor) void loadSlots(slotsFor);
   }, [slotsFor, freeGrid]);
 
-  // Backend B2: offers, counters and answers from the other side arrive by polling (no Realtime yet):
-  // on opening Loopy or a deal, then every 15 s while one is open, else every 60 s so the tab's badge
-  // stays right; never while the page is hidden, and once more when it comes back.
+  // Backend: what other students change arrives by polling (no Realtime yet), with the rules in
+  // src/lib/refresh.ts: a screen opening loads what it shows (Loopy, a deal or the ticket their deals,
+  // Discover its listings, Studio itself); the poll runs every 15 s on those screens,
+  // else every 60 s so the tab's badge stays right; the window coming back into view or getting focus
+  // (two windows side by side never hide) reloads everything. Never while the page is hidden.
   const { screen: openScreen, signed: signedIn } = state;
-  const dealsOpen = openScreen === 'loopy' || openScreen === 'deal' || openScreen === 'ticket';
   useEffect(() => {
     if (!backendConfigured() || !signedIn) return;
-    const tick = () => { if (document.visibilityState === 'visible' && currentProfileId()) void refreshDeals(); };
-    if (dealsOpen) tick();
-    const timer = setInterval(tick, dealsOpen ? 15_000 : 60_000);
-    document.addEventListener('visibilitychange', tick);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
-  }, [signedIn, dealsOpen]);
+    const run = (event: RefreshEvent) => {
+      if (document.visibilityState !== 'visible' || !currentProfileId()) return;
+      const plan = refreshPlan(event, openScreen);
+      if (plan.deals) void refreshDeals();
+      if (plan.listings) void loadListings();
+      if (plan.studio) void loadStudio();
+    };
+    run('open');
+    const timer = setInterval(() => run('tick'), pollMs(openScreen));
+    const onFocus = () => run('focus');
+    document.addEventListener('visibilitychange', onFocus);
+    window.addEventListener('focus', onFocus);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', onFocus); window.removeEventListener('focus', onFocus); };
+  }, [signedIn, openScreen]);
 
-  // Backend: Loopy's message states one offer (and, for a textbook, the saving at that offer). When the
-  // buyer changes the offer, an untouched Loopy message goes back to the prototype's template, which
-  // follows the offer, so the sheet never sends a message about another price.
-  // Reads the rendered state, not get(): the store updates get() in its own effect, which runs after this one.
-  const { offer, buyEdited, buyMsg } = state;
-  useEffect(() => {
-    if (sheet !== 'buy') return;
-    const listing = a.item(item) || fallbackListing();
+  // Backend: when the buyer changes the offer, Loopy's untouched draft (it names the old offer) goes back
+  // to the prototype's template, which follows the offer, and Loopy is asked again for the new one; the
+  // sheet never sends a message about another price. Text the buyer typed stays as it is.
+  // Reads the rendered state through an effect event, not get(): get() lags inside an effect.
+  const { offer } = state;
+  const lastOffer = useRef<{ item: string; offer: number } | null>(null);
+  const offerChanged = useEffectEvent((offerNow: number) => {
+    const listing = a.item(state.item) || fallbackListing();
     const shown = shownLoopyDraft(listing.id);
-    if (!shown || shown.offer === offer) return;
-    showLoopyDraft(listing.id, null);
-    if (buyEdited && buyMsg === shown.message) set({ buyEdited: false });
-  }, [sheet, item, offer, buyEdited, buyMsg, set, a]);
+    const step = onOfferChange({ buyEdited: state.buyEdited, buyMsg: state.buyMsg }, shown, offerNow);
+    if (step.revert) { showLoopyDraft(listing.id, null); set({ buyEdited: false }); }
+    if (step.redraft) redrafter.request({ item: state.item, listingId: listing.id, offer: offerNow });
+  });
+  useEffect(() => {
+    if (sheet !== 'buy') { lastOffer.current = null; return; }
+    const prev = lastOffer.current;
+    lastOffer.current = { item, offer };
+    if (!prev || prev.item !== item || prev.offer === offer) return;
+    offerChanged(offer);
+  }, [sheet, item, offer]);
 
   // Backend: once signed in, save the profile and free times (debounced). Onboarding answers and
   // later edits (Settings → free times) all land here; nothing in the screens changes.

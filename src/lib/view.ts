@@ -8,7 +8,7 @@
 // Slice 4: studio (studio, post flow, posted, manage, settings, sign out) and the profile photo sheet.
 
 import { BANNED, DAYS, DEMO_CODE, HOURS, ICON, INTERESTS, KB, KL, LADDER, LOGIN_RE, MAJORS, SAMPLE_PHOTO, SCHOOLS, SPOTS, WHY, type IconKey, type Item, type Kind } from './mock';
-import { codeFrom, demoSellersOn, fallbackListing, followedMakers, getDealMessages, getDealsStatus, getSellerDeal, getSellerDeals, getSlots, listingsFailed, loadMessages, sellerReply, cancelDeal, retryDeals, retryListings, getDraft, getListings, getStudio, hasPostPhoto, hasVerifiedEmail, heldUntilVerified, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, NO_PHOTO_TOAST, photoFor, postPhotoUrl, publishListing, removePostPhoto, retryStudio, saveFollow, sendOffer, studioMg } from './api';
+import { codeFrom, demoSellersOn, fallbackListing, followedMakers, getDealMessages, getDealsStatus, getSellerDeal, getSellerDeals, getSlots, listingsFailed, loadMessages, sellerReply, cancelDeal, retryDeals, retryListings, getDraft, getListings, getStudio, hasPostPhoto, hasVerifiedEmail, heldUntilVerified, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, NO_PHOTO_TOAST, shownLoopyDraft, savedListingId, savedStatus, photoFor, postPhotoUrl, publishListing, removePostPhoto, retryStudio, saveFollow, sendOffer, studioMg } from './api';
 import { demoSellers } from './algo/seed';
 import { collegeProvedBy } from './algo/cunyEmail';
 import { backendConfigured } from './supabase/configured';
@@ -70,7 +70,7 @@ export function view(st: State, a: Actions) {
   // ---------- discover ----------
   const q = (st.q || '').trim(), ql = q.toLowerCase();
   const cm = q.toUpperCase().replace(/[^A-Z0-9]/g, '').match(/^([A-Z]{2,4})(\d{3})$/), course = cm ? cm[1] + ' ' + cm[2] : '';
-  const posts: Listing[] = st.posted.filter(function (p) { return !listingHeld(p.id); }).map(function (p) { return { id: p.id, k: p.k, t: p.t, seller: 'You', cat: p.cat, course: p.k === 'book' ? p.cat : '', price: p.p, tile: p.tile, ic: p.ic, tags: [], mine: true }; });
+  const posts: Listing[] = st.posted.filter(function (p) { return !listingHeld(p.id) && (savedStatus(p.id) || 'live') === 'live'; }).map(function (p) { return { id: p.id, k: p.k, t: p.t, seller: 'You', cat: p.cat, course: p.k === 'book' ? p.cat : '', price: p.p, tile: p.tile, ic: p.ic, tags: [], mine: true }; });
   const all: Listing[] = (getListings() as Listing[]).concat(posts);
   const isAcad = function (x: Listing) { return x.k === 'book' || !!x.course; };
   let list = all.filter(function (x) { return (st.chip === 'all' || (st.chip === 'acad' ? isAcad(x) : x.k === st.chip)) && (course ? x.course === course : (!ql || (x.t + ' ' + x.seller + ' ' + x.cat + ' ' + KL[x.k]).toLowerCase().indexOf(ql) >= 0)); });
@@ -131,9 +131,9 @@ export function view(st: State, a: Actions) {
   };
   sellerDeals.forEach(function (sd) {
     if (sd.deal.stage !== 'sent' || !sd.listing) { return; }
-    okList.push({ title: firstName(sd.buyerName) + ' offered $' + sd.deal.offer + ' for your ' + inSentence(shortTitle(sd.listing.t)), body: 'Loopy drafted: “' + replyDraft(sd) + '”', btn: 'Review reply', go: function () { openSellerDeal(sd as SellerDeal); } });
+    okList.push({ title: firstName(sd.buyerName) + ' offered $' + sd.deal.offer + ' for your ' + inSentence(shortTitle(sd.listing.t)), body: 'Suggested: “' + replyDraft(sd) + '”', btn: 'Review reply', go: function () { openSellerDeal(sd as SellerDeal); } });
   });
-  if (demoOn && st.leo === 'offer') { okList.push({ title: 'Leo offered $20 for your bucket hat', body: 'Loopy drafted: “Yes, navy works! I can do $22 since navy yarn costs more.”', btn: 'Review reply', go: function () { set({ screen: 'deal', item: 'leo' }); } }); }
+  if (demoOn && st.leo === 'offer') { okList.push({ title: 'Leo offered $20 for your bucket hat', body: 'Suggested: “Yes, navy works! I can do $22 since navy yarn costs more.”', btn: 'Review reply', go: function () { set({ screen: 'deal', item: 'leo' }); } }); }
   if (demoOn && st.kim === 'request') { okList.push({ title: 'Maya sent a quote for your custom pair', body: '$' + Math.min(st.cBudget, 19) + ', ready ' + st.cBy + '. Accept to book a meetup.', btn: 'Review quote', go: function () { set({ screen: 'deal', item: 'kim' }); } }); }
   const ok = okList[0];
   const rows: { title: string; who: string; tile: string; icon: string; status: string; cls: string; open: () => void }[] = [];
@@ -174,13 +174,13 @@ export function view(st: State, a: Actions) {
       dl = { head: sd.buyerName + ' · ' + shortTitle(x.t), sub: 'You’re selling · listed $' + x.price, tile: x.tile, icon: ICON[x.ic], seller: buyer, status: stt[0], cls: stt[1],
         msgs: said ? said.map(function (m) { return { cls: m.mine ? 'me' : 'them', text: m.body, note: m.mine }; }) : (d.msg ? [{ cls: 'them', text: d.msg, note: false }] : []),
         waiting: d.stage === 'counter' || d.stage === 'accepted',
-        sellerDraft: open, sellerPick: open, draftLabel: 'Loopy drafted a reply', draftText: text, draftNote: note, draftBtn: 'Approve & send',
+        sellerDraft: open, sellerPick: open, draftLabel: 'Suggested reply', draftText: text, draftNote: note, draftBtn: 'Approve & send',
         sellerCounter: open && pick === 'counter', counterLabel: 'Your counter · offer $' + d.offer + ' · listed $' + x.price, counterErr: counterErr,
         closed: closedLine(d.stage, d.ended, 'seller', buyer), booked: d.stage === 'booked' && sl.when ? sl.when + ' · ' + sl.where : '', canCancel: canCancel(d.stage) };
     } else if (st.item === 'leo') {
       dl = { head: 'Leo T. · Bucket hat', sub: 'You’re selling · listed $24', tile: '#E0EAD8', icon: ICON.hat, seller: 'Leo', status: st.leo === 'offer' ? 'Offer' : (st.leo === 'replied' ? 'Replied' : 'Meetup'), cls: st.leo === 'offer' ? 'p-wait' : 'p-ok',
         msgs: [{ cls: 'them', text: 'Hey! Would you do $20? Can you make it in navy?', note: false }].concat(st.leo !== 'offer' ? [{ cls: 'me', text: 'Yes, navy works! I can do $22 since navy yarn costs more. Ready Friday.', note: true }] : []).concat(st.leo === 'booked' ? [{ cls: 'them', text: 'Deal, $22! See you Thu 2:30 at Fiterman.', note: false }] : []),
-        sellerDraft: st.leo === 'offer', draftLabel: 'Loopy drafted a reply', draftText: '“Yes, navy works! I can do $22 since navy yarn costs more. Ready Friday.”', draftNote: 'Your floor is $20 (yarn + 3 hours). Loopy suggests $22.', draftBtn: 'Approve & send' };
+        sellerDraft: st.leo === 'offer', draftLabel: 'Suggested reply', draftText: '“Yes, navy works! I can do $22 since navy yarn costs more. Ready Friday.”', draftNote: 'Your floor is $20 (yarn + 3 hours). Loopy suggests $22.', draftBtn: 'Approve & send' };
     } else if (st.item === 'kim') {
       const quote = Math.min(st.cBudget, 19);
       dl = { head: 'Maya L. · Custom earrings', sub: 'Silver pearl pair · by ' + st.cBy, tile: '#EADCF2', icon: ICON.gem, seller: 'Maya', status: st.kim === 'request' ? 'Quote' : 'Booked', cls: st.kim === 'request' ? 'p-info' : 'p-ok',
@@ -211,13 +211,13 @@ export function view(st: State, a: Actions) {
   const SAMPLE: Work[] = [{ id: 'hat', t: 'Crochet bucket hat', ic: 'hat', tile: '#E0EAD8', k: 'diy', views: 48, saves: 5, deals: 2 }, { id: 'tote', t: 'Crochet market tote', ic: 'bag', tile: '#F3E2D2', k: 'diy', views: 31, saves: 3, deals: 1 }, { id: 'plant', t: 'Macramé plant hanger', ic: 'plant', tile: '#E8E4F4', k: 'diy', views: 22, saves: 1, deals: 1 }];
   const BASE: Work[] = demoStudio ? SAMPLE : studio.works;
   const mine: Work[] = st.posted.map(function (p): Work { return { id: p.id, t: p.t, ic: p.ic, tile: p.tile, k: p.k, views: 0, saves: 0, deals: 0, isNew: true, held: listingHeld(p.id) }; }).concat(BASE);
-  const mgOf = function (id: string): Mg { return st.mg[id] || studioMg(id) || { price: 20, mto: false, paused: false, sold: false }; };
+  const mgOf = function (id: string): Mg { const m = st.mg[id] || studioMg(id) || { price: 20, mto: false, paused: false, sold: false }; return !m.sold && savedStatus(id) === 'sold' ? Object.assign({}, m, { sold: true }) : m; };
   const works = mine.filter(function (w) { const m = mgOf(w.id); return st.stTab === 'sold' ? m.sold : (st.stTab === 'lent' ? false : !m.sold); }).map(function (w) { const m = mgOf(w.id); return { title: w.t, meta: m.sold ? 'Sold' : (w.held ? 'In review' : (m.paused ? 'Paused' : (w.isNew ? 'New · just posted' : (m.mto ? 'Made to order' : 'In stock')))), metaCls: !m.sold && w.held ? 'pill p-wait' : 'meta', price: '$' + m.price, tile: w.tile, icon: ICON[w.ic], photo: photoFor(w.id), kind: KL[w.k], kindBg: KB[w.k], aria: w.t + ', manage listing', open: function () { set({ screen: 'manage', mgId: w.id }); } }; });
   // Real-only mode: with a backend, a listing that isn't yours (or is gone) shows blank, never the sample hat.
   const BLANK_WORK: Work = { id: '', t: '', ic: 'bag', tile: '#F1F1F4', k: 'used', views: 0, saves: 0, deals: 0 };
   const mw = mine.filter(function (w) { return w.id === st.mgId; })[0] || BASE[0] || (demoStudio ? SAMPLE[0] : BLANK_WORK), mm = mgOf(mw.id);
   // B2: a work sold through a deal earned the agreed price, not the listed one.
-  const dealPrice = function (id: string) { const done = sellerDeals.filter(function (x) { return x.listingId === id && x.deal.stage === 'done'; })[0]; return done ? done.deal.price : undefined; };
+  const dealPrice = function (id: string) { const done = sellerDeals.filter(function (x) { return x.listingId === savedListingId(id) && x.deal.stage === 'done'; })[0]; return done ? done.deal.price : undefined; };
   const stats = studioStats(mine.map(function (w) { const m = mgOf(w.id), p = dealPrice(w.id); return p ? Object.assign({}, m, { price: p }) : m; }));
   const stLoad = ds === 'loading' || studio.status === 'loading', stErr = !stLoad && (ds === 'error' || studio.status === 'error');
   const stEmpty = !stLoad && !stErr && (ds === 'empty' || (!demoStudio && mine.length === 0));
@@ -235,6 +235,11 @@ export function view(st: State, a: Actions) {
   const tabScreens: Partial<Record<Screen, number>> = { feed: 1, loopy: 1, studio: 1 };
   const buyItem = it0, bd = dealFor(buyItem.id);
   const defaultMsg = 'Hi ' + buyItem.seller.split(' ')[0] + '! ' + (buyItem.k === 'book' ? 'I need this for ' + buyItem.course + ' this spring. ' : 'I love this! ') + 'Would you take $' + st.offer + '? I’m free ' + ((slots[st.slot] || slots[0] || { when: '' }).when.replace(' · ', ' at ')) + '.';
+  // Honesty: the buy sheet says "Loopy drafted" only while Claude's draft is in the box (loopyDraft keeps
+  // only source 'claude'); the app's own template is a starter message, and the sparkle marks Claude only.
+  const claudeDraft = st.buyEdited ? shownLoopyDraft(buyItem.id) : null;
+  const drafted = !claudeDraft ? { label: 'Starter message — edit it', ai: false }
+    : { label: st.buyMsg === claudeDraft.message && claudeDraft.offer === st.offer ? 'Loopy drafted this' : 'Loopy drafted · you edited', ai: true };
   const QS = buyItem.k === 'book' ? ['Includes lab manual?', 'Which edition?', 'Any writing inside?', 'Still available?'] : ['Still available?', 'Other colors?', 'How long to make?', 'Materials?'];
   const ASK: Record<string, string> = { 'Includes lab manual?': 'does it include the lab manual?', 'Which edition?': 'which edition is it exactly?', 'Any writing inside?': 'is there writing or highlighting inside?', 'Still available?': 'is it still available?', 'Other colors?': 'could you make it in other colors?', 'How long to make?': 'how long does one take to make?', 'Materials?': 'what materials do you use?' };
   return {
@@ -296,6 +301,7 @@ export function view(st: State, a: Actions) {
     // sheets
     shBuy: st.sheet === 'buy', shAsk: st.sheet === 'ask', shCustom: st.sheet === 'custom', shReport: st.sheet === 'report', shRate: st.sheet === 'rate',
     loopyNote: st.buyEdited ? loopyNote(buyItem.id, st.offer) : '',
+    draftedLabel: drafted.label, draftedAi: drafted.ai,
     buyMsg: st.buyEdited ? st.buyMsg : defaultMsg, setBuyMsg: function (e: ValEvent) { set({ buyMsg: e.target.value, buyEdited: true }); },
     offerLabel: '$' + st.offer, offerDown: function () { set({ offer: Math.max(buyItem.lo - 2, st.offer - 1) }); }, offerUp: function () { set({ offer: Math.min(buyItem.price, st.offer + 1) }); },
     noSlots: slots.length === 0 && !slotsLoading, slots: slots.map(function (s, n) { return { when: s.when, where: s.where, on: tf(st.slot === n), pick: function () { set({ slot: n }); } }; }),

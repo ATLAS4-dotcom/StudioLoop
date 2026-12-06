@@ -227,7 +227,7 @@ A deal moves through `sent → counter → accepted → booked → done`, or end
 - **Offers.** One open deal per buyer per listing, never on your own listing, and never on a reserved or sold one.
 - **Ratings** are written by `deal_step` in the same transaction that finishes the deal.
 
-The other side's moves arrive by polling, not Realtime: `refreshDeals()` (`src/lib/api.ts`) reloads your deals every 15 s while Loopy, a deal or a ticket is open and the tab is visible, and every 60 s elsewhere so the badge stays current. Meetup slots come from `GET /api/slots`: the overlap of both students' free times, dated with the next date of each weekday from tomorrow in New York time, stored with the offer by key and date.
+The other side's moves arrive by polling, not Realtime, with the rules in `src/lib/refresh.ts` (pure, tested) run by an effect in `src/app/App.tsx`: `refreshDeals()` (`src/lib/api.ts`) reloads your deals every 15 s on Discover, Studio, Loopy, a deal or the ticket and every 60 s elsewhere so the badge stays current; Discover also reloads its listings every 15 s while it is open; opening a screen loads what it shows; focus or visibility reloads deals, listings and Studio; nothing runs while the tab is hidden. A deal that changes stage reloads Discover and Studio, so a new listing and a sale appear without a reload. `loadListings()` and `loadStudio()` run one at a time (`oneAtATime()`), so overlapping triggers can't leave an older answer on screen. Meetup slots come from `GET /api/slots`: the overlap of both students' free times, dated with the next date of each weekday from tomorrow in New York time, stored with the offer by key and date.
 
 **Follows.** “New from makers you follow” lists only makers you follow (`public.follows`), with their live listings, and is hidden when you follow nobody.
 
@@ -355,7 +355,7 @@ One rule connects the two columns: a simulated seller reply never reaches a real
 
 ## 8. Tests
 
-`npm test` runs 468 tests in 46 files with Vitest, in a few seconds. Claude and Supabase are faked, so no keys or network are needed. Two kinds of fakes do most of the work:
+`npm test` runs 500 tests in 49 files with Vitest, in a few seconds. Claude and Supabase are faked, so no keys or network are needed. Two kinds of fakes do most of the work:
 
 - `test/helpers/fakes.ts` scripts Claude's HTTP replies through the real Anthropic SDK (its `fetch` option), so the SDK's own code path, including the tool runner, runs in tests.
 - `test/helpers/fakeDb.ts` is a small in-memory stand-in for the Supabase query builder. It has no RLS; RLS is tested live.
@@ -381,7 +381,7 @@ Before every commit, `npm run lint`, `npm test` and `npm run build` must pass, a
 These are deliberate scope limits or scheduled work, not hidden problems.
 
 - **The handoff code.** The meetup ticket shows the prototype's fixed code, and the seller has no screen to enter it. A deal finishes when the buyer confirms the handoff and rates the seller.
-- **Polling, not Realtime.** The other side's reply shows within 15 seconds on Loopy and the deal screens, within a minute elsewhere. Realtime needs a publication, Realtime RLS and reconnects: more moving parts than a handful of users need.
+- **Polling, not Realtime.** The other side's move shows within 15 seconds on Discover, Studio, Loopy and the deal screens, within a minute elsewhere, and at once when the window gets focus. Realtime needs a publication, Realtime RLS and reconnects: more moving parts than a handful of users need.
 - **The seller doesn't rate the buyer.** Only buyers rate, as in the prototype.
 - **Rescheduling a booked meetup.** The ticket's “Can’t make it? Ask Loopy to reschedule” only changes its own label, as in the prototype: nothing reaches the seller, and a booked deal can't be cancelled. A real reschedule (or cancel after booking) needs new screens.
 - **No moderator screen.** "Review" verdicts are stored, not acted on (see §6).
