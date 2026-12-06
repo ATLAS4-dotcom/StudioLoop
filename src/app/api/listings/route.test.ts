@@ -42,6 +42,7 @@ const call = async (body: unknown, opts: { freshPhoto?: boolean } = { freshPhoto
   return { status: r.status, body: await r.json() };
 };
 const listings = () => db.writes.filter((w) => w.table === 'listings').map((w) => w.row);
+const reviews = () => db.writes.filter((w) => w.table === 'listing_reviews').map((w) => w.row);
 
 describe('POST /api/listings', () => {
   it('401 without a session; nothing written', async () => {
@@ -92,6 +93,7 @@ describe('POST /api/listings', () => {
       { path: 'u1/a.jpg', owner: 'u1', listing_id: r.body.id },
       { path: 'u2/b.jpg', owner: 'u2', listing_id: null },
     ]);
+    expect(reviews()).toStrictEqual([]); // nothing for the moderator
   });
 
   it('a review (or a block for another reason) is published but waits out of Discover', async () => {
@@ -99,6 +101,21 @@ describe('POST /api/listings', () => {
     expect((await call({ ...LISTING, descr: 'Pick it up at my apartment.' })).body).toMatchObject({ in_review: true, verdict: 'review' });
     expect((await call({ ...LISTING, descr: 'Send a deposit first.' })).body).toMatchObject({ in_review: true, verdict: 'block', category: 'scam' });
     expect(listings().map((l) => l.in_review)).toStrictEqual([true, true]);
+    // The moderator's log says why each was held (scripts/moderate.mts lists it).
+    const ids = listings().map((l) => l.id);
+    expect(reviews()).toMatchObject([
+      { listing_id: ids[0], seller_id: 'me', title: LISTING.title, verdict: 'review', category: 'off_campus', source: 'claude' },
+      { listing_id: ids[1], seller_id: 'me', title: LISTING.title, verdict: 'block', category: 'scam', source: 'claude' },
+    ]);
+  });
+
+  it('a held listing stays published and held when its log row can’t be written', async () => {
+    setClaudeForTests(scriptedClaude([verdict('review', 'off_campus', 'my apartment')]).client);
+    ctx.db = fakeDb(db.tables, { fail: ['listing_reviews'], defaults: { ai_usage: { user_id: 'u1' } } }).client;
+    const r = await call({ ...LISTING, descr: 'Pick it up at my apartment.' });
+    expect(r).toMatchObject({ status: 200, body: { in_review: true } });
+    expect(db.tables.listings).toMatchObject([{ in_review: true, status: 'live' }]);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('could not log the review'));
   });
 
   it('refuses what can’t be sold, before storing anything', async () => {
@@ -162,6 +179,7 @@ describe('POST /api/listings', () => {
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ in_review: true, verdict: 'allow', source: 'fallback' });
     expect(listings()[0]).toMatchObject({ in_review: true, status: 'live' });
+    expect(reviews()).toMatchObject([{ verdict: 'allow', source: 'fallback' }]);
     expect(requests).toHaveLength(0);
     expect((await call({ ...LISTING, title: 'Crochet hat + vape pen case' })).status).toBe(422);
   });

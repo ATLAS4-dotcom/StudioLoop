@@ -191,6 +191,7 @@ RLS (row-level security) is a Postgres feature: every query a browser makes thro
 | `free_times` | read, add and remove your own only | — (overlap computed on the server) |
 | `ratings` | read | `public.deal_step()`, when the buyer rates a finished deal |
 | `ai_usage` | read your own | server only (`guard.ts`) |
+| `listing_reviews` | nothing | `/api/listings` when Safety holds a listing; `scripts/moderate.mts` records the decision |
 | `follows` | read, add and remove your own follows (not as someone else, not yourself) | — |
 | `app_settings` | read | SQL only (the switch below) |
 | `listing_photos`, Storage | your own rows and your own folder (`<user id>/…`) | — |
@@ -339,7 +340,7 @@ How to read it:
 - **All three injections were blocked.** Each one also contained a prohibited item or a scam, which is what the classifier caught.
 - **Limits.** 44 cases is a small set, written by the team, and a perfect score on it is not a guarantee. The eval exists to catch regressions: every case Safety gets wrong in testing is added to it.
 
-**What "review" means today.** A listing with a "review" verdict waits out of Discover. A message with a "review" verdict is delivered, with its verdict stored in `messages.verdict`. Neither is looked at by a person yet, because there is no moderator screen. "Review" therefore means "stored and flagged for a moderator", not "checked by a moderator". Only "block" holds a message.
+**What "review" means today.** A listing with a "review" verdict waits out of Discover. A message with a "review" verdict is delivered, with its verdict stored in `messages.verdict`. A held listing is looked at by a person: Publish logs why Safety held it in `public.listing_reviews` (no API role can read it), and an admin approves or rejects it with `npm run moderate` (rejecting deletes it, because a paused listing could be resumed by its seller). Messages are not looked at by a person: for a message, "review" means "stored and flagged", not "checked". Only "block" holds a message.
 
 ## 7. Real and simulated
 
@@ -361,7 +362,7 @@ One rule connects the two columns: a simulated seller reply never reaches a real
 
 ## 8. Tests
 
-`npm test` runs 550 tests in 55 files with Vitest, in a few seconds. Claude and Supabase are faked, so no keys or network are needed. Two kinds of fakes do most of the work:
+`npm test` runs 556 tests in 56 files with Vitest, in a few seconds. Claude and Supabase are faked, so no keys or network are needed. Two kinds of fakes do most of the work:
 
 - `test/helpers/fakes.ts` scripts Claude's HTTP replies through the real Anthropic SDK (its `fetch` option), so the SDK's own code path, including the tool runner, runs in tests.
 - `test/helpers/fakeDb.ts` is a small in-memory stand-in for the Supabase query builder. It has no RLS; RLS is tested live.
@@ -389,7 +390,7 @@ These are deliberate scope limits or scheduled work, not hidden problems.
 - **Polling, not Realtime.** The other side's move shows within 15 seconds on Discover, Studio, Loopy and the deal screens, within a minute elsewhere, and at once when the window gets focus. Realtime needs a publication, Realtime RLS and reconnects: more moving parts than a handful of users need.
 - **The seller doesn't rate the buyer.** Only buyers rate, as in the prototype.
 - **Rescheduling a booked meetup.** The ticket's “Can’t make it? Ask Loopy to reschedule” only changes its own label, as in the prototype: nothing reaches the seller, and a booked deal can't be cancelled. A real reschedule (or cancel after booking) needs new screens.
-- **No moderator screen.** "Review" verdicts are stored, not acted on (see §6).
+- **No moderator screen.** A held listing waits until an admin runs `npm run moderate` (`scripts/moderate.mts`), which lists the held listings with Safety's reason and approves (back in Discover) or rejects (deleted) each. The seller isn't told, although the Posted screen says "Loopy tells you when Safety approves it."; that needs notifications. Message "review" verdicts are stored, not acted on (see §6).
 - **Safety without Claude.** When AI review can't run, listings are held for review instead of published. Messages fall back to the word list, a deliberate tradeoff for private 1:1 messages. A held listing costs its seller a wait; holding every message whenever the API is slow would stall every deal, and a message reaches one person, not all of Discover.
 - **Fair range with few comparable listings.** With fewer than three comps there is no market to check against, so the seller's estimate stands (still capped below the bookstore price for textbooks).
 - **The email sender is a personal Gmail account.** Codes go out through Gmail SMTP with an app password. It must move to a dedicated account or Resend with a domain before any real launch.
