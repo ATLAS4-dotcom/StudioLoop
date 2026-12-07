@@ -399,7 +399,8 @@ export function view(st: State, a: Actions) {
       const text = st.chatMsg.trim();
       if (!dl.chat || !dl.chatId || text === '' || dealMessageSending(dl.chatId)) { return; }
       set({ chatMsg: '' });
-      void sendDealMessage(dl.chatId, text);
+      // A send that failed puts the text back for Try again, unless you have started a new message.
+      void sendDealMessage(dl.chatId, text).then(function (r) { if (r === 'failed') { set(function (s: State) { return s.chatMsg === '' ? { chatMsg: text } : {}; }); } });
     },
     qSendDis: !qt || st.qMsg.trim() === '' || questionSending(qt.id),
     sendQMsg: function () {

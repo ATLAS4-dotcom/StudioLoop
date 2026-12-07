@@ -158,6 +158,25 @@ describe('the chat on the deal screen (view)', () => {
     await vi.waitFor(() => expect(sent()).toStrictEqual([{ deal_id: 'd1', action: 'message', message: 'See you at 12:30!' }]));
   });
 
+  it('a send that fails puts the text back in an empty box, so Try again needs no retyping', async () => {
+    const { v, set, get } = await app([SELLING]);
+    reply({ error: 'not_booked' }, 409);
+    set({ screen: 'deal', item: 'd1', chatMsg: 'See you at 12:30!' });
+    v().sendChat();
+    expect(get().chatMsg).toBe('');
+    await vi.waitFor(() => expect(get().chatMsg).toBe('See you at 12:30!'));
+  });
+
+  it('a failed send never overwrites what you typed since', async () => {
+    const { v, set, get, toasts } = await app([SELLING]);
+    reply({ error: 'not_booked' }, 409);
+    set({ screen: 'deal', item: 'd1', chatMsg: 'First' });
+    v().sendChat();
+    set({ chatMsg: 'Second' });
+    await vi.waitFor(() => expect(toasts.length).toBe(1));
+    expect(get().chatMsg).toBe('Second');
+  });
+
   it('the ticket’s link reads “Can’t make it? Message Ana” and opens the deal', async () => {
     const { v, set, get } = await app([BUYING]);
     set({ screen: 'ticket', item: 'book' });
