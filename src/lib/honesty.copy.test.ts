@@ -21,6 +21,11 @@ describe('screen copy promises only what the app does', () => {
     expect(screen('Deal')).not.toContain('nudges');
   });
 
+  it('the accepted card claims no staffed spot', () => {
+    expect(screen('Deal')).toContain('{dl.slotWhere} · you’re both free</div>');
+    expect(screen('Deal')).not.toContain('staffed');
+  });
+
   it('Discover’s header reads “Meet on campus.”', () => {
     expect(screen('Discover')).toContain('Made and passed on by CUNY students. Meet on campus.');
   });
