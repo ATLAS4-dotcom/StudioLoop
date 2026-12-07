@@ -50,6 +50,8 @@ type DealView = {
   thread?: boolean;
   // v0.5.1: the chat after booking (a real booked deal): the composer under the messages, and its deal.
   chat?: boolean; chatId?: string;
+  // The chat's messages, shown after the booked line (the deal's step messages stay in msgs, above it).
+  chatMsgs?: Msg[];
 };
 
 // One of your works in Studio (BASE or a post), as built in renderVals().
@@ -219,7 +221,8 @@ export function view(st: State, a: Actions) {
       const handoffErr = locked ? 'Too many wrong codes. Safety locked this handoff.' : tries > 0 ? 'That code doesn’t match. ' + left + (left === 1 ? ' try left.' : ' tries left.') : '';
       const note = pick === 'counter' ? (counterErr ? 'Counter between $' + (d.offer + 1) + ' and $' + x.price + '.' : 'Fair range ' + x.fair + '. Loopy suggests $' + suggest + '.') : pick === 'accept' ? 'Accepting books a meetup in your shared free time.' : 'Declining closes this offer. ' + buyer + ' can make a new one.';
       dl = { head: sd.buyerName + ' · ' + shortTitle(x.t), sub: 'You’re selling · listed $' + x.price, tile: x.tile, icon: ICON[x.ic], photo: photoFor(sd.listingId), seller: buyer, status: stt[0], cls: stt[1],
-        msgs: said ? said.map(function (m) { return { cls: m.mine ? 'me' : 'them', text: m.body, note: m.mine && !m.chat }; }) : (d.msg ? [{ cls: 'them', text: d.msg, note: false }] : []),
+        msgs: said ? said.filter(function (m) { return !m.chat; }).map(function (m) { return { cls: m.mine ? 'me' : 'them', text: m.body, note: m.mine }; }) : (d.msg ? [{ cls: 'them', text: d.msg, note: false }] : []),
+        chatMsgs: said ? said.filter(function (m) { return m.chat; }).map(function (m) { return { cls: m.mine ? 'me' : 'them', text: m.body, note: false }; }) : [],
         waiting: d.stage === 'counter' || d.stage === 'accepted', chat: d.stage === 'booked', chatId: sd.id,
         sellerDraft: open, sellerPick: open, draftLabel: 'Suggested reply', draftText: text, draftNote: note, draftBtn: 'Approve & send',
         sellerCounter: open && pick === 'counter', counterLabel: 'Your counter · offer $' + d.offer + ' · listed $' + x.price, counterErr: counterErr,
@@ -242,7 +245,8 @@ export function view(st: State, a: Actions) {
       // seller lines below are the prototype's samples, for the demo sellers' Sample listings only.
       const realDeal = backendConfigured() && !isSampleListing(st.item);
       const said = realDeal && d.id ? getDealMessages(d.id) : null;
-      const msgs: Msg[] = said ? said.map(function (m) { return { cls: m.mine ? 'me' : 'them', text: m.body, note: m.mine && !m.chat }; }) : [{ cls: 'me', text: d.msg || ('Hi ' + x.seller.split(' ')[0] + '!'), note: true }];
+      const chatMsgs: Msg[] = said ? said.filter(function (m) { return m.chat; }).map(function (m) { return { cls: m.mine ? 'me' : 'them', text: m.body, note: false }; }) : [];
+      const msgs: Msg[] = said ? said.filter(function (m) { return !m.chat; }).map(function (m) { return { cls: m.mine ? 'me' : 'them', text: m.body, note: m.mine }; }) : [{ cls: 'me', text: d.msg || ('Hi ' + x.seller.split(' ')[0] + '!'), note: true }];
       if (!realDeal && (d.stage === 'counter' || d.counterSeen)) { msgs.push({ cls: 'them', text: 'Can you do $' + d.counter + '? ' + (st.item === 'bio' ? 'It has the lab manual too.' : 'It’s in great shape.'), note: false }); }
       if (!realDeal && (d.stage === 'accepted' || d.stage === 'booked' || d.stage === 'done')) { msgs.push({ cls: 'them', text: 'Deal at $' + d.price + '. ' + sl.when.split(' · ')[0].split(',')[0] + ' ' + sl.when.split(' · ')[1] + ' at the ' + sl.where.toLowerCase() + ' works.', note: false }); }
       if (st.offCampusSent) { msgs.push({ cls: 'me', text: 'I can only meet on campus. The booked spot works for me.', note: true }); }
@@ -250,7 +254,7 @@ export function view(st: State, a: Actions) {
         msgs: msgs, waiting: d.stage === 'sent', counter: d.stage === 'counter', counterPrice: '$' + d.counter, offerLabel: '$' + d.offer, fair: x.fair, storeNote: demoOn && LADDER[x.course as string] ? ' and $' + (LADDER[x.course as string].store - (d.counter as number)) + ' under the bookstore' : '',
         accepted: d.stage === 'accepted', slotWhen: sl.when, slotWhere: sl.where, scam: demoOn && (d.stage === 'accepted' || d.stage === 'booked') && st.item === 'bio', offCampus: demoOn && d.stage === 'accepted' && st.item === 'bio' && !st.offCampusSent,
         closed: closedLine(d.stage, d.ended, 'buyer', x.seller.split(' ')[0]), canCancel: realDeal && !!d.id && canCancel(d.stage),
-        chat: realDeal && !!d.id && d.stage === 'booked', chatId: d.id };
+        chat: realDeal && !!d.id && d.stage === 'booked', chatId: d.id, chatMsgs: chatMsgs };
     }
   }
   const tkId = st.item, tkD = dealFor(tkId), tkX = a.item(tkId);

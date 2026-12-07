@@ -16,6 +16,7 @@ export function Deal({ v }: { v: View }) {
       {dl.msgs.map((m, i) => (<Fragment key={i}><div className={'bubble ' + m.cls}>{m.text}</div>{m.note && (<div className="meta" style={{ alignSelf: 'flex-end', marginTop: -8 }}>Sent with Loopy · approved by you</div>)}</Fragment>))}
       {dl.waiting && (<div className="sys"><ClockIcon size={16} /> Waiting for {dl.seller}.</div>)}
       {dl.booked && (<div className="sys"><PinIcon size={16} /> {dl.booked}</div>)}
+      {dl.chatMsgs && dl.chatMsgs.map((m, i) => (<div className={'bubble ' + m.cls} key={i}>{m.text}</div>))}
       {dl.handoffDone && (<div className="sys">{dl.handoffDone}</div>)}
       {dl.closed && (<div className="sys">{dl.closed}</div>)}
       {dl.scam && (<div className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8, border: '1.5px solid var(--danger)' }}><span className="pill p-danger" style={{ alignSelf: 'flex-start' }}><ShieldIcon size={16} /> Hidden by Safety</span><div className="meta" style={{ color: 'var(--ink)' }}>{v.scamText}</div><div className="row"><button type="button" className="ghost" style={{ flex: 1 }} onClick={v.showScam}><EyeIcon size={16} /> {v.scamShowLabel}</button><button type="button" className="ghost" style={{ flex: 1, color: 'var(--danger)' }} onClick={v.openReport}><FlagIcon size={16} /> Report</button></div></div>)}
