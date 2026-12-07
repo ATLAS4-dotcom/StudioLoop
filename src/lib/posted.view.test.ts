@@ -34,7 +34,7 @@ describe('Posted screen sub-line', () => {
 
     const posted = { id: 'p1', k: 'diy' as const, t: 'Hat', cat: 'Crochet', p: 20, tile: '#E0EAD8', ic: 'hat' as const };
     set({ posted: [posted], lastTitle: 'Hat' });
-    expect(view(st, a).postedSub).toBe('“Hat” is in classmates’ feeds now. Loopy tells you when someone wants it.');
+    expect(view(st, a).postedSub).toBe('“Hat” is in classmates’ feeds now.');
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 'l99', in_review: true }))));
     api.pickPostPhoto(0, new File(['x'], 'p.jpg', { type: 'image/jpeg' }));
     await new Promise((r) => setTimeout(r, 0));

@@ -64,9 +64,7 @@ Notes for the script:
 Things on screen **not to read aloud or claim**, because v0.4.1 doesn't do them (the text is the prototype's and the UI is frozen):
 
 - "Pricing from similar CUNY sales" (drafting step): the range comes from real listings only when there are at least three comparable ones; until then it is Claude's estimate.
-- "Loopy tells you when someone wants it." (Posted): there are no notifications.
 - "daytime, staffed" (accepted card): not checked by anything.
-- "They got it too." (toast after Confirm meetup): Ye sees it when her Loopy refreshes, not as a notification.
 
 ## B. Pre-demo checklist
 

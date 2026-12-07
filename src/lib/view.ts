@@ -411,7 +411,7 @@ export function view(st: State, a: Actions) {
     sendOnCampus: function () { set({ offCampusSent: true }); a.mark('safety'); a.say('Sent. The meetup stays on campus.'); },
     acceptCounter: function () { const d = st.deals[st.item]; a.setDeal(st.item, { stage: 'accepted', price: d.counter, counterSeen: true }, 'accept_counter'); a.mark('counter'); a.say('Accepted $' + d.counter + '. Loopy booked the meetup.'); },
     keepOffer: function () { const d = st.deals[st.item], id = st.item; a.setDeal(id, { stage: 'sent', counterSeen: true }, 'keep_offer'); a.mark('counter'); a.say('Loopy told them you’re keeping $' + d.offer + '.'); simKeepOffer(a, id, d.offer); },
-    confirmMeet: function () { a.setDeal(st.item, { stage: 'booked' }, 'confirm'); set({ screen: 'ticket' }); a.say('Meetup confirmed. They got it too.'); },
+    confirmMeet: function () { a.setDeal(st.item, { stage: 'booked' }, 'confirm'); set({ screen: 'ticket' }); a.say('Meetup confirmed.'); },
     sellerSend: function () {
       if (sd && sd.listing) {
         if (sd.deal.stage !== 'sent' || dl.counterErr) { return; }
@@ -478,7 +478,7 @@ export function view(st: State, a: Actions) {
     priceDown: function () { set({ dPrice: stepPrice(st.dPrice, -1) }); }, priceUp: function () { set({ dPrice: stepPrice(st.dPrice, 1) }); },
     publish: function () { if (bannedHit || dNote.error || titleMissing) { return; } if (real && !hasPostPhoto()) { a.say(NO_PHOTO_TOAST); set({ screen: 'post1' }); return; } if (!hasVerifiedEmail()) { a.requireEmail('publish'); return; } const id = 'p' + (st.posted.length + 1); const m = Object.assign({}, st.mg); m[id] = { price: st.dPrice, mto: st.ptype === 'diy', paused: false, sold: false }; const listing = publishListing({ id: id, k: st.ptype, t: st.dTitle, cat: dType.cat, p: st.dPrice, tile: dType.tile, ic: dType.ic }); set({ posted: [listing].concat(st.posted), mg: m, lastTitle: st.dTitle, screen: 'posted' }); a.mark('post'); },
     lastTitle: st.lastTitle, postedHeading: postedHeld ? 'Sent to Safety review. It goes live once approved.' : 'Live in Discover.',
-    postedSub: postedHeld ? 'Loopy tells you when Safety approves it.' : '“' + st.lastTitle + '” is in classmates’ feeds now. Loopy tells you when someone wants it.',
+    postedSub: postedHeld ? 'Loopy tells you when Safety approves it.' : '“' + st.lastTitle + '” is in classmates’ feeds now.',
     mg: { title: mw.t, tile: mw.tile, icon: ICON[mw.ic], photo: photoFor(mw.id), kind: KL[mw.k], kindBg: KB[mw.k], views: String(mw.views), saves: String(mw.saves), deals: String(mw.deals), price: String(mm.price), mto: tf(mm.mto), paused: tf(mm.paused), status: mm.sold ? 'Sold' : (mm.paused ? 'Paused' : 'Live'), cls: mm.sold ? 'p-info' : (mm.paused ? 'p-wait' : 'p-ok') },
     mgDown: function () { a.patchMg({ price: Math.max(5, mm.price - 1) }); }, mgUp: function () { a.patchMg({ price: Math.min(PRICE_MAX, mm.price + 1) }); },
     mgMto: function () { a.patchMg({ mto: !mm.mto }); }, mgPause: function () { a.patchMg({ paused: !mm.paused }); },
