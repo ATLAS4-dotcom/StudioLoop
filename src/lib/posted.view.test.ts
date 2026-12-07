@@ -1,5 +1,5 @@
 // The Posted screen through the real view(): a listing Safety holds for review gets the review heading
-// and the sub-line "Loopy tells you when Safety approves it."; any other keeps the prototype's lines.
+// and no sub-line (nothing notifies the seller when Safety approves); any other keeps the prototype's lines.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Patch } from './store';
@@ -41,6 +41,6 @@ describe('Posted screen sub-line', () => {
     api.publishListing(posted);
     await new Promise((r) => setTimeout(r, 0));
     expect(vi.mocked(fetch)).toHaveBeenCalledWith('/api/listings', expect.anything());
-    expect(view(st, a)).toMatchObject({ postedHeading: 'Sent to Safety review. It goes live once approved.', postedSub: 'Loopy tells you when Safety approves it.' });
+    expect(view(st, a)).toMatchObject({ postedHeading: 'Sent to Safety review. It goes live once approved.', postedSub: '' });
   });
 });

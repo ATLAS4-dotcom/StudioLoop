@@ -25,9 +25,10 @@ describe('screen copy promises only what the app does', () => {
     expect(screen('Discover')).toContain('Made and passed on by CUNY students. Meet on campus.');
   });
 
-  it('Confirm meetup and Posted promise no notification', () => {
+  it('Confirm meetup and Posted (live or held) promise no notification', () => {
     expect(viewSource()).toContain("a.say('Meetup confirmed.');");
     expect(viewSource()).not.toContain('They got it too.');
     expect(viewSource()).not.toContain('Loopy tells you when someone wants it.');
+    expect(viewSource()).not.toContain('Loopy tells you when Safety approves it.');
   });
 });
