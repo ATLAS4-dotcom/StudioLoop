@@ -118,3 +118,71 @@ describe('loading chat messages (api)', () => {
     expect(api.latestChatFromOther('d2')).toBeNull(); // only my own message there
   });
 });
+
+describe('the chat on the deal screen (view)', () => {
+  const loaded = [
+    msg({ body: 'Deal at $20. Tue 12:30 PM at the library entrance, 2nd floor works.', sender_id: 'me', created_at: '2026-12-06T09:00:00Z' }),
+    msg({ body: 'Running 10 min late, sorry!', chat: true, created_at: '2026-12-07T10:00:00Z' }),
+  ];
+
+  it('the seller’s booked deal shows the composer; chat messages have no “Sent with Loopy” note', async () => {
+    const { api, v, set } = await app([SELLING], loaded);
+    set({ screen: 'deal', item: 'd1' });
+    await api.loadMessages('d1');
+    expect(v().dl).toMatchObject({ chat: true, seller: 'Ana', msgs: [{ cls: 'me', note: true }, { cls: 'them', text: 'Running 10 min late, sorry!', note: false }] });
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { Deal } = await import('@/screens/Deal');
+    const html = renderToStaticMarkup(createElement(Deal, { v: v() }));
+    expect(html).toContain('<span class="flabel">Message</span><textarea class="ta"></textarea>');
+    expect(html).toContain('Safety checks it before Ana sees it.');
+    expect(html).toContain('>Send</button>');
+  });
+
+  it('the buyer’s booked deal shows the composer too; a deal before booking does not', async () => {
+    const { v, set } = await app([BUYING, deal({ id: 'd3', listing_id: 'lamp', stage: 'sent', price: null })]);
+    set({ screen: 'deal', item: 'book' });
+    expect(v().dl).toMatchObject({ chat: true, seller: 'Ana' });
+    set({ screen: 'deal', item: 'd3' });
+    expect(v().dl.chat).toBeFalsy();
+  });
+
+  it('Send is disabled for blank text, and sends the trimmed text once', async () => {
+    const { v, set, get } = await app([SELLING]);
+    set({ screen: 'deal', item: 'd1', chatMsg: '   ' });
+    expect(v().chatSendDis).toBe(true);
+    set({ chatMsg: '  See you at 12:30!  ' });
+    expect(v().chatSendDis).toBe(false);
+    v().sendChat();
+    expect(get().chatMsg).toBe('');
+    await vi.waitFor(() => expect(sent()).toStrictEqual([{ deal_id: 'd1', action: 'message', message: 'See you at 12:30!' }]));
+  });
+
+  it('the ticket’s link reads “Can’t make it? Message Ana” and opens the deal', async () => {
+    const { v, set, get } = await app([BUYING]);
+    set({ screen: 'ticket', item: 'book' });
+    expect(v().reschedLabel).toBe('Can’t make it? Message Ana');
+    v().resched();
+    expect(get()).toMatchObject({ screen: 'deal', item: 'book' });
+  });
+});
+
+describe('“New message” in Loopy (view)', () => {
+  const fromAna = [msg({ body: 'Running 10 min late, sorry!', chat: true, created_at: '2026-12-07T10:00:00Z' })];
+
+  it('a booked deal where the other student wrote shows “New message” and counts in the badge, until you open it', async () => {
+    const { api, v, set } = await app([SELLING], fromAna);
+    expect(v().dealRows).toMatchObject([{ title: 'Desk lamp · $20', status: 'New message', cls: 'p-info' }]);
+    expect(v().tabLoopy).toMatchObject({ hasBadge: true, badge: '1' });
+    v().dealRows[0].open();
+    set({ screen: 'deal', item: 'd1' });
+    await api.loadMessages('d1');
+    expect(v().dealRows).toMatchObject([{ status: 'Meetup', cls: 'p-ok' }]);
+    expect(v().tabLoopy.hasBadge).toBe(false);
+  });
+
+  it('your own latest message never shows it', async () => {
+    const { v } = await app([SELLING], [msg({ body: 'On my way', sender_id: 'me', chat: true })]);
+    expect(v().dealRows).toMatchObject([{ status: 'Meetup' }]);
+  });
+});

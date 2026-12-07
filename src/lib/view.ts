@@ -8,12 +8,13 @@
 // Slice 4: studio (studio, post flow, posted, manage, settings, sign out) and the profile photo sheet.
 
 import { BANNED, DAYS, DEMO_CODE, HOURS, ICON, INTERESTS, KB, KL, LADDER, LOGIN_RE, MAJORS, SAMPLE_PHOTO, SCHOOLS, SPOTS, WHY, type IconKey, type Item, type Kind } from './mock';
-import { codeFrom, demoSellersOn, getPortfolioSlug, sharePortfolio, stopSharingPortfolio, fallbackListing, followedMakers, getDealMessages, getDealsStatus, getSellerDeal, getSellerDeals, getSlots, askSeller, getQuestion, getQuestionMessages, getQuestions, questionSending, sendQuestionMessage, handoffSending, refreshDeals, sendHandoffCode, listingsFailed, loadMessages, sellerReply, cancelDeal, retryDeals, retryListings, getDraft, getListings, getStudio, hasPostPhoto, hasVerifiedEmail, heldUntilVerified, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, NO_PHOTO_TOAST, shownLoopyDraft, savedListingId, savedStatus, photoFor, postPhotoUrl, publishListing, removePostPhoto, retryStudio, saveFollow, sendOffer, studioMg } from './api';
+import { currentProfileId, dealMessageSending, latestChatFromOther, sendDealMessage, codeFrom, demoSellersOn, getPortfolioSlug, sharePortfolio, stopSharingPortfolio, fallbackListing, followedMakers, getDealMessages, getDealsStatus, getSellerDeal, getSellerDeals, getSlots, askSeller, getQuestion, getQuestionMessages, getQuestions, questionSending, sendQuestionMessage, handoffSending, refreshDeals, sendHandoffCode, listingsFailed, loadMessages, sellerReply, cancelDeal, retryDeals, retryListings, getDraft, getListings, getStudio, hasPostPhoto, hasVerifiedEmail, heldUntilVerified, isSampleListing, isVerifiedSeller, listingFlag, listingHeld, listingsReady, loopyNote, NO_PHOTO_TOAST, shownLoopyDraft, savedListingId, savedStatus, photoFor, postPhotoUrl, publishListing, removePostPhoto, retryStudio, saveFollow, sendOffer, studioMg } from './api';
 import { demoSellers } from './algo/seed';
 import { collegeProvedBy } from './algo/cunyEmail';
 import { backendConfigured } from './supabase/configured';
 import { parsePrice, PRICE_MAX, priceNote, stepPrice } from './algo/price';
 import { openDemoNote } from './demoNote';
+import { chatSeenAt } from './chatSeen';
 import { specialtyText, studioStats, type Sale } from './algo/studio';
 import { simKeepOffer, simLeoAccepts, simOfferReply } from './sim';
 import { canCancel, closedLine, closedStatus, defaultPick, sellerDraft, sellerStatus, suggestCounter, validCounter, type SellerPick } from './algo/dealFlow';
@@ -47,6 +48,8 @@ type DealView = {
   handoff?: boolean; handoffErr?: string; handoffLocked?: boolean; handoffDis?: boolean; handoffDone?: string;
   // v0.5: a question thread (st.item = 'q:' + id): both sides write in the sticky card.
   thread?: boolean;
+  // v0.5.1: the chat after booking (a real booked deal): the composer under the messages, and its deal.
+  chat?: boolean; chatId?: string;
 };
 
 // One of your works in Studio (BASE or a post), as built in renderVals().
@@ -151,18 +154,31 @@ export function view(st: State, a: Actions) {
   if (demoOn && st.kim === 'request') { okList.push({ title: 'Maya sent a quote for your custom pair', body: '$' + Math.min(st.cBudget, 19) + ', ready ' + st.cBy + '. Accept to book a meetup.', btn: 'Review quote', go: function () { set({ screen: 'deal', item: 'kim' }); } }); }
   const ok = okList[0];
   const rows: { title: string; who: string; tile: string; icon: string; status: string; cls: string; open: () => void }[] = [];
+  // The chat after booking (v0.5.1): a booked deal where the other student wrote since you last opened
+  // it reads "New message" and counts in the Loopy badge (when you opened it is kept in this browser).
+  const me = currentProfileId(), seenStore = typeof localStorage !== 'undefined' ? localStorage : null;
+  let newChats = 0;
+  const newChat = function (dealId: string | undefined, stage: DealStage): boolean {
+    const latest = dealId && stage === 'booked' ? latestChatFromOther(dealId) : null;
+    if (!latest || !me) { return false; }
+    const seen = chatSeenAt(me, dealId as string, seenStore);
+    const isNew = !seen || latest > seen;
+    if (isNew) { newChats++; }
+    return isNew;
+  };
   Object.keys(st.deals).forEach(function (id) {
     const d = st.deals[id], x = a.item(id);
     if (!x) { return; }
     const stt = ({ sent: ['Waiting', 'p-wait'], counter: ['Counter', 'p-wait'], accepted: ['Confirm', 'p-info'], booked: ['Meetup', 'p-ok'], done: ['Done ★' + (d.rating || 5), 'p-ok'], declined: [closedStatus('declined', d.ended), 'p-wait'], cancelled: [closedStatus('cancelled', d.ended), 'p-wait'] } as Record<DealStage, string[]>)[d.stage];
-    rows.push({ title: x.t.split(/[:,]/)[0] + ' · $' + (d.price || d.offer), who: x.seller + ' · you’re buying', tile: x.tile, icon: ICON[x.ic], status: stt[0], cls: stt[1], open: function () { set({ item: id, screen: d.stage === 'booked' ? 'ticket' : 'deal' }); if (d.id) { void loadMessages(d.id); } } });
+    const fresh = newChat(d.id, d.stage);
+    rows.push({ title: x.t.split(/[:,]/)[0] + ' · $' + (d.price || d.offer), who: x.seller + ' · you’re buying', tile: x.tile, icon: ICON[x.ic], status: fresh ? 'New message' : stt[0], cls: fresh ? 'p-info' : stt[1], open: function () { set({ item: id, screen: d.stage === 'booked' ? 'ticket' : 'deal' }); if (d.id) { void loadMessages(d.id); } } });
   });
   // B2: your real deals as a seller, newest first, as the prototype's Leo row.
   sellerDeals.forEach(function (sd) {
     const x = sd.listing, d = sd.deal;
     if (!x) { return; }
-    const stt = sellerStatus(d.stage, d.ended, d.rating);
-    rows.push({ title: shortTitle(x.t) + ' · ' + (d.stage === 'sent' ? '$' + d.offer + ' offer' : '$' + (d.price || d.counter || d.offer)), who: sd.buyerName + ' · you’re selling', tile: x.tile, icon: ICON[x.ic], status: stt[0], cls: stt[1], open: function () { openSellerDeal(sd); } });
+    const stt = sellerStatus(d.stage, d.ended, d.rating), fresh = newChat(sd.id, d.stage);
+    rows.push({ title: shortTitle(x.t) + ' · ' + (d.stage === 'sent' ? '$' + d.offer + ' offer' : '$' + (d.price || d.counter || d.offer)), who: sd.buyerName + ' · you’re selling', tile: x.tile, icon: ICON[x.ic], status: fresh ? 'New message' : stt[0], cls: fresh ? 'p-info' : stt[1], open: function () { openSellerDeal(sd); } });
   });
   // v0.5: your question threads, as askers and as sellers, newest activity first.
   myQuestions.forEach(function (q) {
@@ -203,8 +219,8 @@ export function view(st: State, a: Actions) {
       const handoffErr = locked ? 'Too many wrong codes. Safety locked this handoff.' : tries > 0 ? 'That code doesn’t match. ' + left + (left === 1 ? ' try left.' : ' tries left.') : '';
       const note = pick === 'counter' ? (counterErr ? 'Counter between $' + (d.offer + 1) + ' and $' + x.price + '.' : 'Fair range ' + x.fair + '. Loopy suggests $' + suggest + '.') : pick === 'accept' ? 'Accepting books a meetup in your shared free time.' : 'Declining closes this offer. ' + buyer + ' can make a new one.';
       dl = { head: sd.buyerName + ' · ' + shortTitle(x.t), sub: 'You’re selling · listed $' + x.price, tile: x.tile, icon: ICON[x.ic], seller: buyer, status: stt[0], cls: stt[1],
-        msgs: said ? said.map(function (m) { return { cls: m.mine ? 'me' : 'them', text: m.body, note: m.mine }; }) : (d.msg ? [{ cls: 'them', text: d.msg, note: false }] : []),
-        waiting: d.stage === 'counter' || d.stage === 'accepted',
+        msgs: said ? said.map(function (m) { return { cls: m.mine ? 'me' : 'them', text: m.body, note: m.mine && !m.chat }; }) : (d.msg ? [{ cls: 'them', text: d.msg, note: false }] : []),
+        waiting: d.stage === 'counter' || d.stage === 'accepted', chat: d.stage === 'booked', chatId: sd.id,
         sellerDraft: open, sellerPick: open, draftLabel: 'Suggested reply', draftText: text, draftNote: note, draftBtn: 'Approve & send',
         sellerCounter: open && pick === 'counter', counterLabel: 'Your counter · offer $' + d.offer + ' · listed $' + x.price, counterErr: counterErr,
         closed: closedLine(d.stage, d.ended, 'seller', buyer), booked: d.stage === 'booked' && sl.when ? sl.when + ' · ' + sl.where : '', canCancel: canCancel(d.stage),
@@ -226,22 +242,24 @@ export function view(st: State, a: Actions) {
       // seller lines below are the prototype's samples, for the demo sellers' Sample listings only.
       const realDeal = backendConfigured() && !isSampleListing(st.item);
       const said = realDeal && d.id ? getDealMessages(d.id) : null;
-      const msgs: Msg[] = said ? said.map(function (m) { return { cls: m.mine ? 'me' : 'them', text: m.body, note: m.mine }; }) : [{ cls: 'me', text: d.msg || ('Hi ' + x.seller.split(' ')[0] + '!'), note: true }];
+      const msgs: Msg[] = said ? said.map(function (m) { return { cls: m.mine ? 'me' : 'them', text: m.body, note: m.mine && !m.chat }; }) : [{ cls: 'me', text: d.msg || ('Hi ' + x.seller.split(' ')[0] + '!'), note: true }];
       if (!realDeal && (d.stage === 'counter' || d.counterSeen)) { msgs.push({ cls: 'them', text: 'Can you do $' + d.counter + '? ' + (st.item === 'bio' ? 'It has the lab manual too.' : 'It’s in great shape.'), note: false }); }
       if (!realDeal && (d.stage === 'accepted' || d.stage === 'booked' || d.stage === 'done')) { msgs.push({ cls: 'them', text: 'Deal at $' + d.price + '. ' + sl.when.split(' · ')[0].split(',')[0] + ' ' + sl.when.split(' · ')[1] + ' at the ' + sl.where.toLowerCase() + ' works.', note: false }); }
       if (st.offCampusSent) { msgs.push({ cls: 'me', text: 'I can only meet on campus. The booked spot works for me.', note: true }); }
       dl = { head: x.seller + ' · ' + x.t.split(/[:,]/)[0], sub: 'Offer $' + d.offer + ' · listed $' + x.price, tile: x.tile, icon: ICON[x.ic], seller: x.seller.split(' ')[0], status: ({ sent: 'Waiting', counter: 'Counter', accepted: 'Accepted', booked: 'Booked', done: 'Done', declined: closedStatus('declined', d.ended), cancelled: closedStatus('cancelled', d.ended) } as Record<DealStage, string>)[d.stage], cls: d.stage === 'sent' || d.stage === 'counter' || d.stage === 'declined' || d.stage === 'cancelled' ? 'p-wait' : 'p-ok',
         msgs: msgs, waiting: d.stage === 'sent', counter: d.stage === 'counter', counterPrice: '$' + d.counter, offerLabel: '$' + d.offer, fair: x.fair, storeNote: demoOn && LADDER[x.course as string] ? ' and $' + (LADDER[x.course as string].store - (d.counter as number)) + ' under the bookstore' : '',
         accepted: d.stage === 'accepted', slotWhen: sl.when, slotWhere: sl.where, scam: demoOn && (d.stage === 'accepted' || d.stage === 'booked') && st.item === 'bio', offCampus: demoOn && d.stage === 'accepted' && st.item === 'bio' && !st.offCampusSent,
-        closed: closedLine(d.stage, d.ended, 'buyer', x.seller.split(' ')[0]), canCancel: realDeal && !!d.id && canCancel(d.stage) };
+        closed: closedLine(d.stage, d.ended, 'buyer', x.seller.split(' ')[0]), canCancel: realDeal && !!d.id && canCancel(d.stage),
+        chat: realDeal && !!d.id && d.stage === 'booked', chatId: d.id };
     }
   }
   const tkId = st.item, tkD = dealFor(tkId), tkX = a.item(tkId);
+  const tkChat = tkD && tkD.id && tkX && tkD.stage === 'booked' && backendConfigured() && !isSampleListing(tkId) ? { id: tkD.id, first: tkX.seller.split(' ')[0] } : null;
   // v0.5: the real handoff code with a backend (blank until it loads), the prototype's 4827 in the pure demo.
   const tkCode = backendConfigured() ? (tkD && tkD.code) || '' : '4827';
   const tkDigits = [0, 1, 2, 3].map(function (n) { return tkCode.charAt(n); });
   const tk = tkX && tkD ? { seller: tkX.seller.split(' ')[0], when: slotOf(tkD).when, where: slotOf(tkD).where, price: '$' + tkD.price, digits: tkDigits, codeLabel: 'Handoff code ' + tkDigits.join(' ').trim() } : { seller: 'Andre', when: '', where: '', price: '', digits: tkDigits, codeLabel: 'Handoff code ' + tkDigits.join(' ').trim() };
-  const pendingN = okList.length;
+  const pendingN = okList.length + newChats;
   // ---------- studio ----------
   const studio = getStudio(), demoStudio = studio.status === 'demo';
   const SAMPLE: Work[] = [{ id: 'hat', t: 'Crochet bucket hat', ic: 'hat', tile: '#E0EAD8', k: 'diy', views: 48, saves: 5, deals: 2 }, { id: 'tote', t: 'Crochet market tote', ic: 'bag', tile: '#F3E2D2', k: 'diy', views: 31, saves: 3, deals: 1 }, { id: 'plant', t: 'Macramé plant hanger', ic: 'plant', tile: '#E8E4F4', k: 'diy', views: 22, saves: 1, deals: 1 }];
@@ -375,6 +393,14 @@ export function view(st: State, a: Actions) {
     dealRows: rows, hasWatch: st.watching.length > 0, watchRows: st.watching,
     dl: dl, dealPad: dl.counter || dl.accepted || dl.sellerDraft || dl.handoff || dl.thread ? '16px' : '120px',
     qMsg: st.qMsg, setQMsg: function (e: ValEvent) { set({ qMsg: e.target.value }); },
+    chatMsg: st.chatMsg, setChatMsg: function (e: ValEvent) { set({ chatMsg: e.target.value }); },
+    chatSendDis: !dl.chat || st.chatMsg.trim() === '' || dealMessageSending(dl.chatId as string),
+    sendChat: function () {
+      const text = st.chatMsg.trim();
+      if (!dl.chat || !dl.chatId || text === '' || dealMessageSending(dl.chatId)) { return; }
+      set({ chatMsg: '' });
+      void sendDealMessage(dl.chatId, text);
+    },
     qSendDis: !qt || st.qMsg.trim() === '' || questionSending(qt.id),
     sendQMsg: function () {
       if (!qt || st.qMsg.trim() === '') { return; }
@@ -433,7 +459,10 @@ export function view(st: State, a: Actions) {
       }
       set({ sheet: 'rate', rating: 0 });
     },
-    reschedLabel: st.resched ? '✓ Loopy asked for a new time' : 'Can’t make it? Ask Loopy to reschedule', resched: function () { set({ resched: true }); },
+    // v0.5.1: on a real booked deal the ticket's link opens the chat; the pure demo and Sample listings
+    // keep the prototype's "Ask Loopy to reschedule".
+    reschedLabel: tkChat ? 'Can’t make it? Message ' + tkChat.first : (st.resched ? '✓ Loopy asked for a new time' : 'Can’t make it? Ask Loopy to reschedule'),
+    resched: function () { if (tkChat) { set({ screen: 'deal', item: tkId }); void loadMessages(tkChat.id); } else { set({ resched: true }); } },
     stars: [1, 2, 3, 4, 5].map(star), noRating: st.rating === 0,
     rateTags: ['On time', 'As described', 'Friendly'].map(function (t) { const on = st.rateTags.indexOf(t) >= 0; return { label: t, on: tf(on), pick: function () { const l = st.rateTags.slice(), n = l.indexOf(t); if (n >= 0) { l.splice(n, 1); } else { l.push(t); } set({ rateTags: l }); } }; }),
     submitRate: function () { a.setDeal(st.item, { stage: 'done', rating: st.rating }, 'rate'); set({ sheet: '', screen: 'loopy', ds: 'populated' }); a.mark('rated'); a.say('Thanks! Deal closed. Your rating is on their Studio.'); },

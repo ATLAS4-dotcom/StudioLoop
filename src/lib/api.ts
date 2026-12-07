@@ -4,6 +4,7 @@
 // the AI routes) runs in the background and never blocks a render; on failure the screen keeps what it
 // has, or shows its own error state (never sample data posing as real data).
 
+import { rememberChatSeen } from './chatSeen';
 import { BANNED, DRAFTS, ITEMS, type Draft, type Item, type Kind } from './mock';
 import type { Deal, DealStage, Mg, Posted, Slot, State } from './state';
 import type { DealAction, DealRequest, ListingRequest } from './ai/schemas';
@@ -499,7 +500,13 @@ export async function loadMessages(dealId: string): Promise<void> {
   if (!sb || !dealId) return;
   const r = await sb.from('messages').select('sender_id, body, created_at, chat').eq('deal_id', dealId).order('created_at');
   if (r.error || !r.data) return;
-  dealMessages.set(dealId, (r.data as { sender_id: string; body: string; created_at: string; chat: boolean }[]).map((m) => ({ mine: m.sender_id === profileId, body: m.body, chat: !!m.chat, at: m.created_at })));
+  const msgs: DealMessage[] = (r.data as { sender_id: string; body: string; created_at: string; chat: boolean }[]).map((m) => ({ mine: m.sender_id === profileId, body: m.body, chat: !!m.chat, at: m.created_at }));
+  dealMessages.set(dealId, msgs);
+  // The chat is on screen: what the other student wrote is seen, so Loopy's "New message" pill clears.
+  const st = listener?.get();
+  const openId = st && st.screen === 'deal' ? (getSellerDeal(st.item)?.id ?? st.deals[st.item]?.id) : undefined;
+  const newest = msgs.filter((m) => m.chat && !m.mine).map((m) => m.at as string).sort().pop();
+  if (profileId && openId === dealId && newest) rememberChatSeen(profileId, dealId, newest, typeof localStorage !== 'undefined' ? localStorage : null);
   listener?.rerender();
 }
 
