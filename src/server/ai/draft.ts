@@ -26,7 +26,7 @@ export type DraftResponse = {
 export const DRAFT_SYSTEM = `You write listings for StudioLoop, a campus marketplace where CUNY students sell their own handmade work, used items and textbooks to each other.
 
 From the seller's photos, write one listing:
-- kind: "diy" (the seller made it), "used" (a used item) or "book" (a textbook or course material). The seller's pick is given; change it only if the photos clearly show something else.
+- kind: "diy" (the seller made it), "used" (a used item) or "book" (a textbook or course material). Sellers pick "DIY Product" or "Used item": a textbook is posted as a used item, so when the photos show a textbook or course material, answer "book". Otherwise keep the seller's pick unless the photos clearly show something else.
 - title: what a student would search for, specific (material, colour, edition), under 40 characters so it fits the title field. No emoji, prices or hype.
 - description: one or two short sentences a buyer needs: what it is, condition, size or edition, what is included. Plain and honest, under 150 characters so it fits three lines on a phone. Never invent details the photos do not show, and don't mention what they don't show: the seller adds it.
 - tags: one to three from this list that fit: ${INTERESTS.join(', ')}.

@@ -75,6 +75,15 @@ describe('POST /api/draft', () => {
     expect(r.body.draft).toMatchObject({ cat: 'BIO 212', lo: 50, hi: 63, why: 'Bookstore sells it new for $64. Loopy’s estimate keeps it under that.' });
   });
 
+  it('a textbook posted as a Used item comes back as a Textbook: the prompt says so, and Claude’s kind wins', async () => {
+    const { DRAFT_SYSTEM } = await import('@/server/ai/draft');
+    expect(DRAFT_SYSTEM).toContain('Sellers pick "DIY Product" or "Used item": a textbook is posted as a used item, so when the photos show a textbook or course material, answer "book".');
+    setup([], [{ course: 'BIO 210', store_price: 64 }]);
+    setClaudeForTests(scriptedClaude([jsonReply({ ...HAT, kind: 'book', tags: ['Textbooks'], category: 'BIO 210', estimate: { low: 30, high: 50 } })]).client);
+    const r = await call({ kind: 'used', paths: ['u1/1.jpg'] });
+    expect(r.body).toMatchObject({ kind: 'book', draft: { cat: 'BIO 210' } });
+  });
+
   it('falls back to the prototype’s sample draft on timeout, refusal, bad output or a missing photo', async () => {
     const saved = DEADLINE_MS.draft;
     DEADLINE_MS.draft = 50;

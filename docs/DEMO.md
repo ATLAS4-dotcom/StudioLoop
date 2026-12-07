@@ -39,7 +39,7 @@ Prices below are an example: Ye lists at **$20**, Thet offers **$15**, Loopy sug
 | Time | BUYER screen (Thet) | SELLER screen (Ye) | Presenter says |
 |---|---|---|---|
 | 0:00 | Discover, signed in | Studio, signed in | "Two real BMCC students, both signed in with a code sent to their CUNY email. Ye sells, Thet buys." |
-| 0:10 | (waits) | **Post with Loopy** → picks the kind (Used item, Textbook or DIY Product) → taps the first photo slot and picks her photo → **Let Loopy draft it** | "Ye takes one photo. Loopy reads it and drafts the listing." |
+| 0:10 | (waits) | **Post with Loopy** → picks the kind (Used item for the textbook, or DIY Product) → taps the first photo slot and picks her photo → **Let Loopy draft it** | "Ye takes one photo. Loopy reads it and drafts the listing." |
 | 0:20 | | Drafting: "Reading your photos", "Checking the rules (Safety)", then the review screen | "Claude writes the title and description from the photo; Safety checks the text." |
 | 0:35 | | Review: reads the title and description, sees "Safety checks passed", types her own price in the price field → **Publish to Discover** → "Live in Discover." | "Loopy suggests a fair range, but Ye sets the price. Publishing runs Safety again on the server." |
 | 0:50 | Clicks into his window: Discover shows Ye's item with her photo (within 15 s while Discover is open, at once when the window gets focus) → taps it: item page with "CUNY verified" and "BMCC · New seller" | | "There's Ye's item on Thet's Discover, no refresh: her real photo, a verified CUNY email, a new seller." |
