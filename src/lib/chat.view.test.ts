@@ -129,7 +129,7 @@ describe('the chat on the deal screen (view)', () => {
     const { api, v, set } = await app([SELLING], loaded);
     set({ screen: 'deal', item: 'd1' });
     await api.loadMessages('d1');
-    expect(v().dl).toMatchObject({ chat: true, seller: 'Ana', msgs: [{ cls: 'me', note: true }, { cls: 'them', text: 'Running 10 min late, sorry!', note: false }] });
+    expect(v().dl).toMatchObject({ chat: true, seller: 'Ana', msgs: [{ cls: 'me', note: true }], chatMsgs: [{ cls: 'them', text: 'Running 10 min late, sorry!', note: false }] });
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
     const { Deal } = await import('@/screens/Deal');
@@ -137,6 +137,25 @@ describe('the chat on the deal screen (view)', () => {
     expect(html).toContain('<span class="flabel">Message</span><textarea class="ta"></textarea>');
     expect(html).toContain('Safety checks it before Ana sees it.');
     expect(html).toContain('>Send</button>');
+  });
+
+  it('chat messages come after the booked line, the deal’s step messages before it', async () => {
+    const { api, v, set } = await app([SELLING], [
+      msg({ body: 'Hi! Would you take $20?', created_at: '2026-12-06T10:00:00Z' }),
+      msg({ body: 'Deal at $20.', sender_id: 'me', created_at: '2026-12-06T11:00:00Z' }),
+      msg({ body: 'Running 10 min late, sorry!', chat: true, created_at: '2026-12-07T10:00:00Z' }),
+    ]);
+    set({ screen: 'deal', item: 'd1' });
+    await api.loadMessages('d1');
+    expect(v().dl.msgs.map((m) => m.text)).toStrictEqual(['Hi! Would you take $20?', 'Deal at $20.']);
+    expect(v().dl.chatMsgs).toStrictEqual([{ cls: 'them', text: 'Running 10 min late, sorry!', note: false }]);
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { Deal } = await import('@/screens/Deal');
+    const html = renderToStaticMarkup(createElement(Deal, { v: v() }));
+    const booked = html.indexOf('Tue, Dec 8 · 12:30 PM · Library entrance, 2nd floor');
+    expect(booked).toBeGreaterThan(html.indexOf('Deal at $20.'));
+    expect(html.indexOf('<div class="bubble them">Running 10 min late, sorry!</div>')).toBeGreaterThan(booked);
   });
 
   it('the buyer’s booked deal shows the composer too; a deal before booking does not', async () => {
