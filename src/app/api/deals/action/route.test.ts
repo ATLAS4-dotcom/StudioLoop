@@ -20,6 +20,7 @@ import { stepRefusal } from '@/server/dealActions';
 
 const DEAL = '7d0c6f3e-2a7b-4c1e-9f55-0b8a1d2e3f40';
 const DEMO_DEAL = '7d0c6f3e-2a7b-4c1e-9f55-0b8a1d2e3f41';
+const BOOKED = '7d0c6f3e-2a7b-4c1e-9f55-0b8a1d2e3f42';
 const ALLOW = jsonReply({ verdict: 'allow', category: 'none', phrase: '' });
 let db: ReturnType<typeof fakeDb>;
 let stepResult: { data: unknown; error: unknown };
@@ -31,6 +32,7 @@ function seed() {
     ],
     deals: [
       { id: DEAL, listing_id: 'lamp', buyer_id: 'ana', seller_id: 'sam', stage: 'sent', offer: 20 },
+      { id: BOOKED, listing_id: 'mug', buyer_id: 'ana', seller_id: 'sam', stage: 'booked', offer: 12, price: 12 },
       { id: DEMO_DEAL, listing_id: 'bio', buyer_id: 'ana', seller_id: 'andre', stage: 'sent', offer: 33 },
     ],
   }, {
@@ -156,5 +158,35 @@ describe('stepRefusal', () => {
     expect(stepRefusal('deal_code_locked')).toStrictEqual({ status: 409, error: 'locked' });
     expect(stepRefusal('deal_no_handoff')).toStrictEqual({ status: 409, error: 'no_handoff' });
     expect(stepRefusal('connection reset')).toStrictEqual({ status: 503, error: 'unavailable' });
+  });
+
+  describe('chat after booking (action "message")', () => {
+    it('on a booked deal: Safety checks it, it is stored as chat, and no deal step runs', async () => {
+      setClaudeForTests(scriptedClaude([ALLOW]).client);
+      const r = await call({ deal_id: BOOKED, action: 'message', message: 'Running 10 min late, sorry!' });
+      expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({ held: false, deal: { id: BOOKED, stage: 'booked' } });
+      expect(steps()).toStrictEqual([]);
+      expect(messages()).toMatchObject([{ deal_id: BOOKED, sender_id: 'sam', body: 'Running 10 min late, sorry!', verdict: 'allow', held: false, chat: true }]);
+    });
+
+    it('409 not_booked before the meetup is booked, and nothing is stored', async () => {
+      setClaudeForTests(scriptedClaude([ALLOW]).client);
+      const r = await call({ deal_id: DEAL, action: 'message', message: 'Hello?' });
+      expect(r).toStrictEqual({ status: 409, body: { error: 'not_booked' } });
+      expect(messages()).toStrictEqual([]);
+    });
+
+    it('a blocked chat message is held, so only its sender reads it', async () => {
+      setClaudeForTests(scriptedClaude([]).client);
+      const r = await call({ deal_id: BOOKED, action: 'message', message: 'Venmo me first or buy my vape instead.' });
+      expect(r.body).toMatchObject({ held: true });
+      expect(messages()).toMatchObject([{ deal_id: BOOKED, held: true, verdict: 'block', chat: true }]);
+    });
+
+    it('400 for a message action without text', async () => {
+      expect((await call({ deal_id: BOOKED, action: 'message' })).status).toBe(400);
+      expect(messages()).toStrictEqual([]);
+    });
   });
 });
