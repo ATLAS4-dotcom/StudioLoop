@@ -45,7 +45,7 @@ The prototype is one state machine: a single `state` object, a `screen` field th
 | 7 | `free` | `FreeTimes` (onboarding + edit mode) | 10, 45 |
 | 8 | `notify` | `Notifications` | 11 |
 | 9 | `login` | `SignIn` | 46 |
-| 10 | `feed` | `Discover` (populated, empty, loading, error, course search, Academics filter) | 12, 13-*, 14, 15 |
+| 10 | `feed` | `Discover` (populated, empty, loading, error, course search, type filter: All, DIY, Used since v0.5.1) | 12, 13-*, 14, 15 |
 | 11 | `item` | `ItemDetail` (DIY and textbook) | 16, 20 |
 | 12 | `maker` | `MakerStudio` | 17 |
 | 13 | `loopy` | `LoopyInbox` (populated, empty, loading, error) | 22, 30, 31-* |
@@ -76,7 +76,7 @@ Reference PNGs include the black phone frame. The port has no frame, so compare 
 |---|---|---|
 | 0 | Shell, store, `state.ts`, `mock.ts`, `api.ts` stubs, `icons.tsx`, `shell.css`, tab bar, toast, sheet container | App renders the Welcome screen inside the shell; `npm run build` passes |
 | 1 | Onboarding: welcome, create, verify, about, why, interests, free, notify, login | Full sign-up and sign-in work; matches PNGs 01–11 and 46 |
-| 2 | Discover: feed, search, course ladder, Academics filter, item, maker, buy/ask/custom sheets | Matches 12–21; all 4 data states work via `?state=` |
+| 2 | Discover: feed, search, course ladder, type filter (Academics until v0.5.1), item, maker, buy/ask/custom sheets | Matches 12–21; all 4 data states work via `?state=` |
 | 3 | Loopy: inbox, deals (counter, accept, safety, report, seller reply, custom quote), ticket, rating | Matches 22–32; simulated replies arrive like the prototype |
 | 4 | Studio: studio, post flow, Safety flags, posted, manage, settings, photo upload, sign out | Matches 33–45 |
 | 5 | Full walkthrough | All journeys below pass with no console errors |

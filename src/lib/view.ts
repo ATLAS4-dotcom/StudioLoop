@@ -3,7 +3,7 @@
 // Left out on purpose (demo panel and status bar are not rendered): doneCount, guide, reset, states, stateNote, statusRight.
 // Slice 0: screen and sheet flags, tab bar (with the okList it counts), toast, Welcome handlers.
 // Slice 1: onboarding (create, verify, about, why, interests, free, notify, login).
-// Slice 2: discover (feed, search, course ladder, Academics filter, item, maker) and the buy, ask and custom sheets.
+// Slice 2: discover (feed, search, course ladder, type filter, item, maker) and the buy, ask and custom sheets.
 // Slice 3: loopy (inbox, deals, ticket) and the report and rate sheets.
 // Slice 4: studio (studio, post flow, posted, manage, settings, sign out) and the profile photo sheet.
 
@@ -77,8 +77,10 @@ export function view(st: State, a: Actions) {
   const cm = q.toUpperCase().replace(/[^A-Z0-9]/g, '').match(/^([A-Z]{2,4})(\d{3})$/), course = cm ? cm[1] + ' ' + cm[2] : '';
   const posts: Listing[] = st.posted.filter(function (p) { return !listingHeld(p.id) && (savedStatus(p.id) || 'live') === 'live'; }).map(function (p) { return { id: p.id, k: p.k, t: p.t, seller: 'You', cat: p.cat, course: p.k === 'book' ? p.cat : '', price: p.p, tile: p.tile, ic: p.ic, tags: [], mine: true }; });
   const all: Listing[] = (getListings() as Listing[]).concat(posts);
-  const isAcad = function (x: Listing) { return x.k === 'book' || !!x.course; };
-  let list = all.filter(function (x) { return (st.chip === 'all' || (st.chip === 'acad' ? isAcad(x) : x.k === st.chip)) && (course ? x.course === course : (!ql || (x.t + ' ' + x.seller + ' ' + x.cat + ' ' + KL[x.k]).toLowerCase().indexOf(ql) >= 0)); });
+  // Discover's chips are All, DIY and Used (approved change, v0.5.1): a textbook is a used item too, so
+  // Used shows both. The 'book' kind stays, because it carries the course code and the cheapest-copy check.
+  const inChip = function (x: Listing) { return st.chip === 'all' || x.k === st.chip || (st.chip === 'used' && x.k === 'book'); };
+  let list = all.filter(function (x) { return inChip(x) && (course ? x.course === course : (!ql || (x.t + ' ' + x.seller + ' ' + x.cat + ' ' + KL[x.k]).toLowerCase().indexOf(ql) >= 0)); });
   const fy = function (x: Listing) { return x.tags.some(function (t) { return st.interests.indexOf(t) >= 0; }); };
   if (!q && st.chip === 'all') { list = list.filter(fy).concat(list.filter(function (x) { return !fy(x); })); }
   // LADDER's library reserves and bookstore prices are the prototype's unverified numbers: demo data,
@@ -313,12 +315,12 @@ export function view(st: State, a: Actions) {
     // discover
     q: st.q, setQ: function (e: ValEvent) { const v = e.target.value; set({ q: v }); if (/^[a-z]{2,4}\s?\d{3}$/i.test(v.trim()) && LADDER[v.trim().toUpperCase().replace(/^([A-Z]+)\s?(\d+)$/, '$1 $2')]) { a.mark('course'); } },
     clearQ: function () { set({ q: '', ds: 'populated' }); },
-    chips: [['All', 'all'], ['DIY', 'diy'], ['Used', 'used'], ['Academics', 'acad']].map(function (c) { return { label: c[0], on: tf(st.chip === c[1]), pick: function () { set({ chip: c[1] }); } }; }),
+    chips: [['All', 'all'], ['DIY', 'diy'], ['Used', 'used']].map(function (c) { return { label: c[0], on: tf(st.chip === c[1]), pick: function () { set({ chip: c[1] }); } }; }),
     fPop: !feedLoading && !feedErr && !feedEmpty, fEmpty: !feedLoading && !feedErr && feedEmpty && !feedNone, fNone: feedNone, fLoad: feedLoading && !feedErr, fErr: feedErr,
     ladOn: !!lad, ladCourse: course, ladder: ladderRows,
     followOn: st.why.indexOf('makers') >= 0 && !q && st.chip === 'all' && followRow.length > 0,
     follows: followRow,
-    feedTitle: st.chip === 'acad' && !q ? 'Academics · books and supplies' : course ? list.length + ' listing' + (list.length === 1 ? '' : 's') + ' for ' + course : (st.chip === 'all' && !q ? 'For you · ' + (st.interests.slice(0, 2).join(' and ').toLowerCase() || 'everything') + ' first' : list.length + (list.length === 1 ? ' result' : ' results')),
+    feedTitle: course ? list.length + ' listing' + (list.length === 1 ? '' : 's') + ' for ' + course : (st.chip === 'all' && !q ? 'For you · ' + (st.interests.slice(0, 2).join(' and ').toLowerCase() || 'everything') + ' first' : list.length + (list.length === 1 ? ' result' : ' results')),
     feed: list.map(function (x) { return { title: x.t, meta: x.seller + ' · ' + x.cat, price: '$' + x.price, tile: x.tile, icon: ICON[x.ic], photo: photoFor(x.id), kind: KL[x.k] + (x.course ? ' · ' + x.course : ''), kindBg: KB[x.k], fy: !q && st.chip === 'all' && fy(x), sample: real && !x.mine && isSampleListing(x.id), aria: x.t + ', ' + KL[x.k] + ', $' + x.price + ', ' + x.seller, open: function () { if (x.mine) { set({ screen: 'manage', mgId: x.id }); } else { set({ screen: 'item', item: x.id, offer: x.offer, slot: 0, buyEdited: false }); } } }; }),
     qShown: q || 'CHE 201', watchLabel: st.watching.indexOf(q || 'CHE 201') >= 0 ? '✓ Loopy is watching' : 'Ask Loopy to watch for it',
     watch: function () { const w = q || 'CHE 201'; if (st.watching.indexOf(w) < 0) { set({ watching: st.watching.concat([w]) }); } a.say('Loopy will alert you when a classmate posts ' + w + '.'); },

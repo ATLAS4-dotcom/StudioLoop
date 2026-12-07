@@ -7,7 +7,7 @@ import { ListingCard } from '@/components/ListingCard';
 export function Discover({ v }: { v: View }) {
   return (
     <div className="screen">
-      <div><h1 className="h1">Discover.</h1><p className="sub">Made and passed on by CUNY students. Met on campus.</p></div>
+      <div><h1 className="h1">Discover.</h1><p className="sub">Made and passed on by CUNY students. Meet on campus.</p></div>
       <label className="search"><SearchIcon size={20} /><span style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Search</span><input type="search" placeholder="Search items or a course, like BIO 210" value={v.q} onChange={v.setQ} /></label>
       <div className="chips" role="group" aria-label="Filter by type">{v.chips.map((c, i) => (<button type="button" className="chip" aria-pressed={c.on === 'true'} onClick={c.pick} key={i}>{c.label}</button>))}</div>
       {v.fPop && (<>

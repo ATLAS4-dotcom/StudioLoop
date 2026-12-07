@@ -13,7 +13,7 @@ export function Deal({ v }: { v: View }) {
       <div className="glass" style={{ padding: 16, display: 'flex', gap: 16, alignItems: 'center' }}><div className="thumb" style={{ backgroundColor: dl.tile, backgroundImage: dl.icon, backgroundRepeat: 'no-repeat', backgroundPosition: 'center', backgroundSize: 26 }}></div><div style={{ flex: 1 }}><div style={{ fontWeight: 700 }}>{dl.head}</div><div className="meta">{dl.sub}</div></div><span className={'pill ' + dl.cls}>{dl.status}</span></div>
       <div className="sys"><ShieldIcon size={16} /> Safety screens every message</div>
       {dl.msgs.map((m, i) => (<Fragment key={i}><div className={'bubble ' + m.cls}>{m.text}</div>{m.note && (<div className="meta" style={{ alignSelf: 'flex-end', marginTop: -8 }}>Sent with Loopy · approved by you</div>)}</Fragment>))}
-      {dl.waiting && (<div className="sys"><ClockIcon size={16} /> Waiting for {dl.seller}. Loopy nudges after 24 h.</div>)}
+      {dl.waiting && (<div className="sys"><ClockIcon size={16} /> Waiting for {dl.seller}.</div>)}
       {dl.booked && (<div className="sys"><PinIcon size={16} /> {dl.booked}</div>)}
       {dl.handoffDone && (<div className="sys">{dl.handoffDone}</div>)}
       {dl.closed && (<div className="sys">{dl.closed}</div>)}

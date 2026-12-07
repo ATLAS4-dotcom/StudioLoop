@@ -9,7 +9,7 @@ export function PostPhotos({ v }: { v: View }) {
   return (
     <div className="screen">
       <button type="button" className="link" onClick={v.toStudio} style={{ color: 'var(--ink)' }}><BackIcon size={20} /> Studio</button>
-      <div><div className="flabel">Step 1 of 2</div><h1 className="h2" style={{ marginTop: 8 }}>Add photos</h1><p className="sub" style={{ marginTop: 8 }}>Loopy reads them to write your listing. Use your own photos: Safety checks them online.</p></div>
+      <div><div className="flabel">Step 1 of 2</div><h1 className="h2" style={{ marginTop: 8 }}>Add photos</h1><p className="sub" style={{ marginTop: 8 }}>Loopy reads them to write your listing. Use your own photos of the item.</p></div>
       <div className="slots">{v.photoSlots.map((p, i) => (<Fragment key={i}><button type="button" className="slot" style={{ ...css(p.style), ...p.cell }} onClick={p.add} aria-label={p.aria}>{p.empty && (<CameraIcon size={22} />)}<span>{p.label}</span><input type="file" accept="image/*" onChange={(e) => { const f = e.target.files && e.target.files[0]; if (f) { pickPostPhoto(i, f); } e.target.value = ''; }} style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer', width: '100%' }} /></button>{p.removable && (<button type="button" className="slot-remove" style={p.cell} onClick={p.remove} aria-label={p.removeAria}><span aria-hidden="true">✕</span></button>)}</Fragment>))}</div>
       <div className="meta">{v.photoCount}</div>
       {/* The prototype sets both aria-checked and aria-pressed on these radios; kept as is. */}

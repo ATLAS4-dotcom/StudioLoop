@@ -131,8 +131,13 @@ describe('your own listings in Discover', () => {
     const feed = v().feed as { title: string; meta: string; open: () => void }[];
     expect(feed.map((x) => x.title).sort()).toStrictEqual(['Beaded bracelet', 'Calc textbook']);
     expect(feed.every((x) => x.meta.startsWith('You · '))).toBe(true);
-    set({ chip: 'acad' });
+    // Discover's chips are All, DIY and Used: a textbook is a used item, so it shows under Used.
+    expect((v().chips as { label: string }[]).map((c) => c.label)).toStrictEqual(['All', 'DIY', 'Used']);
+    set({ chip: 'used' });
     expect((v().feed as { title: string }[]).map((x) => x.title)).toStrictEqual(['Calc textbook']);
+    expect(v().feedTitle).toBe('1 result');
+    set({ chip: 'diy' });
+    expect((v().feed as { title: string }[]).map((x) => x.title)).toStrictEqual(['Beaded bracelet']);
     set({ chip: 'all' });
     (v().feed as { title: string; open: () => void }[]).filter((x) => x.title === 'Beaded bracelet')[0].open();
     expect(get()).toMatchObject({ screen: 'manage', mgId: 'l1' });
