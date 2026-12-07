@@ -2,6 +2,7 @@ import { Fragment } from 'react';
 import type { View } from '@/lib/view';
 import { BackIcon, CheckIcon, ClockIcon, EyeIcon, FlagIcon, PinIcon, ShieldIcon } from '@/components/icons';
 import { Stepper } from '@/components/Stepper';
+import { tileStyle } from '@/lib/algo/photos';
 
 // Port of <sc-if value="{{ sDeal }}"> in design/Final-P0.dc.html (buyer deals, Leo as seller, Maya's custom quote).
 // References: 23-deal-waiting.png, 24-deal-counter.png, 25-deal-accepted.png, 26-deal-safety.png, 32-deal-seller-reply.png.
@@ -10,7 +11,7 @@ export function Deal({ v }: { v: View }) {
   return (
     <div style={{ minHeight: '100%', display: 'flex', flexDirection: 'column' }}><div className="screen" style={{ flex: 1, paddingBottom: v.dealPad }}>
       <button type="button" className="link" onClick={v.toLoopy} style={{ color: 'var(--ink)' }}><BackIcon size={20} /> Loopy</button>
-      <div className="glass" style={{ padding: 16, display: 'flex', gap: 16, alignItems: 'center' }}><div className="thumb" style={{ backgroundColor: dl.tile, backgroundImage: dl.icon, backgroundRepeat: 'no-repeat', backgroundPosition: 'center', backgroundSize: 26 }}></div><div style={{ flex: 1 }}><div style={{ fontWeight: 700 }}>{dl.head}</div><div className="meta">{dl.sub}</div></div><span className={'pill ' + dl.cls}>{dl.status}</span></div>
+      <div className="glass" style={{ padding: 16, display: 'flex', gap: 16, alignItems: 'center' }}><div className="thumb" style={tileStyle(dl.photo ?? '', dl.tile ?? '', dl.icon ?? '', 26)}></div><div style={{ flex: 1 }}><div style={{ fontWeight: 700 }}>{dl.head}</div><div className="meta">{dl.sub}</div></div><span className={'pill ' + dl.cls}>{dl.status}</span></div>
       <div className="sys"><ShieldIcon size={16} /> Safety screens every message</div>
       {dl.msgs.map((m, i) => (<Fragment key={i}><div className={'bubble ' + m.cls}>{m.text}</div>{m.note && (<div className="meta" style={{ alignSelf: 'flex-end', marginTop: -8 }}>Sent with Loopy · approved by you</div>)}</Fragment>))}
       {dl.waiting && (<div className="sys"><ClockIcon size={16} /> Waiting for {dl.seller}.</div>)}
