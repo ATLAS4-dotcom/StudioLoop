@@ -429,6 +429,8 @@ export async function loadDeals(): Promise<Record<string, Deal> | null> {
 
   dealListingIds = new Set(rows.map((row) => row.listing_id).concat((qRows ?? []).map((q) => q.listing_id)));
   const missing = [...dealListingIds].filter((id) => !listingCache.some((x) => x.id === id));
+  // Their photos too, for the deal tiles in Loopy and on the deal screen (RLS shows a photo of any listing you can see).
+  void loadPhotos(missing);
   const buyerIds = [...new Set(selling.map((row) => row.buyer_id).concat((qRows ?? []).filter((q) => q.seller_id === me).map((q) => q.asker_id)))];
   // Handoff codes of your booked meetups as a buyer (RLS shows a code to its buyer only).
   const bookedIds = rows.filter((row) => row.buyer_id === me && row.stage === 'booked').map((row) => row.id);

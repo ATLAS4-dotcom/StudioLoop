@@ -36,7 +36,7 @@ export type FileEvent = { target: { files: FileList | null } };
 // The current deal view (dl in renderVals): its shape depends on which deal is open.
 type Msg = { cls: string; text: string; note: boolean };
 type DealView = {
-  msgs: Msg[]; head?: string; sub?: string; tile?: string; icon?: string; seller?: string; status?: string; cls?: string;
+  msgs: Msg[]; head?: string; sub?: string; tile?: string; icon?: string; photo?: string; seller?: string; status?: string; cls?: string;
   sellerDraft?: boolean; draftLabel?: string; draftText?: string; draftNote?: string; draftBtn?: string;
   waiting?: boolean; counter?: boolean; counterPrice?: string; offerLabel?: string; fair?: string; storeNote?: string;
   accepted?: boolean; slotWhen?: string; slotWhere?: string; scam?: boolean; offCampus?: boolean;
@@ -153,7 +153,7 @@ export function view(st: State, a: Actions) {
   if (demoOn && st.leo === 'offer') { okList.push({ title: 'Leo offered $20 for your bucket hat', body: 'Suggested: “Yes, navy works! I can do $22 since navy yarn costs more.”', btn: 'Review reply', go: function () { set({ screen: 'deal', item: 'leo' }); } }); }
   if (demoOn && st.kim === 'request') { okList.push({ title: 'Maya sent a quote for your custom pair', body: '$' + Math.min(st.cBudget, 19) + ', ready ' + st.cBy + '. Accept to book a meetup.', btn: 'Review quote', go: function () { set({ screen: 'deal', item: 'kim' }); } }); }
   const ok = okList[0];
-  const rows: { title: string; who: string; tile: string; icon: string; status: string; cls: string; open: () => void }[] = [];
+  const rows: { title: string; who: string; tile: string; icon: string; photo?: string; status: string; cls: string; open: () => void }[] = [];
   // The chat after booking (v0.5.1): a booked deal where the other student wrote since you last opened
   // it reads "New message" and counts in the Loopy badge (when you opened it is kept in this browser).
   const me = currentProfileId(), seenStore = typeof localStorage !== 'undefined' ? localStorage : null;
@@ -171,21 +171,21 @@ export function view(st: State, a: Actions) {
     if (!x) { return; }
     const stt = ({ sent: ['Waiting', 'p-wait'], counter: ['Counter', 'p-wait'], accepted: ['Confirm', 'p-info'], booked: ['Meetup', 'p-ok'], done: ['Done ★' + (d.rating || 5), 'p-ok'], declined: [closedStatus('declined', d.ended), 'p-wait'], cancelled: [closedStatus('cancelled', d.ended), 'p-wait'] } as Record<DealStage, string[]>)[d.stage];
     const fresh = newChat(d.id, d.stage);
-    rows.push({ title: x.t.split(/[:,]/)[0] + ' · $' + (d.price || d.offer), who: x.seller + ' · you’re buying', tile: x.tile, icon: ICON[x.ic], status: fresh ? 'New message' : stt[0], cls: fresh ? 'p-info' : stt[1], open: function () { set({ item: id, screen: d.stage === 'booked' ? 'ticket' : 'deal' }); if (d.id) { void loadMessages(d.id); } } });
+    rows.push({ title: x.t.split(/[:,]/)[0] + ' · $' + (d.price || d.offer), who: x.seller + ' · you’re buying', tile: x.tile, icon: ICON[x.ic], photo: photoFor(id), status: fresh ? 'New message' : stt[0], cls: fresh ? 'p-info' : stt[1], open: function () { set({ item: id, screen: d.stage === 'booked' ? 'ticket' : 'deal' }); if (d.id) { void loadMessages(d.id); } } });
   });
   // B2: your real deals as a seller, newest first, as the prototype's Leo row.
   sellerDeals.forEach(function (sd) {
     const x = sd.listing, d = sd.deal;
     if (!x) { return; }
     const stt = sellerStatus(d.stage, d.ended, d.rating), fresh = newChat(sd.id, d.stage);
-    rows.push({ title: shortTitle(x.t) + ' · ' + (d.stage === 'sent' ? '$' + d.offer + ' offer' : '$' + (d.price || d.counter || d.offer)), who: sd.buyerName + ' · you’re selling', tile: x.tile, icon: ICON[x.ic], status: fresh ? 'New message' : stt[0], cls: fresh ? 'p-info' : stt[1], open: function () { openSellerDeal(sd); } });
+    rows.push({ title: shortTitle(x.t) + ' · ' + (d.stage === 'sent' ? '$' + d.offer + ' offer' : '$' + (d.price || d.counter || d.offer)), who: sd.buyerName + ' · you’re selling', tile: x.tile, icon: ICON[x.ic], photo: photoFor(sd.listingId), status: fresh ? 'New message' : stt[0], cls: fresh ? 'p-info' : stt[1], open: function () { openSellerDeal(sd); } });
   });
   // v0.5: your question threads, as askers and as sellers, newest activity first.
   myQuestions.forEach(function (q) {
     const x = q.listing;
     if (!x) { return; }
     const asked = q.role === 'asker';
-    rows.push({ title: shortTitle(x.t) + ' · question', who: asked ? x.seller + ' · you asked' : q.otherName + ' · asked you', tile: x.tile, icon: ICON[x.ic], status: q.answered ? 'Answered' : (asked ? 'Asked' : 'Question'), cls: q.answered ? 'p-ok' : 'p-wait', open: function () { openQuestion(q); } });
+    rows.push({ title: shortTitle(x.t) + ' · question', who: asked ? x.seller + ' · you asked' : q.otherName + ' · asked you', tile: x.tile, icon: ICON[x.ic], photo: photoFor(x.id), status: q.answered ? 'Answered' : (asked ? 'Asked' : 'Question'), cls: q.answered ? 'p-ok' : 'p-wait', open: function () { openQuestion(q); } });
   });
   if (demoOn && st.kim !== 'none') { rows.push({ title: 'Custom silver earrings', who: 'Maya L. · custom order', tile: '#EADCF2', icon: ICON.gem, status: st.kim === 'request' ? 'Quote' : 'Booked', cls: st.kim === 'request' ? 'p-info' : 'p-ok', open: function () { set({ item: 'kim', screen: 'deal' }); } }); }
   if (demoOn) { rows.push({ title: 'Bucket hat · ' + (st.leo === 'offer' ? '$20 offer' : '$22'), who: 'Leo T. · you’re selling', tile: '#E0EAD8', icon: ICON.hat, status: st.leo === 'offer' ? 'Offer' : (st.leo === 'replied' ? 'Replied' : 'Meetup'), cls: st.leo === 'offer' ? 'p-wait' : 'p-ok', open: function () { set({ item: 'leo', screen: 'deal' }); } });
@@ -204,7 +204,7 @@ export function view(st: State, a: Actions) {
     if (qt && qt.listing) {
       // v0.5: a question thread. The other side is the asker (you sell) or the seller (you asked).
       const x = qt.listing, asked = qt.role === 'asker', other = asked ? firstName(x.seller) : firstName(qt.otherName);
-      dl = { head: (asked ? x.seller : qt.otherName) + ' · ' + shortTitle(x.t), sub: 'Question · listed $' + x.price, tile: x.tile, icon: ICON[x.ic], seller: other,
+      dl = { head: (asked ? x.seller : qt.otherName) + ' · ' + shortTitle(x.t), sub: 'Question · listed $' + x.price, tile: x.tile, icon: ICON[x.ic], photo: photoFor(x.id), seller: other,
         status: qt.answered ? 'Answered' : (asked ? 'Asked' : 'Question'), cls: qt.answered ? 'p-ok' : 'p-wait',
         msgs: getQuestionMessages(qt.id).map(function (m) { return { cls: m.mine ? 'me' : 'them', text: m.body, note: false }; }), thread: true };
     } else if (sd && sd.listing) {
@@ -218,7 +218,7 @@ export function view(st: State, a: Actions) {
       const tries = d.handoffTries ?? 0, left = 5 - tries, locked = left <= 0, needsCode = d.stage === 'booked' && !d.handedOff;
       const handoffErr = locked ? 'Too many wrong codes. Safety locked this handoff.' : tries > 0 ? 'That code doesn’t match. ' + left + (left === 1 ? ' try left.' : ' tries left.') : '';
       const note = pick === 'counter' ? (counterErr ? 'Counter between $' + (d.offer + 1) + ' and $' + x.price + '.' : 'Fair range ' + x.fair + '. Loopy suggests $' + suggest + '.') : pick === 'accept' ? 'Accepting books a meetup in your shared free time.' : 'Declining closes this offer. ' + buyer + ' can make a new one.';
-      dl = { head: sd.buyerName + ' · ' + shortTitle(x.t), sub: 'You’re selling · listed $' + x.price, tile: x.tile, icon: ICON[x.ic], seller: buyer, status: stt[0], cls: stt[1],
+      dl = { head: sd.buyerName + ' · ' + shortTitle(x.t), sub: 'You’re selling · listed $' + x.price, tile: x.tile, icon: ICON[x.ic], photo: photoFor(sd.listingId), seller: buyer, status: stt[0], cls: stt[1],
         msgs: said ? said.map(function (m) { return { cls: m.mine ? 'me' : 'them', text: m.body, note: m.mine && !m.chat }; }) : (d.msg ? [{ cls: 'them', text: d.msg, note: false }] : []),
         waiting: d.stage === 'counter' || d.stage === 'accepted', chat: d.stage === 'booked', chatId: sd.id,
         sellerDraft: open, sellerPick: open, draftLabel: 'Suggested reply', draftText: text, draftNote: note, draftBtn: 'Approve & send',
@@ -246,7 +246,7 @@ export function view(st: State, a: Actions) {
       if (!realDeal && (d.stage === 'counter' || d.counterSeen)) { msgs.push({ cls: 'them', text: 'Can you do $' + d.counter + '? ' + (st.item === 'bio' ? 'It has the lab manual too.' : 'It’s in great shape.'), note: false }); }
       if (!realDeal && (d.stage === 'accepted' || d.stage === 'booked' || d.stage === 'done')) { msgs.push({ cls: 'them', text: 'Deal at $' + d.price + '. ' + sl.when.split(' · ')[0].split(',')[0] + ' ' + sl.when.split(' · ')[1] + ' at the ' + sl.where.toLowerCase() + ' works.', note: false }); }
       if (st.offCampusSent) { msgs.push({ cls: 'me', text: 'I can only meet on campus. The booked spot works for me.', note: true }); }
-      dl = { head: x.seller + ' · ' + x.t.split(/[:,]/)[0], sub: 'Offer $' + d.offer + ' · listed $' + x.price, tile: x.tile, icon: ICON[x.ic], seller: x.seller.split(' ')[0], status: ({ sent: 'Waiting', counter: 'Counter', accepted: 'Accepted', booked: 'Booked', done: 'Done', declined: closedStatus('declined', d.ended), cancelled: closedStatus('cancelled', d.ended) } as Record<DealStage, string>)[d.stage], cls: d.stage === 'sent' || d.stage === 'counter' || d.stage === 'declined' || d.stage === 'cancelled' ? 'p-wait' : 'p-ok',
+      dl = { head: x.seller + ' · ' + x.t.split(/[:,]/)[0], sub: 'Offer $' + d.offer + ' · listed $' + x.price, tile: x.tile, icon: ICON[x.ic], photo: photoFor(st.item), seller: x.seller.split(' ')[0], status: ({ sent: 'Waiting', counter: 'Counter', accepted: 'Accepted', booked: 'Booked', done: 'Done', declined: closedStatus('declined', d.ended), cancelled: closedStatus('cancelled', d.ended) } as Record<DealStage, string>)[d.stage], cls: d.stage === 'sent' || d.stage === 'counter' || d.stage === 'declined' || d.stage === 'cancelled' ? 'p-wait' : 'p-ok',
         msgs: msgs, waiting: d.stage === 'sent', counter: d.stage === 'counter', counterPrice: '$' + d.counter, offerLabel: '$' + d.offer, fair: x.fair, storeNote: demoOn && LADDER[x.course as string] ? ' and $' + (LADDER[x.course as string].store - (d.counter as number)) + ' under the bookstore' : '',
         accepted: d.stage === 'accepted', slotWhen: sl.when, slotWhere: sl.where, scam: demoOn && (d.stage === 'accepted' || d.stage === 'booked') && st.item === 'bio', offCampus: demoOn && d.stage === 'accepted' && st.item === 'bio' && !st.offCampusSent,
         closed: closedLine(d.stage, d.ended, 'buyer', x.seller.split(' ')[0]), canCancel: realDeal && !!d.id && canCancel(d.stage),
