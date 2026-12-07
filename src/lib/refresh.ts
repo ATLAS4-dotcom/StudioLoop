@@ -13,10 +13,12 @@ export type RefreshPlan = { deals: boolean; listings: boolean; studio: boolean }
 const DEAL_SCREENS: Screen[] = ['loopy', 'deal', 'ticket'];
 
 /**
- * How often to poll on this screen: 15 s where the other side's moves show (Loopy, a deal, the ticket,
- * Discover's new posts, Studio's sales), else 60 s, which keeps the Loopy badge current.
+ * How often to poll on this screen: 5 s on an open deal, where the chat after booking lives (v0.5.1);
+ * 15 s where the other side's moves show (Loopy, the ticket, Discover's new posts, Studio's sales);
+ * else 60 s, which keeps the Loopy badge current.
  */
 export function pollMs(screen: Screen): number {
+  if (screen === 'deal') return 5_000;
   return DEAL_SCREENS.includes(screen) || screen === 'feed' || screen === 'studio' ? 15_000 : 60_000;
 }
 
