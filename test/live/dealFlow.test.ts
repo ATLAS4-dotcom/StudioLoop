@@ -139,6 +139,27 @@ describe.skipIf(!LIVE)('live: deal stages, reservation and expiry are enforced b
     expect((await step(d, buyer, 'rate', { p_stars: 5 })).error?.message).toMatch(/deal_no_handoff/);
   });
 
+  it('chat after booking (v0.5.1): both sides read each other’s message, a held one only its sender, a third student none', async () => {
+    const lst = await listing();
+    const deal = await offer(lst, buyer);
+    expect((await step(deal, seller, 'accept')).error).toBeNull();
+    expect((await step(deal, buyer, 'confirm')).error).toBeNull();
+    // The server writes chat messages with the service key, after Safety (src/server/dealActions.ts).
+    const ins = await admin.from('messages').insert([
+      { deal_id: deal, sender_id: buyer.id, body: 'Running 10 min late, sorry!', verdict: 'allow', source: 'regex', held: false, chat: true },
+      { deal_id: deal, sender_id: seller.id, body: 'No problem, see you there.', verdict: 'allow', source: 'regex', held: false, chat: true },
+      { deal_id: deal, sender_id: seller.id, body: 'held text', verdict: 'block', source: 'regex', held: true, chat: true },
+    ]);
+    expect(ins.error).toBeNull();
+    const read = async (who: Person) => ((await who.client.from('messages').select('body, chat').eq('deal_id', deal).order('created_at')).data ?? []).map((m) => m.body as string);
+    expect(await read(buyer)).toStrictEqual(['Running 10 min late, sorry!', 'No problem, see you there.']);
+    expect((await read(seller)).sort()).toStrictEqual(['No problem, see you there.', 'Running 10 min late, sorry!', 'held text']);
+    expect(await read(rival)).toStrictEqual([]);
+    // The browser still can't write a message itself, chat or not.
+    const direct = await buyer.client.from('messages').insert({ deal_id: deal, sender_id: buyer.id, body: 'x', verdict: 'allow', source: 'regex', chat: true });
+    expect(direct.error).not.toBeNull();
+  });
+
   it('decline (seller only) and cancel (either side, never after booking)', async () => {
     const l = await listing();
     const d1 = await offer(l, buyer);

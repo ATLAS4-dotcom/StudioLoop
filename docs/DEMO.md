@@ -186,7 +186,7 @@ These are in the prototype or on screen but aren't real in v0.4.1, so the demo n
 - **Following a real maker.** The Follow button exists only on Maya's sample item, so "New from makers you follow" can't show Ye.
 - **A real seller's maker Studio page.** Only Maya's sample Studio exists.
 - **Notifications**, "Loopy is watching" alerts, meetup reminders.
-- **Rescheduling** ("Can’t make it? Ask Loopy to reschedule" changes only the label).
+- **Rescheduling.** A booked slot can't be moved; since v0.5.1 the two students can only agree a change in the chat ("Can’t make it? Message Ye" on the ticket).
 - **Views and saves** on listings (always 0).
 - **A moderator screen.** Held listings are approved or removed with `npm run moderate` (an admin tool), and the seller isn't told the outcome.
 - **The seller rating the buyer.** Only buyers rate, as in the prototype.

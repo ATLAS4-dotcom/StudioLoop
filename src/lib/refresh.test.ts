@@ -24,7 +24,9 @@ describe('refreshPlan', () => {
   });
 
   it('polls every 15 s where the other side’s moves show, else every 60 s', () => {
-    for (const s of ['feed', 'studio', 'loopy', 'deal', 'ticket'] as const) expect(pollMs(s)).toBe(15_000);
+    for (const s of ['feed', 'studio', 'loopy', 'ticket'] as const) expect(pollMs(s)).toBe(15_000);
+    // An open deal is a chat after booking (v0.5.1): the other side's messages show within 5 s.
+    expect(pollMs('deal')).toBe(5_000);
     for (const s of ['item', 'settings', 'post1'] as const) expect(pollMs(s)).toBe(60_000);
   });
 });

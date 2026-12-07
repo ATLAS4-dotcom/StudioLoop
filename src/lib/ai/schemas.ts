@@ -82,7 +82,8 @@ export type DealRequest = z.infer<typeof DealRequest>;
 
 // ---------- One step of a deal (B2: /api/deals/action) ----------
 
-export const DEAL_ACTIONS = ['counter', 'accept', 'accept_counter', 'keep_offer', 'decline', 'cancel', 'confirm', 'handoff', 'rate'] as const;
+// 'message' (v0.5.1) is the chat after booking: a message only, no stage change.
+export const DEAL_ACTIONS = ['counter', 'accept', 'accept_counter', 'keep_offer', 'decline', 'cancel', 'confirm', 'handoff', 'rate', 'message'] as const;
 export type DealAction = (typeof DEAL_ACTIONS)[number];
 export const RATE_TAGS = ['On time', 'As described', 'Friendly'] as const;
 

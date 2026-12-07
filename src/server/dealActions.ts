@@ -65,7 +65,7 @@ export async function dealAction({ sb, uid, aiOff }: Session, req: DealActionReq
   const admin = adminSupabase();
   // Offers that waited past 72 h close first, so a late answer gets "expired", not a half-done step.
   await admin.rpc('expire_deals');
-  const d = await sb.from('deals').select('id, listing_id, buyer_id, seller_id').eq('id', req.deal_id).maybeSingle();
+  const d = await sb.from('deals').select('id, listing_id, buyer_id, seller_id, stage').eq('id', req.deal_id).maybeSingle();
   if (d.error) return json({ error: 'unavailable' }, 503);
   if (!d.data) return json({ error: 'not_found' }, 404);
   const role = d.data.seller_id === myId ? 'seller' : 'buyer';
@@ -74,6 +74,8 @@ export async function dealAction({ sb, uid, aiOff }: Session, req: DealActionReq
     if (seller.error) return json({ error: 'unavailable' }, 503);
     if (!seller.data?.is_demo) return json({ error: 'not_yours' }, 403);
   }
+
+  if (req.action === 'message') return chatMessage(admin, myId, d.data.stage as string, req, aiOff);
 
   // Safety first, so nothing is stored when it can't run; the step itself never waits on Claude's verdict.
   const verdict = req.message ? await classify(req.message, 'message', 'deals', { skipClaude: aiOff }) : null;
@@ -103,6 +105,38 @@ export async function dealAction({ sb, uid, aiOff }: Session, req: DealActionReq
   const row = step.data as DealStepRow;
   const body: DealActionResponse = { deal: row, held, category: verdict?.category ?? null };
   if (req.action === 'handoff' && !row.handoff_at) body.wrong_code = true;
+  return json(body);
+}
+
+// The columns of a deal that /api/deals/action returns.
+const STEP_COLS = 'id, listing_id, buyer_id, seller_id, stage, offer, counter, price, rating, ended, expires_at, handoff_at, handoff_tries';
+
+/**
+ * The chat after booking (action 'message', v0.5.1): one message from a participant of a booked deal,
+ * with no stage change, so deal_step is not involved.
+ * @param admin The service client (messages are written only by the server).
+ * @param myId Your profile id (RLS already proved you take part in the deal).
+ * @param stage The deal's stage as you can read it.
+ * @param req The request; its message is the text you wrote.
+ * @param aiOff True when the AI budget is spent: Safety then runs its rules without Claude.
+ * @returns 200 {deal, held, category}, 400 without text, 409 not_booked, or 503.
+ * Security: the chat is open only while the meetup is booked (before that, messages go with Loopy-drafted
+ * steps you approve; after it, the deal is over), and Safety checks every message first; a blocked one
+ * is stored held, so only its sender can read it.
+ */
+async function chatMessage(admin: ReturnType<typeof adminSupabase>, myId: string, stage: string, req: DealActionRequest, aiOff: boolean | undefined): Promise<Response> {
+  if (!req.message) return json({ error: 'bad_request' }, 400);
+  if (stage !== 'booked') return json({ error: 'not_booked' }, 409);
+  const verdict = await classify(req.message, 'message', 'deals', { skipClaude: aiOff });
+  const held = verdict.verdict === 'block';
+  const msg = await admin.from('messages').insert({
+    deal_id: req.deal_id, sender_id: myId, body: req.message, verdict: verdict.verdict,
+    category: verdict.category, source: verdict.source, held, chat: true,
+  });
+  if (msg.error) return json({ error: 'unavailable' }, 503);
+  const row = await admin.from('deals').select(STEP_COLS).eq('id', req.deal_id).maybeSingle();
+  if (row.error || !row.data) return json({ error: 'unavailable' }, 503);
+  const body: DealActionResponse = { deal: row.data as DealStepRow, held, category: verdict.category };
   return json(body);
 }
 

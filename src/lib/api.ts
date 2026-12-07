@@ -4,6 +4,7 @@
 // the AI routes) runs in the background and never blocks a render; on failure the screen keeps what it
 // has, or shows its own error state (never sample data posing as real data).
 
+import { rememberChatSeen } from './chatSeen';
 import { BANNED, DRAFTS, ITEMS, type Draft, type Item, type Kind } from './mock';
 import type { Deal, DealStage, Mg, Posted, Slot, State } from './state';
 import type { DealAction, DealRequest, ListingRequest } from './ai/schemas';
@@ -369,7 +370,8 @@ type DealRowB2 = DealRow & {
 export type SellerDeal = { id: string; listingId: string; buyerName: string; listing: Item | null; deal: Deal };
 
 /** One message of a deal, as its reader sees it (Safety-held messages reach only their sender, by RLS). */
-export type DealMessage = { mine: boolean; body: string };
+// chat: written in the chat after booking (v0.5.1), so no "Sent with Loopy" note; at: when it was stored.
+export type DealMessage = { mine: boolean; body: string; chat?: boolean; at?: string };
 
 let sellerDeals: SellerDeal[] = [];
 // Listings of your deals that Discover doesn't load: reserved or sold items, and your own.
@@ -430,10 +432,14 @@ export async function loadDeals(): Promise<Record<string, Deal> | null> {
   const buyerIds = [...new Set(selling.map((row) => row.buyer_id).concat((qRows ?? []).filter((q) => q.seller_id === me).map((q) => q.asker_id)))];
   // Handoff codes of your booked meetups as a buyer (RLS shows a code to its buyer only).
   const bookedIds = rows.filter((row) => row.buyer_id === me && row.stage === 'booked').map((row) => row.id);
-  const [cards, people, codes] = await Promise.all([
+  // The chat of every booked deal, either side (v0.5.1): the newest message the other student wrote, for
+  // Loopy's "New message" pill. RLS hides a held message from everyone but its sender.
+  const chatIds = rows.filter((row) => row.stage === 'booked').map((row) => row.id);
+  const [cards, people, codes, chats] = await Promise.all([
     missing.length ? sb.from('listing_cards').select(CARD_COLS).in('id', missing) : Promise.resolve({ data: [], error: null }),
     buyerIds.length ? sb.from('profiles').select('id, display_name').in('id', buyerIds) : Promise.resolve({ data: [], error: null }),
     bookedIds.length ? sb.from('deal_codes').select('deal_id, code').in('deal_id', bookedIds) : Promise.resolve({ data: [], error: null }),
+    chatIds.length ? sb.from('messages').select('deal_id, sender_id, created_at').in('deal_id', chatIds).eq('chat', true).order('created_at', { ascending: false }) : Promise.resolve({ data: [], error: null }),
   ]);
   if (cards.error || people.error) {
     console.warn('StudioLoop: could not load your deals (' + (cards.error ?? people.error)?.code + ').');
@@ -444,6 +450,13 @@ export async function loadDeals(): Promise<Record<string, Deal> | null> {
   // A code that didn't load leaves the ticket's boxes blank until the next refresh (never a made-up code).
   const codeOf = new Map(((codes.data ?? []) as { deal_id: string; code: string }[]).map((c) => [c.deal_id, c.code]));
   for (const d of Object.values(deals)) { const code = d.id ? codeOf.get(d.id) : undefined; if (code) d.code = code; }
+  // A chat that didn't load keeps the last newest times (the pill can wait for the next refresh).
+  if (!chats.error) {
+    latestChat = new Map();
+    for (const m of (chats.data ?? []) as { deal_id: string; sender_id: string; created_at: string }[]) {
+      if (m.sender_id !== me && !latestChat.has(m.deal_id)) latestChat.set(m.deal_id, m.created_at);
+    }
+  }
   const names = new Map(((people.data ?? []) as { id: string; display_name: string }[]).map((p) => [p.id, p.display_name]));
   if (qRows) await setQuestions(sb, qRows, me, names);
   sellerDeals = selling.reverse().map((row) => ({
@@ -485,9 +498,15 @@ export function getDealMessages(dealId: string): DealMessage[] | null {
 export async function loadMessages(dealId: string): Promise<void> {
   const sb = browserSupabase();
   if (!sb || !dealId) return;
-  const r = await sb.from('messages').select('sender_id, body, created_at').eq('deal_id', dealId).order('created_at');
+  const r = await sb.from('messages').select('sender_id, body, created_at, chat').eq('deal_id', dealId).order('created_at');
   if (r.error || !r.data) return;
-  dealMessages.set(dealId, (r.data as { sender_id: string; body: string }[]).map((m) => ({ mine: m.sender_id === profileId, body: m.body })));
+  const msgs: DealMessage[] = (r.data as { sender_id: string; body: string; created_at: string; chat: boolean }[]).map((m) => ({ mine: m.sender_id === profileId, body: m.body, chat: !!m.chat, at: m.created_at }));
+  dealMessages.set(dealId, msgs);
+  // The chat is on screen: what the other student wrote is seen, so Loopy's "New message" pill clears.
+  const st = listener?.get();
+  const openId = st && st.screen === 'deal' ? (getSellerDeal(st.item)?.id ?? st.deals[st.item]?.id) : undefined;
+  const newest = msgs.filter((m) => m.chat && !m.mine).map((m) => m.at as string).sort().pop();
+  if (profileId && openId === dealId && newest) rememberChatSeen(profileId, dealId, newest, typeof localStorage !== 'undefined' ? localStorage : null);
   listener?.rerender();
 }
 
@@ -618,6 +637,62 @@ export async function sendHandoffCode(dealId: string, code: string): Promise<'ok
     await refreshDeals();
   }
   if (result === 'failed') listener?.toast(FOLLOW_FAILED_TOAST);
+  return result;
+}
+
+// ---------- chat after booking (v0.5.1) ----------
+// Once a meetup is booked, both students can write to each other on the deal screen. Every message
+// goes through /api/deals/action (action 'message') and Safety; the open deal polls every 5 s.
+
+/** The toast when a chat message could not be sent (an error toast: see toasts.ts). */
+export const CHAT_FAILED_TOAST = 'Couldn’t send. Try again.';
+
+// Per booked deal, the ISO time of the newest chat message the other student wrote (from loadDeals).
+let latestChat = new Map<string, string>();
+// Deals with a chat message on its way, so Send can't go twice.
+const chatsSending = new Set<string>();
+
+/**
+ * The newest chat message the other student wrote on a booked deal, for Loopy's "New message" pill.
+ * @param dealId The deal.
+ * @returns Its ISO time, or null when they haven't written (or it hasn't loaded).
+ */
+export function latestChatFromOther(dealId: string): string | null {
+  return latestChat.get(dealId) ?? null;
+}
+
+/**
+ * Whether a chat message on this deal is on its way (Send is disabled meanwhile).
+ * @param dealId The deal.
+ */
+export function dealMessageSending(dealId: string): boolean {
+  return chatsSending.has(dealId);
+}
+
+/**
+ * Sends a chat message on a booked deal (Send under the deal's messages): shown at once, then stored
+ * after Safety. A second Send while one is on its way does nothing.
+ * @param dealId The deal.
+ * @param message What you wrote.
+ * @returns 'sent', 'held' (HELD_TOAST; only you can read it) or 'failed' (CHAT_FAILED_TOAST; the
+ *   reload takes it off the screen).
+ */
+export async function sendDealMessage(dealId: string, message: string): Promise<'sent' | 'held' | 'failed'> {
+  if (chatsSending.has(dealId)) return 'failed';
+  chatsSending.add(dealId);
+  dealMessages.set(dealId, [...(dealMessages.get(dealId) ?? []), { mine: true, body: message, chat: true }]);
+  listener?.rerender();
+  let result: 'sent' | 'held' | 'failed' = 'failed';
+  try {
+    const r = await postWithRetry('/api/deals/action', { deal_id: dealId, action: 'message', message }, 8000);
+    const body = r ? ((await r.json().catch(() => null)) as { held?: boolean } | null) : null;
+    if (r && r.ok) result = body?.held ? 'held' : 'sent';
+  } finally {
+    chatsSending.delete(dealId);
+    await loadMessages(dealId);
+  }
+  if (result === 'held') listener?.toast(HELD_TOAST);
+  if (result === 'failed') listener?.toast(CHAT_FAILED_TOAST);
   return result;
 }
 

@@ -56,6 +56,8 @@ export type State = {
   sPick: 'accept' | 'counter' | 'decline'; sMsg: string; sEdited: boolean; sCounter: number;
   // v0.5: what you are typing in a question thread (the Deal screen with st.item = 'q:' + id).
   qMsg: string;
+  // The chat after booking (v0.5.1): the message being written on a booked deal.
+  chatMsg: string;
   // v0.5: the handoff code the seller is typing from the buyer's ticket.
   hCode: string;
   stTab: 'listings' | 'sold' | 'lent'; photos: number; ptype: Kind; dstep: number; dTitle: string; dDesc: string; dPrice: number; posted: Posted[]; lastTitle: string; shared: boolean;
@@ -82,7 +84,7 @@ export function initialState(): State {
     photo: '', photoErr: '', leo: 'offer', kim: 'none', scamShown: false, reason: 0, block: true, blocked: 0, reported: false, offCampusSent: false,
     rating: 0, rateTags: ['On time'], rateFor: '', resched: false,
     sPick: 'counter', sMsg: '', sEdited: false, sCounter: 0,
-    qMsg: '',
+    qMsg: '', chatMsg: '',
     hCode: '',
     stTab: 'listings', photos: 0, ptype: 'diy', dstep: 0, dTitle: '', dDesc: '', dPrice: 0, posted: [], lastTitle: '', shared: false,
     mgId: 'hat', mg: { hat: { price: 24, mto: true, paused: false, sold: false }, tote: { price: 28, mto: false, paused: false, sold: false }, plant: { price: 18, mto: false, paused: false, sold: true } },
